@@ -11,8 +11,9 @@ surfaces:
     tool_groups: [identity, artifacts, connections, knowledge, jira, repositories, control, implementation]
   gemini_enterprise:
     description: >-
-      The Gemini Enterprise app, through the A2A router and user_agent. Needs identity mode oauth, so it is not
-      reachable for now (DEC-0010).
+      The Gemini Enterprise app, through the A2A router and user_agent. The router verifies the user's Google token,
+      issued to the client under identity.clients.gemini_enterprise, and forwards the user (DEC-0017).
+    a2a: true
     tool_groups: [identity, artifacts, connections, knowledge, jira, repositories, control]
   event_agents:
     description: >-

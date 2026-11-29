@@ -14,6 +14,9 @@ from sdlc_adk import IdTokens
 EMAIL_KEY = "sdlc_user_email"  # set by sdlc_ui when it creates the session; nothing else writes it
 TEAM_KEY = "sdlc_team"  # the team a run is for; absent in chat
 TITLE_KEY = "sdlc_title"
+# The surface the session came from, set by its creator (the A2A router: the A2A surface; sdlc_ui sets none) and
+# passed on as X-SDLC-Origin-Surface, so user_agent_mcp narrows the tools to that surface's (DEC-0017).
+SURFACE_KEY = "sdlc_surface"
 SURFACE = "user_agent"
 
 __all__ = ["IdTokens", "header_provider", "mcp_headers", "tokens_from_env"]
@@ -28,6 +31,9 @@ def mcp_headers(user_id: str | None, state: Mapping[str, Any], tokens: IdTokens 
     team = state.get(TEAM_KEY)
     if isinstance(team, str) and team:
         headers["X-SDLC-Team"] = team
+    origin = state.get(SURFACE_KEY)
+    if isinstance(origin, str) and origin:
+        headers["X-SDLC-Origin-Surface"] = origin
     if tokens is not None:
         headers["Authorization"] = f"Bearer {tokens.get()}"
     return headers

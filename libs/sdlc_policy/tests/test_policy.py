@@ -149,3 +149,15 @@ def test_the_system_identity_gets_only_what_system_gives_it_on_system_surfaces_f
     with pytest.raises(NotATeamMember):
         system_policy(config, "v1", "event_agents", "platform")  # not one of its teams
     assert effective_policy(config, "v1", "event_agents", LEAD).tools == {}  # users never act there
+
+
+def test_an_origin_surface_narrows_and_never_widens():
+    """DEC-0017: a session the A2A router started names its surface; only groups on both surfaces remain."""
+    narrowed = effective_policy(CONFIG, "v1", "sdlc_ui", LEAD, None, "gemini_enterprise")
+    assert set(narrowed.tools) == {"whoami"} and narrowed.origin == "gemini_enterprise"
+    assert narrowed.describe()["origin_surface"] == "gemini_enterprise"
+    wide = effective_policy(CONFIG, "v1", "gemini_enterprise", LEAD, None, "sdlc_ui")
+    assert set(wide.tools) == {"whoami"}  # the caller's own surface still bounds it
+    same = effective_policy(CONFIG, "v1", "sdlc_ui", LEAD, None, "sdlc_ui")
+    assert same.origin is None and "artifact_save" in same.tools
+    assert not effective_policy(CONFIG, "v1", "sdlc_ui", LEAD, None, "nowhere").tools

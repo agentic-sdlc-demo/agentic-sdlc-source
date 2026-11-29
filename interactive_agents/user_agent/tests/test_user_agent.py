@@ -50,6 +50,13 @@ async def collect(stream):
     return [e async for e in stream]
 
 
+def test_a_session_from_another_surface_names_it():
+    state = {EMAIL_KEY: "ada@example.test", "sdlc_surface": "gemini_enterprise"}
+    headers = mcp_headers("1001", state, None)
+    assert headers["X-SDLC-Origin-Surface"] == "gemini_enterprise" and headers["X-SDLC-Surface"] == "user_agent"
+    assert "X-SDLC-Origin-Surface" not in mcp_headers("1001", {EMAIL_KEY: "ada@example.test"}, None)
+
+
 def test_headers_carry_the_session_user_and_the_runtime_proof():
     tokens = IdTokens("https://mcp.example.test/mcp", fetch=lambda aud: f"id-token-for:{aud}")
     headers = mcp_headers("1001", {EMAIL_KEY: "ada@example.test", "sdlc_team": "payments"}, tokens)

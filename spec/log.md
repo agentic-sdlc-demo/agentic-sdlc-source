@@ -1,5 +1,7 @@
 ## 2026-11-29
 
+* **Update**: phase 4b milestone 1 built ([DEC-0017](decisions/DEC-0017.md)): A2A surfaces in configuration and the
+  origin surface narrowing a session's tools.
 * **Update**: [DEC-0017](decisions/DEC-0017.md) accepted: FR-SURF-002, FR-SURF-003, FR-SURF-005 (no longer
   parked) and FR-IDN-001 changed; phase 4b planned in three milestones.
 * **Create**: [DEC-0017](decisions/DEC-0017.md), proposed: phase 4b, one public A2A router for every A2A surface

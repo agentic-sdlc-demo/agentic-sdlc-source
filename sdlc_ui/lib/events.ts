@@ -9,7 +9,7 @@
 
 import { type BaseEvent, EventType } from "@ag-ui/client";
 
-import { TEAM_KEY, TITLE_KEY } from "./backends.ts";
+import { SURFACE_KEY, TEAM_KEY, TITLE_KEY } from "./backends.ts";
 
 export const ROOT_AGENT = "user_agent";
 export const REQUEST_INPUT = "adk_request_input";
@@ -141,7 +141,7 @@ export function historyMessages(session: unknown): Message[] {
   return messages;
 }
 
-export type ChatSummary = { id: string; title: string; updatedAt: string; team?: string };
+export type ChatSummary = { id: string; title: string; updatedAt: string; team?: string; surface?: string };
 
 // ADK session IDs: UUIDs locally, digits on Agent Runtime
 export const CHAT_ID = /^[A-Za-z0-9_-]{1,128}$/;
@@ -161,11 +161,13 @@ export function chatSummaries(output: unknown): ChatSummary[] {
       const session = (s ?? {}) as { id?: unknown; state?: Record<string, unknown>; lastUpdateTime?: unknown; last_update_time?: unknown };
       const title = session.state?.[TITLE_KEY];
       const team = session.state?.[TEAM_KEY];
+      const surface = session.state?.[SURFACE_KEY];
       return {
         id: typeof session.id === "string" ? session.id : "",
         title: typeof title === "string" && title ? title : "New chat",
         updatedAt: updatedAt(session.lastUpdateTime ?? session.last_update_time),
         ...(typeof team === "string" && team ? { team } : {}),
+        ...(typeof surface === "string" && surface ? { surface } : {}),
       };
     })
     .filter((c) => CHAT_ID.test(c.id))

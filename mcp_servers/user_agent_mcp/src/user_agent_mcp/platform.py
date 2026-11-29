@@ -24,6 +24,9 @@ LABEL = re.compile(r"^[A-Za-z0-9._:/-]{1,128}$")
 RUN_HEADER, STEP_HEADER = "x-sdlc-run-id", "x-sdlc-step"
 # The team a run is for, set by the declared caller from the session or run (FR-KNOW-004, DEC-0011).
 TEAM_HEADER = "x-sdlc-team"
+# The surface a forwarded session came from, named by its caller (user_agent, for a session the A2A router started):
+# it narrows the caller's tool groups to those on both surfaces (DEC-0017).
+ORIGIN_HEADER = "x-sdlc-origin-surface"
 
 
 @dataclass(frozen=True)
@@ -45,6 +48,8 @@ class Caller:
         }
         if self.policy.team:
             fields["team"] = self.policy.team
+        if self.policy.origin:
+            fields["origin_surface"] = self.policy.origin
         if self.run_id:
             fields["run_id"] = self.run_id
         if self.step:
@@ -88,6 +93,14 @@ class Platform:
         identity = await identify(headers, settings, self.tokens, env=self.settings.env, audiences=self.audiences)
         return identity, bundle
 
+    def origin_allowed(self, bundle: Bundle, headers: Mapping[str, str]) -> bool:
+        """A named origin must be a declared surface for people (not a system one)."""
+        origin = headers.get(ORIGIN_HEADER)
+        if origin is None:
+            return True
+        entry = (bundle.config.get("surfaces") or {}).get(origin)
+        return bool(entry) and not entry.get("system")
+
     def team_allowed(self, identity: Identity, bundle: Bundle, headers: Mapping[str, str]) -> bool:
         """A run's team, when its caller names one, must be one of the user's teams."""
         team = headers.get(TEAM_HEADER)
@@ -98,7 +111,8 @@ class Platform:
         intersection with the team's grants). `team_allowed` has been checked before."""
         member = memberships(bundle.config, identity.email)
         team = headers.get(TEAM_HEADER) or None
-        policy = effective_policy(bundle.config, bundle.version, identity.surface, member, team)
+        origin = headers.get(ORIGIN_HEADER) or None
+        policy = effective_policy(bundle.config, bundle.version, identity.surface, member, team, origin)
         return Caller(identity, member, policy, bundle, _label(headers, RUN_HEADER), _label(headers, STEP_HEADER))
 
     def visible_tools(self, caller: Caller, channel: str) -> list[Tool]:

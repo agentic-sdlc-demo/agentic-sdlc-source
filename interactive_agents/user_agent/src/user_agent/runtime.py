@@ -1,7 +1,8 @@
 """The Agent Runtime application (DEC-0004, DEC-0010).
 
-Only sdlc_ui calls it, with its service account, for the user it verified: it creates a session per chat with
-the user's ID and email, then streams queries into that session. Sessions are keyed by the user ID, so a user
+sdlc_ui and the A2A router call it, each with its own service account, for the user it verified: each creates a
+session per chat with the user's ID and email (the router also names the A2A surface, DEC-0017), then streams
+queries into that session. Sessions are keyed by the user ID, so a user
 who signs in again finds and continues them (FR-WFL-009); every operation names the user, and a session of
 another user is never found (FR-AUTHZ-008).
 
@@ -12,12 +13,12 @@ from typing import TYPE_CHECKING, Any
 
 from vertexai.agent_engines import AdkApp
 
-from user_agent.identity import EMAIL_KEY, TEAM_KEY, TITLE_KEY
+from user_agent.identity import EMAIL_KEY, SURFACE_KEY, TEAM_KEY, TITLE_KEY
 
 if TYPE_CHECKING:
     from google.adk.apps import App
 
-ALLOWED_STATE = {EMAIL_KEY, TEAM_KEY, TITLE_KEY}
+ALLOWED_STATE = {EMAIL_KEY, TEAM_KEY, TITLE_KEY, SURFACE_KEY}
 
 
 class Refused(ValueError):

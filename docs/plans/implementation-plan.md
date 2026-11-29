@@ -200,6 +200,10 @@ changing it during a run needs the user's explicit confirmation in chat.
 
   Reviewer skills are adapted from EGM's reviewers (google/elephant-goldfish-model, Apache-2.0), with
   attribution.
+- 4b milestone 1 built (2026-11-29): `a2a: true` surfaces (gemini_enterprise) with their OAuth clients under
+  `identity.clients`, checked by the configuration compiler; user_agent passes a session's `sdlc_surface` on as
+  `X-SDLC-Origin-Surface`, and user_agent_mcp keeps only the tool groups on both surfaces (an unknown origin gets
+  403); sdlc_ui names such chats' surface in the chat list.
 - 4a milestones:
   1. Each team's Jira project and repositories (with design paths) per environment. Connector adapters for Jira,
      GitHub and Bitbucket in both editions. user_agent_mcp tools for Jira and repositories, acting with the

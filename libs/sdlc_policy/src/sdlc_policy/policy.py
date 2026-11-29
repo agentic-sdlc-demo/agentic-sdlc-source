@@ -44,6 +44,7 @@ class EffectivePolicy:
     tools: Mapping[str, str]  # allowed tool -> the rule that allows it
     tool_groups: Mapping[str, str]  # allowed tool group -> the grant that allows it
     sources: Mapping[str, str] = field(default_factory=dict)  # readable knowledge source -> the grant (DEC-0011)
+    origin: str | None = None  # the surface a forwarded session came from, when it narrows this one (DEC-0017)
 
     def authorize(self, tool: str) -> Decision:
         rule = self.tools.get(tool)
@@ -54,6 +55,7 @@ class EffectivePolicy:
     def describe(self) -> dict[str, Any]:
         return {
             "surface": self.surface,
+            **({"origin_surface": self.origin} if self.origin else {}),
             "team": self.team,
             "config_version": self.config_version,
             "tool_groups": sorted(self.tool_groups),
@@ -85,7 +87,10 @@ def effective_policy(
     surface: str,
     memberships: Memberships,
     team: str | None = None,
+    origin: str | None = None,
 ) -> EffectivePolicy:
+    """`origin`: the surface the session came from, named by a forwarding caller (an A2A surface behind the router,
+    DEC-0017). Only tool groups on both surfaces remain: an origin narrows the caller's surface and never widens it."""
     if team is not None and team not in memberships.teams:
         raise NotATeamMember(team)
     if ((config.get("surfaces") or {}).get(surface) or {}).get("system"):
@@ -94,13 +99,17 @@ def effective_policy(
     declared_sources = config.get("sources") or {}
     sources = {s: r for s, r in _granted(config, memberships, team, "sources").items() if s in declared_sources}
     surface_groups = set(((config.get("surfaces") or {}).get(surface) or {}).get("tool_groups") or ())
+    if origin is not None and origin != surface:
+        surface_groups &= set(((config.get("surfaces") or {}).get(origin) or {}).get("tool_groups") or ())
     tool_groups = {g: rule for g, rule in granted.items() if g in surface_groups}
     tools: dict[str, str] = {}
     declared = config.get("tool_groups") or {}
     for group, rule in sorted(tool_groups.items()):
         for tool in (declared.get(group) or {}).get("tools") or ():
             tools.setdefault(tool, f"{rule}/tool_group:{group}/surface:{surface}")
-    return EffectivePolicy(surface, team, config_version, tools, tool_groups, sources)
+    return EffectivePolicy(
+        surface, team, config_version, tools, tool_groups, sources, origin if origin != surface else None
+    )
 
 
 SYSTEM_GRANT = "grant:system"

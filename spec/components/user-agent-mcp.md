@@ -41,6 +41,9 @@ The MCP server for user calls ([DEC-0002](../decisions/DEC-0002.md), accepted; [
   for a design a person merged; build a change in the credential-free Code Workspace job from the repository's
   archive, fetched with the user's connection; commit the built change to `sdlc/<control-id>/<repo>` and open its
   pull request into the feature branch, as the user, for a plan a person merged.
+- A forwarded session may name the surface it came from (`X-SDLC-Origin-Surface`, set by user_agent for a session the
+  A2A router started): only the tool groups on both surfaces remain, an unknown origin is refused, and the origin is
+  audited ([DEC-0017](../decisions/DEC-0017.md)).
 - Identity tool: show the caller's identity and effective access.
 - Serve the same operations as an HTTP API for sdlc_ui (Connections page, artifacts).
 - Audit every list and call with user ID, surface, tool, decision, run and configuration version; never argument values.

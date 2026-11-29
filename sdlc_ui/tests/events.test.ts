@@ -55,7 +55,7 @@ test("a stored session becomes chat history", () => {
 test("chat summaries, newest first, titled from session state", () => {
   const chats = chatSummaries({
     sessions: [
-      { id: "1", state: { sdlc_title: "Older" }, lastUpdateTime: 1_800_000_000 },
+      { id: "1", state: { sdlc_title: "Older", sdlc_surface: "gemini_enterprise" }, lastUpdateTime: 1_800_000_000 },
       { id: "2", state: {}, last_update_time: 1_800_000_100 },
       { id: "../bad", state: {} },
     ],
@@ -67,6 +67,8 @@ test("chat summaries, newest first, titled from session state", () => {
       ["1", "Older"],
     ],
   );
+  assert.equal(chats[1].surface, "gemini_enterprise"); // started in Gemini Enterprise (DEC-0017)
+  assert.equal(chats[0].surface, undefined);
 });
 
 test("only the latest user turn is sent", () => {

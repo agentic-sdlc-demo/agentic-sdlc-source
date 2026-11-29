@@ -14,3 +14,9 @@ allowed_domains: [example.test]
 callers:
   sdlc_ui: [sdlc-ui@example-project.iam.gserviceaccount.com]
   user_agent: [user-agent@example-project.iam.gserviceaccount.com]
+
+# Per A2A surface (`a2a: true` in surfaces.yaml), the Google OAuth client IDs its users' tokens may be issued to. The
+# A2A router verifies those tokens and forwards the user (DEC-0017); one client per surface, so revoking it stops that
+# surface alone.
+clients:
+  gemini_enterprise: [000000000000-example.apps.googleusercontent.com]

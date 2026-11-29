@@ -148,6 +148,17 @@ def test_missing_environment_warns_but_validates(config_dir, capsys):
             "unknown user group 'ghosts'",
         ),
         ("tool_groups.yaml", lambda d: d["tool_groups"]["identity"]["tools"].append("artifact_list"), "in both"),
+        # DEC-0017: A2A surfaces and their OAuth clients
+        (
+            "surfaces.yaml",
+            lambda d: d["surfaces"]["gemini_enterprise"].update({"system": True}),
+            "gemini_enterprise: an A2A surface is used by people; it cannot be a system one",
+        ),
+        (
+            "env/example/identity.yaml",
+            lambda d: d["clients"].update({"sdlc_ui": ["111-x.apps.googleusercontent.com"]}),
+            "clients: 'sdlc_ui' is not an A2A surface (a2a: true)",
+        ),
         # DEC-0015: the system identity and the subscriptions
         (
             "env/example/system.yaml",

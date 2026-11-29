@@ -37,6 +37,9 @@ Elephant-Goldfish Model: it holds the whole conversation, and its documents are 
   artifact and opened by pull request into the target repository's feature branch, all as the user
   ([FR-SDLC-006](../requirements/functional/FR-SDLC-006.md), [DEC-0016](../decisions/DEC-0016.md)).
 
+- Pass on the surface a session came from (`sdlc_surface` in its state, set by the A2A router) to user_agent_mcp, so
+  the session gets only that surface's tools ([DEC-0017](../decisions/DEC-0017.md)).
+
 # Out of scope
 
 - Reviewing pull requests, deploying and operating: the event-based agents,

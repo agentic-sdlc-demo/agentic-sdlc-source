@@ -320,6 +320,18 @@ def _cross_check(config: dict, users: dict, problems: list[str], warnings: list[
         check_selector(f"limits.yaml: {override['id']}", override["to"])
 
     identity, where = config["identity"], f"env/{env}/identity.yaml"
+    for surface_id, entry in surfaces.items():
+        if entry.get("a2a") and entry.get("system"):
+            problems.append(f"surfaces.yaml: {surface_id}: an A2A surface is used by people; it cannot be a system one")
+        elif entry.get("a2a") and not identity["clients"].get(surface_id):
+            warnings.append(f"{where}: no OAuth clients for A2A surface {surface_id!r}: nobody can use it here")
+    if identity["mode"] != "oauth":
+        for surface_id in identity["clients"]:
+            if surface_id in surfaces and not surfaces[surface_id].get("a2a"):
+                problems.append(
+                    f"{where}: clients: {surface_id!r} is not an A2A surface (a2a: true); outside mode oauth, users' "
+                    "tokens are verified only at the A2A router (DEC-0017)"
+                )
     for key in ("callers", "clients"):
         owners: dict[str, str] = {}
         for surface_id, ids in identity[key].items():

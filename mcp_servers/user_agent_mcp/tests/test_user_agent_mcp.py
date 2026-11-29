@@ -153,6 +153,14 @@ def env(tmp_path, providers):
         yield client, platform, config_root, store_root
 
 
+META = {
+    "io.modelcontextprotocol/protocolVersion": PROTOCOL,
+    "io.modelcontextprotocol/clientInfo": {"name": "test", "version": "1"},
+    "io.modelcontextprotocol/clientCapabilities": {},
+}
+MCP_HEADERS = {"Accept": "application/json, text/event-stream", "MCP-Protocol-Version": PROTOCOL}
+
+
 def mcp(client, who, method, params=None):
     params = dict(params or {})
     params["_meta"] = {
@@ -1116,3 +1124,33 @@ def test_a_failing_build_cannot_be_opened_and_a_repository_without_commands_need
         client, TEAM, "workspace_build", control_id=control_id, repo="org/payments", changes=[{"path": "../x"}]
     )
     assert unsafe["error"] == "invalid_argument" and len(workspace.requests) == 1
+
+
+def test_a_session_from_an_a2a_surface_gets_only_that_surfaces_tools(env):
+    """DEC-0017: user_agent names the session's surface; user_agent_mcp narrows to the groups on both surfaces."""
+    client, _, config_root, _ = env
+    config = {
+        **CONFIG,
+        "surfaces": {
+            **CONFIG["surfaces"],
+            "gemini_enterprise": {"description": "-", "a2a": True, "tool_groups": ["identity"]},
+        },
+    }
+    publish(config_root, config)
+    names = lambda headers: {  # noqa: E731
+        t["name"]
+        for t in client.post(
+            "/mcp",
+            json={"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {"_meta": META}},
+            headers={**headers, **MCP_HEADERS, "Mcp-Method": "tools/list"},
+        ).json()["result"]["tools"]
+    }
+    agent = WHO["ada-agent"]
+    assert "artifact_save" in names(agent)
+    assert names({**agent, "X-SDLC-Origin-Surface": "gemini_enterprise"}) == {"whoami"}
+    unknown = client.post(
+        "/mcp",
+        json={"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {"_meta": META}},
+        headers={**agent, **MCP_HEADERS, "Mcp-Method": "tools/list", "X-SDLC-Origin-Surface": "nowhere"},
+    )
+    assert unknown.status_code == 403

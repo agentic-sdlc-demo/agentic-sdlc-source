@@ -14,6 +14,7 @@ import type { BackendSettings } from "./settings.ts";
 export const EMAIL_KEY = "sdlc_user_email";
 export const TITLE_KEY = "sdlc_title";
 export const TEAM_KEY = "sdlc_team"; // a team chat: the team scope set at start (FR-KNOW-004)
+export const SURFACE_KEY = "sdlc_surface"; // a chat started on another surface, such as Gemini Enterprise (DEC-0017)
 
 export class BackendError extends Error {
   readonly status: number;

@@ -27,6 +27,10 @@
           "system": {
             "type": "boolean",
             "description": "true: a surface of unattended runs, used only by the system identity (env/<env>/system.yaml), never by users (DEC-0015)."
+          },
+          "a2a": {
+            "type": "boolean",
+            "description": "true: a surface reached through the A2A router; its users' Google tokens are issued to the OAuth clients under identity.clients.<surface> and verified at the router (DEC-0017)."
           }
         },
         "required": [
