@@ -14,7 +14,7 @@ surfaces:
       The Gemini Enterprise app, through the A2A router and user_agent. The router verifies the user's Google token,
       issued to the client under identity.clients.gemini_enterprise, and forwards the user (DEC-0017).
     a2a: true
-    tool_groups: [identity, artifacts, connections, knowledge, jira, repositories, control]
+    tool_groups: [identity, artifacts, connections, knowledge, jira, repositories, control, implementation]
   event_agents:
     description: >-
       The event agents' deployment (ci_workflow_agent, operations_agent) acting as the system identity through

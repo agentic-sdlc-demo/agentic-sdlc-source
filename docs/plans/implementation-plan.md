@@ -209,6 +209,11 @@ changing it during a run needs the user's explicit confirmation in chat.
   other domains and blocked users; runs each conversation as one user_agent session with its surface; turns workflow
   questions into input-required text, answered by the next message; keeps tasks per user under `a2a/` of the artifact
   bucket. The JSON object store moved into `libs/sdlc_service` (shared with the event gateway).
+- 4b milestone 3 live on development (2026-11-29): the A2A router (public, its own service account) with the
+  `gemini_enterprise` OAuth client and Gemini Enterprise's authorization (`openid email` was accepted; its
+  authorization URI must carry `access_type=offline`). Checked by the user from Gemini Enterprise: chat, then a design
+  drafted, reviewed and opened as a pull request, approved by its merge. The `implementation` tool group was then
+  added to the `gemini_enterprise` surface, so the plan and the implementation can follow there too.
 - 4a milestones:
   1. Each team's Jira project and repositories (with design paths) per environment. Connector adapters for Jira,
      GitHub and Bitbucket in both editions. user_agent_mcp tools for Jira and repositories, acting with the
