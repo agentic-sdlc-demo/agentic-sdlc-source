@@ -28,7 +28,7 @@ resource "google_storage_bucket" "artifacts" {
   lifecycle_rule {
     condition {
       age            = var.artifact_retention_days
-      matches_prefix = ["artifacts/", "events/"] # events/: the event gateway's deliveries and runs (DEC-0015)
+      matches_prefix = ["artifacts/", "events/", "a2a/"] # events/: the event gateway (DEC-0015); a2a/: the A2A router (DEC-0017)
     }
     action {
       type = "Delete"

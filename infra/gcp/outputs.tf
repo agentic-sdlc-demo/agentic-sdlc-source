@@ -73,3 +73,8 @@ output "system_pat_github" {
   description = "The Secret Manager secret holding the GitHub machine user's token."
   value       = google_secret_manager_secret.platform["system-pat-github"].secret_id
 }
+
+output "a2a_router_url" {
+  description = "The A2A router's URL: the agent card is at <url>/.well-known/agent-card.json (DEC-0017)."
+  value       = local.a2a_router_url
+}

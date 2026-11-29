@@ -121,3 +121,9 @@ variable "event_agent_engine" {
   type        = string
   default     = ""
 }
+
+variable "a2a_router_image" {
+  description = "The A2A router's image (DEC-0017). Empty: the service is not created yet."
+  type        = string
+  default     = ""
+}
