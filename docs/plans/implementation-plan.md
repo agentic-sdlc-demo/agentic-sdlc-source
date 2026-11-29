@@ -213,7 +213,10 @@ changing it during a run needs the user's explicit confirmation in chat.
   `gemini_enterprise` OAuth client and Gemini Enterprise's authorization (`openid email` was accepted; its
   authorization URI must carry `access_type=offline`). Checked by the user from Gemini Enterprise: chat, then a design
   drafted, reviewed and opened as a pull request, approved by its merge. The `implementation` tool group was then
-  added to the `gemini_enterprise` surface, so the plan and the implementation can follow there too.
+  added to the `gemini_enterprise` surface (config published); the user then took a plan through to an
+  implementation pull request from Gemini Enterprise, and the conversation shows in sdlc_ui's chat list labelled
+  Gemini Enterprise. The refusals of another user's conversation and of a tool outside the surface are checked by
+  tests only.
 - 4a milestones:
   1. Each team's Jira project and repositories (with design paths) per environment. Connector adapters for Jira,
      GitHub and Bitbucket in both editions. user_agent_mcp tools for Jira and repositories, acting with the

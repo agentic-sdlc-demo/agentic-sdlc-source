@@ -1,7 +1,8 @@
 ## 2026-11-29
 
 * **Update**: phase 4b live on development ([DEC-0017](decisions/DEC-0017.md)): the design flow checked from Gemini
-  Enterprise by the user; the `implementation` tool group added to the `gemini_enterprise` surface.
+  Enterprise by the user; the `implementation` tool group added to the `gemini_enterprise` surface, and a plan taken
+  to an implementation pull request from Gemini Enterprise; its chats labelled Gemini Enterprise in sdlc_ui.
 * **Update**: phase 4b milestone 2 built ([DEC-0017](decisions/DEC-0017.md)): the A2A router; A2A Router and Gemini
   Enterprise Agent concepts updated.
 * **Update**: phase 4b milestone 1 built ([DEC-0017](decisions/DEC-0017.md)): A2A surfaces in configuration and the
