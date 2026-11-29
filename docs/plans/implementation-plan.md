@@ -332,6 +332,10 @@ changing it during a run needs the user's explicit confirmation in chat.
   `libs/sdlc_adk.A2AClient`, `SDLC_EVENTS_URL` from the Terraform output `event_gateway_url`); `finalize_feature`
   requests the implementation once the feature is merged; only the subject and the user's feedback are sent.
   sdlc_ui shows the requests and each run's pull request, review, findings and Jira task.
+- 5b milestone 7 prepared (2026-11-29): Terraform gives event_agent_mcp `SYSTEM_TOKEN_JIRA_CLOUD` from the existing
+  `system-pat-jira` secret, adds the output `event_gateway_url`, and removes the `code-workspace-user` job, its service
+  account and the `artifacts/user-runs/` grant; the Code Workspace's user mode is removed from the code. Planned on
+  development (1 to add, 2 to change, 8 to destroy before the new images); not applied.
 - 5a milestones:
   1. Configuration (`subscriptions.yaml`, `system.yaml`, `workspace` on repositories, machine users) and the control
      repository logic moved into `libs/`.

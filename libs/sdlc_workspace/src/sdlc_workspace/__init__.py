@@ -1,19 +1,13 @@
-"""Starting the Code Workspace and reading its result, for both MCP servers (DEC-0015, DEC-0016).
+"""Starting the Code Workspace and reading its result, for event_agent_mcp (DEC-0015, DEC-0018).
 
-A request is written as `request.json` (with any input files, such as the repository archive of a user's run) under
-`<prefix>/<run-id>/workspace-<n>/` of the artifact bucket, because it is too large for job overrides. The job reads
-it from its own mount of the bucket, runs, and writes `result.json` next to it.
-
-- event_agent_mcp: prefix `artifacts/system/runs`, the system job (it clones and pushes with the machine user's
-  token).
-- user_agent_mcp: prefix `artifacts/user-runs/<user-id>`, the credential-free job `code-workspace-user`. That job
-  only unpacks the archive the server fetched with the user's connection, applies the changes and runs the declared
-  commands; it never reaches a repository.
+A request is written as `request.json` under `artifacts/system/runs/<run-id>/workspace-<n>/` of the artifact bucket,
+because it is too large for job overrides. The job reads it from its own mount of the bucket, runs (it clones and
+pushes with the machine user's token), and writes `result.json` next to it. DEC-0016's credential-free user job is
+retired (DEC-0018).
 """
 
 import asyncio
 import json
-import os
 import re
 import time
 from pathlib import Path
@@ -22,10 +16,9 @@ from typing import Any, Protocol
 import httpx
 
 RUN_ID = re.compile(r"^[A-Za-z0-9._:-]{1,120}$")
-PREFIX = re.compile(r"^artifacts/(system/runs|user-runs/[A-Za-z0-9_-]{1,128})$")
+PREFIX = re.compile(r"^artifacts/system/runs$")
 FILE = re.compile(r"^[A-Za-z0-9_.-]{1,100}$")
 RUN_API = "https://run.googleapis.com/v2"
-SYSTEM, USER = "system", "user"
 
 
 class WorkspaceFailed(Exception):
@@ -134,19 +127,11 @@ class JobRunner:
 
 
 class LocalRunner:
-    """The local environment: the Code Workspace's own code, in this process (it must be installed). In user mode
-    it runs without any SYSTEM_TOKEN_* variable, as the credential-free job does."""
-
-    def __init__(self, mode: str = SYSTEM) -> None:
-        self.mode = mode
+    """The local environment: the Code Workspace's own code, in this process (it must be installed)."""
 
     async def run(self, request_path: Path, relative: str) -> None:
         try:
             from code_workspace.run import execute_request
         except ImportError as exc:
             raise WorkspaceFailed("unavailable", "the Code Workspace is not installed here") from exc
-        environ = None
-        if self.mode == USER:
-            environ = {k: v for k, v in os.environ.items() if not k.startswith("SYSTEM_TOKEN_")}
-            environ["WORKSPACE_MODE"] = USER
-        await asyncio.to_thread(execute_request, request_path, environ)
+        await asyncio.to_thread(execute_request, request_path, None)

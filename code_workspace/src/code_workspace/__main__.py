@@ -8,11 +8,8 @@ from sdlc_logging import configure_logging
 from code_workspace import NAME
 from code_workspace.run import execute_request
 
-# Each mode reads requests only from its own prefix: the system job from the system's runs, the user job from users'.
-RELATIVE = {
-    "system": re.compile(r"^artifacts/system/runs/[A-Za-z0-9._-]+/workspace-[0-9]+$"),
-    "user": re.compile(r"^artifacts/user-runs/[A-Za-z0-9_-]{1,128}/[A-Za-z0-9._-]+/workspace-[0-9]+$"),
-}
+# The job reads requests only from the system's runs (DEC-0015); the user mode is retired (DEC-0018).
+RELATIVE = {"system": re.compile(r"^artifacts/system/runs/[A-Za-z0-9._-]+/workspace-[0-9]+$")}
 
 
 def main() -> int:

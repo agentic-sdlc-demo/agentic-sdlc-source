@@ -94,18 +94,6 @@ resource "google_cloud_run_v2_service" "user_agent_mcp" {
         }
       }
 
-      dynamic "env" {
-        for_each = local.code_workspace_on ? {
-          WORKSPACE_MODE            = "job"
-          WORKSPACE_JOB             = local.code_workspace_user_job
-          WORKSPACE_TIMEOUT_SECONDS = tostring(local.workspace_timeout_seconds)
-        } : {}
-        content {
-          name  = env.key
-          value = env.value
-        }
-      }
-
       # One mount per prefix its IAM condition allows: Cloud Storage FUSE writes a folder object for every
       # directory it creates, so mounting the bucket root would need objects outside those prefixes.
       dynamic "volume_mounts" {

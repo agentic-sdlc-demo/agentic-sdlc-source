@@ -20,10 +20,8 @@ Agent Runtime is not a build sandbox. ci_workflow_agent edits code and runs test
   build and test commands the repository declares, push the working branch, and return the results (exit codes,
   test summary, trimmed logs).
 - Push only to the run's working branch; never to a protected branch.
-- User mode, the job `code-workspace-user` ([DEC-0016](../decisions/DEC-0016.md)): unpack the repository archive
-  user_agent_mcp wrote with the request (fetched with the user's connection), apply the changes, run the declared
-  commands and return the results. It holds no token, has no git remote and pushes nothing; it reads requests only
-  under `artifacts/user-runs/`. The job's own `WORKSPACE_MODE` picks the mode, never the request.
+- DEC-0016's user mode (the job `code-workspace-user`) is retired by [DEC-0018](../decisions/DEC-0018.md): only
+  event_agent_mcp starts the Code Workspace.
 - Start clean every time: no state is kept between executions.
 - Carry the run's event metadata and trace context ([NFR-OBS-003](../requirements/non-functional/NFR-OBS-003.md)).
 

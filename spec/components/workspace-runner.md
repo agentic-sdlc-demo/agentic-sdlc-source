@@ -19,12 +19,12 @@ request reaches the job and its result comes back is the same for both, so it li
 
 # Responsibilities
 
-- A new folder per execution under `<prefix>/<run-id>/workspace-<n>/` of the artifact bucket: `artifacts/system/runs`
-  for the system job, `artifacts/user-runs/<user-id>` for the user job. No other prefix is accepted.
-- Write `request.json` and its input files (the repository archive of a user's run), start the job with
-  `REQUEST_PATH` as its only override, wait for the execution, and read `result.json`.
+- A new folder per execution under `artifacts/system/runs/<run-id>/workspace-<n>/` of the artifact bucket. No other
+  prefix is accepted (the user job's `artifacts/user-runs/` is retired, [DEC-0018](../decisions/DEC-0018.md)).
+- Write `request.json` and its input files, start the job with `REQUEST_PATH` as its only override, wait for the
+  execution, and read `result.json`.
 - Remove input files once the job has run; the request and the result stay until the bucket's lifecycle deletes them.
-- In the local environment, run the Code Workspace in process, in user mode without any system token.
+- In the local environment, run the Code Workspace in process.
 
 # Out of scope
 
