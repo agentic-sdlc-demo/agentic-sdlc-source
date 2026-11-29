@@ -20,7 +20,10 @@ to this agent; it starts and follows runs for them and acts with their identity.
 - List the workflows the user may start, and help them pick one and supply its inputs in conversation.
 - Start runs on the [Workflow Engine](workflow-engine.md) as the user, and report progress and results with links to artifacts in [sdlc_ui](sdlc-ui.md).
 - Let the user answer human tasks raised by their runs from the conversation.
-- Make every platform call with the token Gemini Enterprise passes for the signed-in user. When there is none, refuse; never fall back to its own service identity.
+- Since [DEC-0017](../decisions/DEC-0017.md) this is the A2A router's registration in the Gemini Enterprise app,
+  with an authorization resource for the `gemini_enterprise` OAuth client: Gemini Enterprise signs the user in and
+  passes their token to the [A2A router](a2a-router.md), which verifies it and forwards the user. There is no agent
+  deployment of its own.
 
 # Out of scope
 

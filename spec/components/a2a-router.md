@@ -19,16 +19,20 @@ permissions the user has in [sdlc_ui](sdlc-ui.md).
 
 # Responsibilities
 
-- Implement the latest stable A2A protocol version (1.0 when this was written), declare it in the agent card and
-  honour the `A2A-Version` header.
-- Publish an agent card whose skills are the workflows; give an authenticated caller only the workflows they may start.
-- Route each A2A message to user_agent: a workflow run (pick the workflow, collect its inputs, start the run as
-  the caller) or ad-hoc chat ([FR-AGT-005](../requirements/functional/FR-AGT-005.md)).
-- Report a run as an A2A task: status updates while it runs, input-required while it waits on the caller,
-  artifacts on completion.
-- Declare an OAuth 2.0 security scheme (Google's authorization and token endpoints) in the agent card.
-- Know each third-party surface by its OAuth client, as declared in configuration, and record it on every run.
-- Refuse any request without a valid user identity.
+- Serve A2A 1.0 and, for a declared client that needs it, v0.3 (Gemini Enterprise) on one JSON-RPC endpoint; declare
+  both in the agent card and honour the `A2A-Version` header ([DEC-0017](../decisions/DEC-0017.md)).
+- Publish a public agent card whose skills are user_agent's chat and its workflows; what a user may start is checked
+  when they start it, by user_agent_mcp.
+- Verify every request's user: a Google token of an account in an allowed domain, not blocked, issued to an OAuth
+  client declared for a surface marked `a2a: true`. Refuse anything else with 401, and never fall back to its own
+  service identity for a user.
+- Run each A2A message as one turn of the user's user_agent session, one session per A2A conversation, created with
+  the user's email and the surface in its state; call Agent Runtime with its own service account, as sdlc_ui does
+  ([DEC-0010](../decisions/DEC-0010.md)). The user's token goes no further.
+- Report a turn as an A2A task: working while it runs, input-required with a short text question while a workflow
+  waits on the user (the next message answers it), completed with user_agent's answer.
+- Keep tasks and conversations under `a2a/` of the artifact bucket, per user, so a waiting task survives scale to zero.
+- Audit every request with the user ID and surface; never the token or the message.
 
 # Out of scope
 
@@ -39,9 +43,8 @@ permissions the user has in [sdlc_ui](sdlc-ui.md).
 # Interfaces
 
 - Provides: an A2A router (agent card, message send and stream, task get and cancel).
-- Consumes: user_agent on [Agent Runtime](agent-runtime.md) (queried with the router's service account, the
-  user's token passed along for user_agent's calls to user_agent_mcp), the [Workflow Catalog](workflow-catalog.md)
-  list, the [Workflow Engine](workflow-engine.md) run API, artifact links.
+- Consumes: user_agent on [Agent Runtime](agent-runtime.md), queried with the router's service account for the
+  verified user (the user's token is not passed on); the artifact bucket's `a2a/` prefix.
 
 # Depends on
 
@@ -53,7 +56,7 @@ permissions the user has in [sdlc_ui](sdlc-ui.md).
 
 # Owns
 
-- Mapping between A2A task IDs and run IDs.
+- The A2A tasks and the conversation-to-session map, under `a2a/` of the artifact bucket.
 
 # Requirements
 

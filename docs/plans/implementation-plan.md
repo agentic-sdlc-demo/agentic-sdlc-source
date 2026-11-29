@@ -204,6 +204,11 @@ changing it during a run needs the user's explicit confirmation in chat.
   `identity.clients`, checked by the configuration compiler; user_agent passes a session's `sdlc_surface` on as
   `X-SDLC-Origin-Surface`, and user_agent_mcp keeps only the tool groups on both surfaces (an unknown origin gets
   403); sdlc_ui names such chats' surface in the chat list.
+- 4b milestone 2 built (2026-11-29), tested with faked Google tokens and a faked user_agent engine: the A2A router on
+  the A2A SDK (a2a-sdk 1.3, JSON-RPC, 1.0 and v0.3 on one endpoint). It refuses tokens of undeclared or non-A2A clients,
+  other domains and blocked users; runs each conversation as one user_agent session with its surface; turns workflow
+  questions into input-required text, answered by the next message; keeps tasks per user under `a2a/` of the artifact
+  bucket. The JSON object store moved into `libs/sdlc_service` (shared with the event gateway).
 - 4a milestones:
   1. Each team's Jira project and repositories (with design paths) per environment. Connector adapters for Jira,
      GitHub and Bitbucket in both editions. user_agent_mcp tools for Jira and repositories, acting with the

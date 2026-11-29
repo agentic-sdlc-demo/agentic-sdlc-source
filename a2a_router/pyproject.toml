@@ -3,7 +3,16 @@ name = "sdlc-a2a-router"
 version = "0.0.0"
 description = "The A2A entry point to user_agent for Gemini Enterprise and later third-party surfaces."
 requires-python = ">=3.12"
-dependencies = ["sdlc-service"]
+dependencies = [
+    "a2a-sdk[http-server]>=1.3,<2",
+    "google-auth>=2.40",
+    "httpx>=0.28",
+    "sdlc-adk",
+    "sdlc-config-store",
+    "sdlc-identity",
+    "sdlc-logging",
+    "sdlc-service",
+]
 
 [project.scripts]
 sdlc-a2a-router = "a2a_router.__main__:main"
@@ -14,3 +23,9 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/a2a_router"]
+
+[tool.uv.sources]
+sdlc-identity = { workspace = true }
+sdlc-config-store = { workspace = true }
+sdlc-logging = { workspace = true }
+sdlc-adk = { workspace = true }

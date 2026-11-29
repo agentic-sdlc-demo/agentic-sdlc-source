@@ -1,5 +1,7 @@
 ## 2026-11-29
 
+* **Update**: phase 4b milestone 2 built ([DEC-0017](decisions/DEC-0017.md)): the A2A router; A2A Router and Gemini
+  Enterprise Agent concepts updated.
 * **Update**: phase 4b milestone 1 built ([DEC-0017](decisions/DEC-0017.md)): A2A surfaces in configuration and the
   origin surface narrowing a session's tools.
 * **Update**: [DEC-0017](decisions/DEC-0017.md) accepted: FR-SURF-002, FR-SURF-003, FR-SURF-005 (no longer
