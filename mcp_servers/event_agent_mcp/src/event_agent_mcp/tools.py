@@ -1,9 +1,10 @@
 """The tools of unattended runs (DEC-0015, FR-SDLC-006, FR-TRIG-003, FR-AGT-004).
 
 They act on the run's team's control repository and product repositories with the machine user's system connection.
-Approvals are checked here, never by the agent: a plan only for an approved design, an implementation only for an
-approved plan, each on the feature's branch. Pull requests go only from `sdlc/` branches into `feature/` branches;
-nothing here merges, approves or pushes to another branch. Every write is recorded on the feature branch.
+Approvals are checked here, never by the agent: an implementation only for a plan a person merged into main with
+the feature's pull request (DEC-0018). The only branch pushed is the feature's `agentic-sdlc/feature/<control-id>` on
+a target repository, and its pull request goes into that repository's default branch; nothing here merges, approves
+or pushes to another branch. Every write is recorded on the feature's branch on the control repository.
 """
 
 import asyncio
@@ -25,9 +26,8 @@ from sdlc_control import (
     front_matter,
     implementation_branch,
     open_implementation,
-    open_plan,
     plan_kind,
-    require_approved,
+    require_merged,
     without_front_matter,
 )
 from sdlc_control import jira_keys as _jira_keys
@@ -192,35 +192,11 @@ async def repo_pull_requests(platform: "Platform", run: "Run", args: dict[str, A
 # Writing --------------------------------------------------------------------------------------------------------
 
 
-async def plan_open_pull_request(platform: "Platform", run: "Run", args: dict[str, Any]) -> dict[str, Any]:
-    """The plan for one target repository as `plan-<repo>.md`, by pull request from `sdlc/<id>/plan-<repo>` into the
-    feature's branch on the control repository; only for an approved design, and never twice."""
-    control_id = _check_id(args.get("control_id"))
-    control = _control(platform, run)
-    _, entry, _, _ = _target(platform, run, args.get("repo"))
-
-    def open_it() -> dict[str, Any]:
-        base = control.home(control_id)
-        return open_plan(
-            control,
-            control_id,
-            entry["repo"],
-            args.get("content"),
-            team=run.team,
-            title=str(args.get("title") or f"{control_id}: plan for {entry['repo']}"),
-            description=str(args.get("description") or ""),
-            footer=f"Proposed by ci_workflow_agent for team {run.team} ({control_id}). Merging this pull request "
-            f"into {base} approves the plan and starts the implementation in {entry['repo']} (DEC-0015).",
-            record={"run_id": run.run_id},
-        )
-
-    return await _call(open_it)
-
-
 async def workspace_run(platform: "Platform", run: "Run", args: dict[str, Any]) -> dict[str, Any]:
-    """Applies a change set to `sdlc/<id>/<repo>` (from the feature branch the first time), runs the repository's
-    declared setup, build and test commands in the Code Workspace and pushes the branch; returns each step's exit
-    code and the end of its log. Only for an approved plan, within the run's limit of executions."""
+    """Applies a change set to `agentic-sdlc/feature/<id>` on the target repository (from its default branch the first
+    time), runs the repository's declared setup, build and test commands in the Code Workspace and pushes the branch;
+    returns each step's exit code and the end of its log. Only for a merged plan, within the run's limit of
+    executions."""
     if platform.workspace is None:
         raise ToolError("unavailable", "the Code Workspace is not available in this environment")
     from event_agent_mcp.workspace import execute
@@ -232,18 +208,18 @@ async def workspace_run(platform: "Platform", run: "Run", args: dict[str, Any]) 
     control = _control(platform, run)
     _, entry, config, base_url = _target(platform, run, args.get("repo"))
     kind = plan_kind(entry["repo"])
-    await _call(lambda: require_approved(control, control_id, kind))
+    await _call(lambda: require_merged(control, control_id, kind))
     limit = int(run.limits.get("workspace_runs", 5))
     used = executions_used(platform.settings.store_root, run.run_id)
     if used >= limit:
         raise ToolError("limit_reached", f"this run may use the Code Workspace {limit} times; stop and comment instead")
-    branch = implementation_branch(control_id, entry["repo"])
+    branch = implementation_branch(control_id)
     commands = {k: v for k, v in (entry.get("workspace") or {}).items() if k in ("setup", "build", "test")}
     request = {
         "repo": entry["repo"],
         "provider": entry["provider"],
         "clone_url": clone_url(config.get("system", ""), config.get("edition", ""), base_url, entry["repo"]),
-        "base": feature_branch(control_id),
+        "base": entry.get("default_branch", "main"),
         "start": entry.get("default_branch", "main"),
         "branch": branch,
         "changes": changes,
@@ -279,13 +255,13 @@ async def workspace_run(platform: "Platform", run: "Run", args: dict[str, Any]) 
 
 
 async def implementation_open_pull_request(platform: "Platform", run: "Run", args: dict[str, Any]) -> dict[str, Any]:
-    """The implementation pull request from `sdlc/<id>/<repo>` (pushed by workspace_run) into the feature's branch on
-    the target repository, tagged with the Jira keys and linking the design and the plan; only for an approved plan,
-    and never twice."""
+    """The implementation pull request from `agentic-sdlc/feature/<id>` (pushed by workspace_run) into the target
+    repository's default branch, titled `[agentic-sdlc] <feature summary>`, with the Jira keys and the plan; only for a
+    merged plan, and never twice."""
     control_id = _check_id(args.get("control_id"))
     control = _control(platform, run)
     client, entry, _, _ = _target(platform, run, args.get("repo"))
-    base = feature_branch(control_id)
+    base = entry.get("default_branch", "main")
 
     def open_it() -> dict[str, Any]:
         return open_implementation(
@@ -293,7 +269,6 @@ async def implementation_open_pull_request(platform: "Platform", run: "Run", arg
             client,
             entry,
             control_id,
-            title=str(args.get("title") or f"{control_id}: implementation"),
             description=str(args.get("description") or ""),
             footer=f"Implemented by ci_workflow_agent for team {run.team} on "
             f"{control.settings['repo']}. A person reviews and merges this pull request "  # type: ignore[attr-defined]
@@ -305,9 +280,9 @@ async def implementation_open_pull_request(platform: "Platform", run: "Run", arg
 
 
 async def pull_request_comment(platform: "Platform", run: "Run", args: dict[str, Any]) -> dict[str, Any]:
-    """A comment on one of the feature's pull requests: its design or plan pull requests on the control repository
-    (repo `control`), or a pull request from its `sdlc/` branch on a target repository. Used to report what blocks
-    the run instead of guessing."""
+    """A comment on one of the feature's pull requests: its pull request on the control repository (repo `control`),
+    open or merged, or the pull request from its `agentic-sdlc/feature/` branch on a target repository. Used to report
+    what blocks the run instead of guessing."""
     control_id = _check_id(args.get("control_id"))
     body = args.get("body")
     number = args.get("number")
@@ -317,21 +292,18 @@ async def pull_request_comment(platform: "Platform", run: "Run", args: dict[str,
         raise ToolError("invalid_argument", "number is the pull request's number")
     control = _control(platform, run)
     target = args.get("repo")
-    prefix = f"sdlc/{control_id}/"
+    branch = feature_branch(control_id)
 
     def comment() -> dict[str, Any]:
         if target == "control":
             client, repo = control.client, control.settings["repo"]  # type: ignore[attr-defined]
-            allowed = {p["number"] for p in control.open_pull_requests() if p["branch"].startswith(prefix)}
-            links = control.links(control_id)
-            kinds = ["design", *(plan_kind(r) for r in _targets(links))]
-            allowed |= {
-                f.get("pull_request") for k in kinds if (f := control.approval(control_id, k)).get("pull_request")
-            }
+            allowed = {p["number"] for p in control.open_pull_requests() if p["branch"] == branch}
+            merged = control.approval(control_id, "feature").get("pull_request")
+            allowed |= {merged} if merged else set()
         else:
             client, entry, _, _ = _target(platform, run, target)
             repo = entry["repo"]
-            allowed = {p.number for p in client.open_pull_requests() if p.branch.startswith(prefix)}
+            allowed = {p.number for p in client.open_pull_requests() if p.branch == branch}
         if number not in allowed:
             raise ToolError("constraint_denied", f"pull request {number} on {repo} is not one of {control_id}'s")
         text = f"{body.strip()}\n\n_ci_workflow_agent, run {run.run_id}_"
@@ -393,23 +365,6 @@ TOOLS: dict[str, Tool] = {
             repo_pull_requests,
         ),
         Tool(
-            "plan_open_pull_request",
-            "Propose plan-<repo>.md for one target repository by pull request into the feature's branch on the control "
-            "repository. Only for an approved design; an open one is returned instead of a second.",
-            _schema(
-                {
-                    "control_id": CONTROL,
-                    "repo": REPO,
-                    "content": {"type": "string", "minLength": 1, "maxLength": MAX_ARTIFACT},
-                    "title": {"type": "string", "maxLength": 200},
-                    "description": {"type": "string", "maxLength": 20_000},
-                },
-                ("control_id", "repo", "content"),
-            ),
-            plan_open_pull_request,
-            write=True,
-        ),
-        Tool(
             "workspace_run",
             "Apply whole-file changes to the implementation branch, run the repository's setup, build and tests in the "
             "Code Workspace and push the branch. Only for an approved plan; limited per run.",
@@ -441,13 +396,13 @@ TOOLS: dict[str, Tool] = {
         ),
         Tool(
             "implementation_open_pull_request",
-            "Open the implementation pull request from the pushed implementation branch into the feature's branch on "
-            "the target repository, with the Jira keys. Only for an approved plan; an open one is returned instead.",
+            "Open the implementation pull request, [agentic-sdlc] <feature summary>, from the pushed feature branch "
+            "into the target repository's default branch, with the Jira keys. Only for a merged plan; an open one is "
+            "returned instead.",
             _schema(
                 {
                     "control_id": CONTROL,
                     "repo": REPO,
-                    "title": {"type": "string", "maxLength": 200},
                     "description": {"type": "string", "maxLength": 20_000},
                 },
                 ("control_id", "repo"),

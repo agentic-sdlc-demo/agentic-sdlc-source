@@ -5,14 +5,12 @@ they are with their service account's Google ID token (DEC-0010). The server che
 user's teams and effective policy from the active configuration bundle, lists and allows only the tools
 that the user and the calling surface may use, and audits every list and call without argument values.
 Artifacts and connection secrets live under the user's own prefix of the mounted artifact bucket (DEC-0006).
-Knowledge queries are proxied to Knowledge Search with the sources the user may read (DEC-0011). A change the user
-implements is built in the credential-free Code Workspace job (DEC-0016).
+Knowledge queries are proxied to Knowledge Search with the sources the user may read (DEC-0011).
 """
 
 from sdlc_config_store import ConfigStore, source_from_url
 from sdlc_identity import GoogleTokens
 from sdlc_policy import RateLimiter
-from sdlc_workspace import USER, JobRunner, LocalRunner
 from starlette.applications import Starlette
 
 from user_agent_mcp.artifacts import ArtifactStore
@@ -28,11 +26,6 @@ DEFAULT_PORT = 8080
 
 def create_platform(settings: Settings, **overrides) -> Platform:
     """The service's parts, built from settings; tests replace some of them."""
-    workspace = None
-    if settings.workspace_mode == "job":
-        workspace = JobRunner(settings.workspace_job, settings.workspace_timeout_seconds)
-    elif settings.workspace_mode == "local":
-        workspace = LocalRunner(USER)
     cipher = Cipher(settings.encryption_key, settings.encryption_key_version) if settings.encryption_key else None
     parts = {
         "store": ConfigStore(source_from_url(settings.config_source), settings.env, settings.config_refresh_seconds),
@@ -45,7 +38,6 @@ def create_platform(settings: Settings, **overrides) -> Platform:
             if settings.knowledge_search_url
             else None
         ),
-        "workspace": workspace,
         **overrides,
     }
     return Platform(settings, **parts)

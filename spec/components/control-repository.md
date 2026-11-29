@@ -15,21 +15,25 @@ x-satisfies: [/requirements/functional/FR-SDLC-001, /requirements/functional/FR-
 Both MCP servers act on a team's control repository: [user_agent_mcp](user-agent-mcp.md) as the user (features,
 designs) and [event_agent_mcp](event-agent-mcp.md) as the system identity (plans, implementation records). The rules
 of that repository are the same for both, so they live once, in `libs/sdlc_control`
-([DEC-0012](../decisions/DEC-0012.md), [DEC-0013](../decisions/DEC-0013.md), [DEC-0015](../decisions/DEC-0015.md)).
+([DEC-0012](../decisions/DEC-0012.md), [DEC-0013](../decisions/DEC-0013.md), [DEC-0015](../decisions/DEC-0015.md),
+[DEC-0018](../decisions/DEC-0018.md)).
 
 # Responsibilities
 
 - The layout: `features/<control-id>/feature.md`, `design.md`, `plan-<repo>.md` and `links.yaml` on the feature's
-  branch `feature/<control-id>`; features published before DEC-0013 on the main branch.
-- Approval: a feature by the user in chat (its front matter), every other artifact by a pull request into the feature
-  branch merged by a person; a merge by one of the repository's system accounts (machine users) never approves.
-- The record: each write and its results appended to `links.yaml`, committed on the feature branch.
-- Pull request branches: `sdlc/<control-id>/design-<hex>` and `sdlc/<control-id>/plan-<repo>`, and reading the
-  feature and artifact from an open pull request's branch.
-- Plans and implementations, the same for both servers ([DEC-0016](../decisions/DEC-0016.md)): a plan pull request
-  only for a design a person merged and never a second one; an implementation pull request from
-  `sdlc/<control-id>/<repo>` only for a plan a person merged; the change set's limits; Jira keys in the titles; each
-  recorded in `links.yaml`.
+  one branch `agentic-sdlc/feature/<control-id>` ([DEC-0018](../decisions/DEC-0018.md)).
+- Approval in chat: each artifact is committed to the branch as the user once approved in chat, with the approver and
+  the time in its front matter, written by the server (`commit_approved`). An artifact already merged into main is
+  never changed again.
+- The feature's pull request: `[agentic-sdlc] <feature summary>` from the branch into main, only once the feature, the
+  design and a plan for every target repository are approved there, never a second one (`open_feature`).
+- Merged: an artifact on main, last changed by a pull request a person merged; a merge by one of the repository's
+  system accounts (machine users) never approves. Only a merged plan is implemented (`require_merged`).
+- The record: each write and its results appended to `links.yaml`, committed on the feature's branch, which is
+  created again from main when it was deleted after the merge. Nothing is ever written to main.
+- Implementations: the pull request from `agentic-sdlc/feature/<control-id>` on the target repository into its
+  default branch, titled `[agentic-sdlc] <feature summary>`, with the control ID and Jira keys in its description;
+  only for a merged plan, and never a second one; the change set's limits.
 
 # Out of scope
 

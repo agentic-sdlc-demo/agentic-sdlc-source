@@ -565,20 +565,25 @@ SYSTEMS_CONFIG = {
                 "control_status",
                 "control_pull_requests",
                 "feature_open",
-                "feature_target_branches",
+                "feature_targets",
+                "feature_finalize",
             ],
         },
+        "implementation": {"description": "-", "tools": ["plan_publish"]},
     },
     "surfaces": {
         s: {
             "description": "-",
-            "tool_groups": [*CONFIG["surfaces"][s]["tool_groups"], "jira", "repositories", "control"],
+            "tool_groups": [*CONFIG["surfaces"][s]["tool_groups"], "jira", "repositories", "control", "implementation"],
         }
         for s in CONFIG["surfaces"]
     },
     "teams": {**CONFIG["teams"], "risk": {"name": "Risk", "description": "-", "roles": ["member"]}},
     "grants": [
-        {**CONFIG["grants"][0], "tool_groups": [*CONFIG["grants"][0]["tool_groups"], "jira", "repositories", "control"]}
+        {
+            **CONFIG["grants"][0],
+            "tool_groups": [*CONFIG["grants"][0]["tool_groups"], "jira", "repositories", "control", "implementation"],
+        }
     ],
     "providers": {**CONFIG["providers"], "jira_cloud": {"name": "Jira Cloud", "system": "jira", "edition": "cloud"}},
     "team_systems": {
@@ -834,15 +839,22 @@ def test_writes_need_a_run_for_the_team(senv):
     )
 
 
+BRANCH = "agentic-sdlc/feature/{}"
+
+
 def test_an_approved_feature_opens_its_branch_with_the_approval_written_by_the_server(senv, ctrl):
     client, _ = senv
     control_id = opened(client)
     assert re.match(r"^F-[0-9]{8}-refunds$", control_id)
-    meta = yaml.safe_load(ctrl.file(f"feature/{control_id}", f"features/{control_id}/feature.md").split("---")[1])
+    branch = BRANCH.format(control_id)
+    meta = yaml.safe_load(ctrl.file(branch, f"features/{control_id}/feature.md").split("---")[1])
     assert meta["approved_by"] == "ada@example.test" and meta["approved_in"] == "chat"  # not the model's front matter
+    assert meta["summary"] == "Refunds!"
     assert f"features/{control_id}/feature.md" not in ctrl.trees["main"]  # main is untouched
     status = tool(client, TEAM, "control_status", control_id=control_id)
-    assert status["branch"] == f"feature/{control_id}" and status["artifacts"]["feature"]["approved"] is True
+    assert status["branch"] == branch and status["artifacts"]["feature"]["approved"] is True
+    assert status["artifacts"]["feature"]["merged"] is False
+    assert status["feature_pull_request"] == {"state": "not_opened"}
     again = tool(client, TEAM, "feature_open", content="# Refunds", summary="Refunds!")
     assert again["already_open"] and again["control_id"] == control_id  # nothing opened twice
     assert tool(client, TEAM, "control_publish", kind="feature", content="# F")["error"] == "invalid_argument"
@@ -863,7 +875,7 @@ def test_jira_gets_epic_feature_and_sub_tasks_recorded_on_the_feature_branch(sen
         "status": "To Do",
     }
     assert jira.issues["PAY-103"]["type"] == "Sub-task" and jira.issues["PAY-103"]["parent"] == "PAY-102"
-    links = yaml.safe_load(ctrl.file(f"feature/{control_id}", f"features/{control_id}/links.yaml"))
+    links = yaml.safe_load(ctrl.file(BRANCH.format(control_id), f"features/{control_id}/links.yaml"))
     write = links["writes"][0]
     assert write["approved_by"] == "ada@example.test" and write["results"]["epic"] == "PAY-101"
     again = tool(client, TEAM, "jira_create_feature", control_id=control_id, **FEATURE)
@@ -910,47 +922,79 @@ def test_estimates_reach_jira_as_a_size_label_and_story_points(senv, jira):
     assert tool(client, TEAM, "jira_create_feature", control_id=control_id, **wrong)["error"] == "invalid_argument"
 
 
-def test_the_feature_branch_opens_on_the_target_repositories(senv, ctrl, target):
+def test_the_target_repositories_are_recorded_and_get_no_branch_yet(senv, ctrl, target):
     client, _ = senv
     control_id = opened(client)
-    out = tool(client, TEAM, "feature_target_branches", control_id=control_id)
-    assert out["repositories"] == {"org/payments": "created"} and f"feature/{control_id}" in target.trees
-    again = tool(client, TEAM, "feature_target_branches", control_id=control_id)
-    assert again["repositories"] == {"org/payments": "existed"}
-    links = yaml.safe_load(ctrl.file(f"feature/{control_id}", f"features/{control_id}/links.yaml"))
-    assert [w["action"] for w in links["writes"]] == ["open_branches", "open_branches"]
-    assert tool(client, TEAM, "feature_target_branches", control_id="F-20261126-none")["error"] == "not_approved"
+    out = tool(client, TEAM, "feature_targets", control_id=control_id)
+    assert out["repositories"] == ["org/payments"] and BRANCH.format(control_id) not in target.trees
+    links = yaml.safe_load(ctrl.file(BRANCH.format(control_id), f"features/{control_id}/links.yaml"))
+    assert links["writes"][-1]["results"] == {"repositories": ["org/payments"]}
+    assert tool(client, TEAM, "feature_targets", control_id=control_id, repositories=["org/risk"])["error"] == (
+        "constraint_denied"
+    )
+    assert tool(client, TEAM, "feature_targets", control_id="F-20261126-none")["error"] == "not_approved"
 
 
-def test_a_design_goes_into_the_feature_branch_and_is_approved_there(senv, ctrl):
+def test_the_design_and_the_plans_are_committed_on_approval_in_chat(senv, ctrl):
     client, _ = senv
     control_id = opened(client)
+    branch = BRANCH.format(control_id)
+    early = tool(client, TEAM, "plan_publish", control_id=control_id, repo="org/payments", content="# Plan")
+    assert early["error"] == "not_approved"  # no design yet
     tool(client, TEAM, "jira_create_feature", control_id=control_id, **FEATURE)
     out = tool(client, TEAM, "control_publish", kind="design", content="# Design", control_id=control_id)
-    assert out["pull_request"]["base"] == f"feature/{control_id}" and ctrl.prs[1]["base"] == f"feature/{control_id}"
-    twice = tool(client, TEAM, "control_publish", kind="design", content="# D2", control_id=control_id)
-    assert twice["already_open"] and len(ctrl.prs) == 1
-    assert tool(client, TEAM, "jira_link_design", control_id=control_id)["error"] == "not_approved"
-    ctrl.merge(1, "sdlc-bot")  # a system account's merge does not approve
-    assert tool(client, TEAM, "control_status", control_id=control_id)["artifacts"]["design"]["approved"] is False
-    ctrl.push(f"feature/{control_id}", f"features/{control_id}/design.md", "# pushed")  # nor does a direct push
-    assert tool(client, TEAM, "control_status", control_id=control_id)["artifacts"]["design"]["approved"] is False
-    design = tool(client, TEAM, "control_publish", kind="design", content="# Design 3", control_id=control_id)
-    ctrl.merge(design["pull_request"]["number"], "grace")
-    status = tool(client, TEAM, "control_status", control_id=control_id)
-    assert status["artifacts"]["design"]["approved"] and status["artifacts"]["design"]["merged_by"] == "grace"
-    assert f"features/{control_id}/design.md" not in ctrl.trees["main"]  # approved on the feature branch, not main
+    assert out["branch"] == branch and not ctrl.prs  # no pull request for the design alone
+    design = yaml.safe_load(ctrl.file(branch, f"features/{control_id}/design.md").split("---")[1])
+    assert design["approved_by"] == "ada@example.test" and design["approved_in"] == "chat"
     assert tool(client, TEAM, "jira_link_design", control_id=control_id)["feature"] == "PAY-102"
+    plan = tool(client, TEAM, "plan_publish", control_id=control_id, repo="org/payments", content="# Plan")
+    assert plan["path"] == f"features/{control_id}/plan-payments.md" and plan["repo"] == "org/payments"
+    text = ctrl.file(branch, plan["path"])
+    assert "drafted_by: ada@example.test" in text and "PAY-102" in text
+    other = tool(client, TEAM, "plan_publish", control_id=control_id, repo="org/risk", content="# Plan")
+    assert other["error"] == "constraint_denied"  # not one of the run's team's repositories
+    status = tool(client, TEAM, "control_status", control_id=control_id)
+    assert status["plans"]["org/payments"]["approved"] is True and status["plans"]["org/payments"]["merged"] is False
     without = tool(client, TEAM, "control_publish", kind="design", content="# D", control_id="F-20261126-none")
-    assert without["error"] == "not_found"
+    assert without["error"] == "not_approved"
+    assert f"features/{control_id}/design.md" not in ctrl.trees["main"]
+
+
+def test_the_feature_pull_request_needs_every_plan_opens_once_and_a_merge_approves_it(senv, ctrl):
+    client, _ = senv
+    control_id = opened(client)
+    branch = BRANCH.format(control_id)
+    tool(client, TEAM, "feature_targets", control_id=control_id, repositories=["org/payments", "org/payments-gateway"])
+    tool(client, TEAM, "jira_create_feature", control_id=control_id, **FEATURE)
+    tool(client, TEAM, "control_publish", kind="design", content="# Design", control_id=control_id)
+    tool(client, TEAM, "plan_publish", control_id=control_id, repo="org/payments", content="# Plan")
+    early = tool(client, TEAM, "feature_finalize", control_id=control_id)
+    assert early["error"] == "not_approved" and "plan-payments-gateway.md" in early["message"]
+    tool(client, TEAM, "plan_publish", control_id=control_id, repo="org/payments-gateway", content="# Plan")
+    out = tool(client, TEAM, "feature_finalize", control_id=control_id, description="Refunds in two days.")
+    pr = ctrl.prs[out["pull_request"]["pull_request"]]
+    assert pr["head"] == branch and pr["base"] == "main" and pr["title"] == "[agentic-sdlc] Refunds!"
+    assert f"Control ID: {control_id}" in pr["body"] and "Jira: PAY-102 PAY-103" in pr["body"]
+    again = tool(client, TEAM, "feature_finalize", control_id=control_id)
+    assert again["already_open"] is True and len(ctrl.prs) == 1
+    status = tool(client, TEAM, "control_status", control_id=control_id)
+    assert status["feature_pull_request"]["state"] == "open"
+    ctrl.merge(out["pull_request"]["pull_request"], "sdlc-bot")  # a system account's merge does not approve
+    assert tool(client, TEAM, "control_status", control_id=control_id)["artifacts"]["design"]["merged"] is False
+    ctrl.merge(out["pull_request"]["pull_request"], "grace")
+    status = tool(client, TEAM, "control_status", control_id=control_id)
+    assert status["artifacts"]["design"]["merged"] and status["artifacts"]["design"]["merged_by"] == "grace"
+    assert status["plans"]["org/payments"]["merged"] and status["feature_pull_request"]["state"] == "merged"
+    changed = tool(client, TEAM, "control_publish", kind="design", content="# D2", control_id=control_id)
+    assert changed["error"] == "already_done"  # a change after the merge starts a new feature
 
 
 def test_open_pull_requests_are_listed(senv, ctrl, target):
     client, _ = senv
     control_id = opened(client)
-    tool(client, TEAM, "control_publish", kind="design", content="# D", control_id=control_id)
+    ctrl.prs[5] = {"title": "[agentic-sdlc] Refunds", "head": BRANCH.format(control_id), "base": "main"}
     listed = tool(client, TEAM, "control_pull_requests")
-    assert [(p["control_id"], p["kind"]) for p in listed["pull_requests"]] == [(control_id, "design")]
+    assert [p["control_id"] for p in listed["pull_requests"]] == [control_id]
     target.prs[9] = {"title": "Refunds", "head": "feature/x", "base": "main"}
     found = tool(client, TEAM, "repo_pull_requests")
     assert found["repo"] == "org/payments" and [p["number"] for p in found["pull_requests"]] == [9]
@@ -978,152 +1022,6 @@ def test_connection_test_signs_in_and_never_returns_the_token(senv):
     client, _ = senv
     result = tool(client, WHO["ada-ui"], "connection_test", provider="jira_cloud")
     assert result == {"provider": "jira_cloud", "status": "ok", "account": "ada@example.test"}
-
-
-# The implementation plan and the implementation with the user (DEC-0016) -----------------------------------------
-
-IMPL_CONFIG = {
-    **SYSTEMS_CONFIG,
-    "tool_groups": {
-        **SYSTEMS_CONFIG["tool_groups"],
-        "implementation": {
-            "description": "-",
-            "tools": ["plan_publish", "workspace_build", "implementation_publish"],
-        },
-    },
-    "surfaces": {
-        s: {**e, "tool_groups": [*e["tool_groups"], "implementation"]} for s, e in SYSTEMS_CONFIG["surfaces"].items()
-    },
-    "grants": [
-        {
-            **SYSTEMS_CONFIG["grants"][0],
-            "tool_groups": [*SYSTEMS_CONFIG["grants"][0]["tool_groups"], "implementation"],
-        }
-    ],
-    "team_systems": {
-        **SYSTEMS_CONFIG["team_systems"],
-        "payments": {
-            **SYSTEMS_CONFIG["team_systems"]["payments"],
-            "repositories": [
-                {**SYSTEMS_CONFIG["team_systems"]["payments"]["repositories"][0], "workspace": {"test": ["pytest"]}},
-                SYSTEMS_CONFIG["team_systems"]["payments"]["repositories"][1],
-            ],
-        },
-    },
-}
-
-
-class FakeWorkspace:
-    """The credential-free job: reads the request and its archive, passes when no change writes FAIL."""
-
-    def __init__(self):
-        self.requests: list[dict] = []
-        self.archives: list[dict[str, str]] = []
-
-    async def run(self, request_path, relative):
-        import io
-        import tarfile
-
-        request = json.loads(request_path.read_text(encoding="utf-8"))
-        self.requests.append({**request, "relative": relative})
-        with tarfile.open(fileobj=io.BytesIO((request_path.parent / request["archive"]).read_bytes())) as tar:
-            files = {m.name.split("/", 1)[1]: tar.extractfile(m).read().decode() for m in tar.getmembers()}
-        self.archives.append(files)
-        ok = not any("FAIL" in (c.get("content") or "") for c in request["changes"])
-        step = {"name": "test", "command": "pytest", "exit_code": 0 if ok else 1, "seconds": 1, "log_tail": "x"}
-        (request_path.parent / "result.json").write_text(json.dumps({"ok": ok, "steps": [step]}), encoding="utf-8")
-
-
-@pytest.fixture
-def ienv(senv, env):
-    client, _ = senv
-    _, platform, config_root, store_root = env
-    publish(config_root, IMPL_CONFIG)
-    platform.workspace = FakeWorkspace()
-    return client, platform.workspace, store_root
-
-
-def designed(client, ctrl, target):
-    """A feature with a design a person merged, and its branch on the target repository."""
-    control_id = opened(client)
-    tool(client, TEAM, "feature_target_branches", control_id=control_id)
-    design = tool(client, TEAM, "control_publish", kind="design", content="# Design", control_id=control_id)
-    ctrl.merge(design["pull_request"]["number"], "grace")
-    target.push(f"feature/{control_id}", "app.py", "VALUE = 1\n")
-    return control_id
-
-
-CHANGE = [{"path": "pkg/refunds.py", "content": "def refund():\n    return 2\n"}]
-
-
-def test_the_user_proposes_a_plan_only_for_a_merged_design_and_only_once(ienv, ctrl, target):
-    client, _, _ = ienv
-    control_id = opened(client)
-    early = tool(client, TEAM, "plan_publish", control_id=control_id, repo="org/payments", content="# Plan")
-    assert early["error"] == "not_approved"
-    design = tool(client, TEAM, "control_publish", kind="design", content="# Design", control_id=control_id)
-    ctrl.merge(design["pull_request"]["number"], "grace")
-    out = tool(client, TEAM, "plan_publish", control_id=control_id, repo="org/payments", content="# Plan")
-    pr = ctrl.prs[out["pull_request"]["pull_request"]]
-    assert pr["head"] == f"sdlc/{control_id}/plan-payments" and pr["base"] == f"feature/{control_id}"
-    assert "Published by ada@example.test" in pr["body"]
-    plan = ctrl.file(f"sdlc/{control_id}/plan-payments", f"features/{control_id}/plan-payments.md")
-    assert "drafted_by: ada@example.test" in plan and "merged_by: grace" in plan
-    again = tool(client, TEAM, "plan_publish", control_id=control_id, repo="org/payments", content="# Plan 2")
-    assert again["already_open"] is True
-    other = tool(client, TEAM, "plan_publish", control_id=control_id, repo="org/risk", content="# Plan")
-    assert other["error"] == "constraint_denied"  # not one of the run's team's repositories
-
-
-def test_a_change_is_built_from_the_users_archive_then_opened_as_the_user(ienv, ctrl, target):
-    client, workspace, store_root = ienv
-    control_id = designed(client, ctrl, target)
-    early = tool(client, TEAM, "workspace_build", control_id=control_id, repo="org/payments", changes=CHANGE)
-    assert early["error"] == "not_approved"  # no plan merged yet
-    plan = tool(client, TEAM, "plan_publish", control_id=control_id, repo="org/payments", content="# Plan")
-    ctrl.merge(plan["pull_request"]["pull_request"], "grace")
-    unbuilt = tool(client, TEAM, "implementation_publish", control_id=control_id, repo="org/payments", changes=CHANGE)
-    assert unbuilt["error"] == "not_built"
-    built = tool(client, TEAM, "workspace_build", control_id=control_id, repo="org/payments", changes=CHANGE)
-    assert built["ok"] is True and built["ref"] == f"feature/{control_id}" and built["steps"][0]["exit_code"] == 0
-    request = workspace.requests[0]
-    assert request["relative"].startswith("artifacts/user-runs/1001/") and request["commands"] == {"test": ["pytest"]}
-    assert workspace.archives[0] == {"app.py": "VALUE = 1\n"}  # fetched with Ada's connection
-    assert not list(store_root.rglob("source.tar.gz"))  # the archive is not kept
-    other = [{"path": "pkg/refunds.py", "content": "changed after the build"}]
-    differs = tool(client, TEAM, "implementation_publish", control_id=control_id, repo="org/payments", changes=other)
-    assert differs["error"] == "not_built"
-    out = tool(client, TEAM, "implementation_publish", control_id=control_id, repo="org/payments", changes=CHANGE)
-    number = out["pull_request"]["pull_request"]
-    assert target.prs[number]["head"] == f"sdlc/{control_id}/payments"
-    assert (
-        target.prs[number]["base"] == f"feature/{control_id}"
-        and "Implemented with ada@example.test" in (target.prs[number]["body"])
-    )
-    assert target.file(f"sdlc/{control_id}/payments", "pkg/refunds.py") == CHANGE[0]["content"]
-    assert target.file(f"sdlc/{control_id}/payments", "app.py") == "VALUE = 1\n"
-    links = yaml.safe_load(ctrl.file(f"feature/{control_id}", f"features/{control_id}/links.yaml"))
-    assert [w["action"] for w in links["writes"]][-2:] == ["plan_pull_request", "implementation_pull_request"]
-    rebuilt = tool(client, TEAM, "workspace_build", control_id=control_id, repo="org/payments", changes=CHANGE)
-    assert rebuilt["ref"] == f"sdlc/{control_id}/payments"  # the next round starts from the pushed branch
-    second = tool(client, TEAM, "implementation_publish", control_id=control_id, repo="org/payments", changes=CHANGE)
-    assert second["already_open"] is True and len(target.prs) == 1
-
-
-def test_a_failing_build_cannot_be_opened_and_a_repository_without_commands_needs_no_build(ienv, ctrl, target):
-    client, workspace, _ = ienv
-    control_id = designed(client, ctrl, target)
-    plan = tool(client, TEAM, "plan_publish", control_id=control_id, repo="org/payments", content="# Plan")
-    ctrl.merge(plan["pull_request"]["pull_request"], "grace")
-    failing = [{"path": "pkg/refunds.py", "content": "FAIL"}]
-    built = tool(client, TEAM, "workspace_build", control_id=control_id, repo="org/payments", changes=failing)
-    assert built["ok"] is False
-    refused = tool(client, TEAM, "implementation_publish", control_id=control_id, repo="org/payments", changes=failing)
-    assert refused["error"] == "not_built" and "failed" in refused["message"]
-    unsafe = tool(
-        client, TEAM, "workspace_build", control_id=control_id, repo="org/payments", changes=[{"path": "../x"}]
-    )
-    assert unsafe["error"] == "invalid_argument" and len(workspace.requests) == 1
 
 
 def test_a_session_from_an_a2a_surface_gets_only_that_surfaces_tools(env):

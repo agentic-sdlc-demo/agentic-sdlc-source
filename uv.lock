@@ -2290,7 +2290,6 @@ dependencies = [
     { name = "sdlc-logging" },
     { name = "sdlc-policy" },
     { name = "sdlc-service" },
-    { name = "sdlc-workspace" },
 ]
 
 [package.metadata]
@@ -2308,7 +2307,6 @@ requires-dist = [
     { name = "sdlc-logging", editable = "libs/sdlc_logging" },
     { name = "sdlc-policy", editable = "libs/sdlc_policy" },
     { name = "sdlc-service", editable = "libs/sdlc_service" },
-    { name = "sdlc-workspace", editable = "libs/sdlc_workspace" },
 ]
 
 [[package]]

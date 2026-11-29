@@ -4,31 +4,17 @@
 # `head_branch` are regular expressions, and their named groups (control_id, repo) become the run's inputs.
 # `writes` are the only write tools the run may call, all without approval: people approve by merging.
 subscriptions:
-  ci_plan:
-    description: >-
-      A design merged into its feature branch on a control repository: propose plan-<repo>.md for each target
-      repository the design names (FR-SDLC-006).
-    agent: ci_workflow_agent
-    workflow: plan
-    event: {provider: github, type: pull_request, action: closed}
-    filters:
-      repository: control_repo
-      merged: true
-      base_branch: ^feature/F-[0-9]{8}-[a-z0-9-]+$
-      head_branch: ^sdlc/(?P<control_id>F-[0-9]{8}-[a-z0-9-]+)/design-
-    writes: [plan_open_pull_request, pull_request_comment]
-    limits: {minutes: 20, file_reads: 40}
   ci_implement:
     description: >-
-      A plan merged into its feature branch on a control repository: implement it with tests in that target
-      repository and open the pull request into its feature branch (FR-SDLC-006).
+      A feature's pull request merged into main on a control repository (DEC-0018): implement each target
+      repository's plan with tests and open its pull request into that repository's default branch (FR-SDLC-006).
     agent: ci_workflow_agent
     workflow: implement
     event: {provider: github, type: pull_request, action: closed}
     filters:
       repository: control_repo
       merged: true
-      base_branch: ^feature/F-[0-9]{8}-[a-z0-9-]+$
-      head_branch: ^sdlc/(?P<control_id>F-[0-9]{8}-[a-z0-9-]+)/plan-(?P<repo>[A-Za-z0-9_.-]+)$
+      base_branch: ^main$
+      head_branch: ^agentic-sdlc/feature/(?P<control_id>F-[0-9]{8}-[a-z0-9-]+)$
     writes: [implementation_open_pull_request, pull_request_comment, workspace_run]
     limits: {minutes: 25, workspace_runs: 5, file_reads: 60}

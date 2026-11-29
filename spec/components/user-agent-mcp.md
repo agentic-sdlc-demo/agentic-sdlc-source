@@ -37,10 +37,9 @@ The MCP server for user calls ([DEC-0002](../decisions/DEC-0002.md), accepted; [
   attribute built from the user's data scope; the user's token is not forwarded.
 - Workflow tools for coding harnesses (parked): list and describe workflows, start and cancel runs, get a run, list and
   answer the user's tasks.
-- Implementation tools ([DEC-0016](../decisions/DEC-0016.md)): open a plan by pull request on the control repository
-  for a design a person merged; build a change in the credential-free Code Workspace job from the repository's
-  archive, fetched with the user's connection; commit the built change to `sdlc/<control-id>/<repo>` and open its
-  pull request into the feature branch, as the user, for a plan a person merged.
+- The plan ([DEC-0018](../decisions/DEC-0018.md)): `plan_publish` commits `plan-<repo>.md`, approved in chat, to the
+  feature's branch as the user, for an approved design. The implementation is ci_workflow_agent's; DEC-0016's
+  `workspace_build` and `implementation_publish` are retired.
 - A forwarded session may name the surface it came from (`X-SDLC-Origin-Surface`, set by user_agent for a session the
   A2A router started): only the tool groups on both surfaces remain, an unknown origin is refused, and the origin is
   audited ([DEC-0017](../decisions/DEC-0017.md)).
@@ -172,10 +171,12 @@ The MCP server for user calls ([DEC-0002](../decisions/DEC-0002.md), accepted; [
   the server unreachable, Confluence) is stored as untested. A Jira Cloud token needs the account email.
   `POST /api/connections/{provider}/test` runs `connection_test`, which signs in with the stored token and says
   as whom ([FR-CONN-001](../requirements/functional/FR-CONN-001.md)).
-- Feature branches ([DEC-0013](../decisions/DEC-0013.md)): `feature_open` opens `feature/<control-id>` on the control
-  repository with `feature.md` and the chat approval (who, when) written by the server, reusing an open feature of
-  the same ID or name; `feature_target_branches` opens it on the target repositories; approvals, `links.yaml` and the
-  design pull request use the feature branch (main for features published before DEC-0013).
+- Feature branches ([DEC-0018](../decisions/DEC-0018.md)): `feature_open` opens `agentic-sdlc/feature/<control-id>`
+  on the control repository with `feature.md` and the chat approval (who, when) written by the server, reusing an
+  open feature of the same ID or name; `feature_targets` records the target repositories without opening a branch on
+  them; `control_publish` commits the design approved in chat to the branch; `feature_finalize` opens the feature's
+  pull request `[agentic-sdlc] <feature summary>` into main once every plan is approved; `control_status` reports
+  each artifact as approved in chat or merged, and the feature's pull request.
   `jira_create_feature` creates the Epic (when confirmed), the Feature under it and the stories as its sub-tasks,
   reusing open issues of the same summary; `jira_search` can restrict to open issues.
 - The control repository's rules (layout, approvals, `links.yaml`) moved to the shared

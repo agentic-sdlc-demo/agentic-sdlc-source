@@ -5,12 +5,12 @@ The Cloud Run job where ci_workflow_agent's changes are applied, built, tested a
 event_agent_mcp (`workspace_run`), one execution per request; it keeps nothing.
 
 One execution reads `<STORE_MOUNT_PATH>/<REQUEST_PATH>/request.json`, then:
-1. fetches the implementation branch `sdlc/<control-id>/<repo>` if it was pushed before, else the feature branch,
-   else the default branch;
+1. fetches the feature's branch `agentic-sdlc/feature/<control-id>` if it was pushed before, else the default
+   branch;
 2. applies the change set (whole files or deletions, inside the repository, never `.git`) and commits it;
 3. runs the repository's declared `setup`, `build` and `test` commands (team configuration, `workspace` on the
    repository entry) in order, stopping at the first failure;
-4. pushes the commit to the `sdlc/` branch (no other branch is ever pushed);
+4. pushes the commit to that `agentic-sdlc/feature/` branch (no other branch is ever pushed);
 5. writes `result.json` next to the request: `ok`, `pushed`, `commit`, and each step's exit code, duration and the
    end of its log.
 

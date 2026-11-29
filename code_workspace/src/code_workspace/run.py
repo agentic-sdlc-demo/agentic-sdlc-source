@@ -8,11 +8,11 @@ Two modes, chosen by the job's own `WORKSPACE_MODE`, never by the request:
   commands and writes `result.json`. It has no token and no git remote, and pushes nothing: user_agent_mcp commits
   the change with the user's connection afterwards.
 
-System mode reads `request.json` (written by event_agent_mcp), checks out the implementation branch (or the feature
+System mode reads `request.json` (written by event_agent_mcp), checks out the implementation branch (or the default
 branch, the first time), applies the change set, commits it, runs the repository's declared setup, build and test
 commands in order, pushes the branch, and writes `result.json` next to the request. It starts clean and keeps nothing.
 
-- Only an `sdlc/` branch is ever pushed, never the feature branch or a protected one.
+- Only an `agentic-sdlc/feature/<control-id>` branch is ever pushed (DEC-0018), never a default or protected one.
 - The token (`SYSTEM_TOKEN_<PROVIDER>`, from Secret Manager) reaches git only as an HTTP header through git's
   environment; the repository's own commands run without it or any other platform variable.
 - Change paths stay inside the repository and never touch `.git`.
@@ -33,7 +33,7 @@ from sdlc_connectors import git_authorization
 
 STEPS = ("setup", "build", "test")
 LOG_TAIL = 4_000
-BRANCH = re.compile(r"^sdlc/[A-Za-z0-9._/-]{1,200}$")
+BRANCH = re.compile(r"^agentic-sdlc/feature/F-[0-9]{8}-[a-z0-9][a-z0-9-]{0,39}$")
 BASE = re.compile(r"^[A-Za-z0-9._/-]{1,200}$")
 # What the repository's own commands may see: nothing of the platform's.
 SAFE_ENV = ("PATH", "HOME", "LANG", "LC_ALL", "TMPDIR", "PYTHONUNBUFFERED", "CI", "SYSTEMROOT", "COMSPEC", "PATHEXT")
@@ -117,7 +117,8 @@ def execute(request: dict[str, Any], environ: dict[str, str] | None = None, time
     deadline = time.monotonic() + timeout
     branch, base, start = request.get("branch", ""), request.get("base", ""), request.get("start", "main")
     if not BRANCH.match(branch) or ".." in branch:
-        return {"ok": False, "pushed": False, "steps": [], "error": "only an sdlc/ branch may be pushed"}
+        error = "only an agentic-sdlc/feature/ branch may be pushed"
+        return {"ok": False, "pushed": False, "steps": [], "error": error}
     if not BASE.match(base) or not BASE.match(start):
         return {"ok": False, "pushed": False, "steps": [], "error": "not a branch name"}
     system, edition = PROVIDERS.get(request.get("provider", ""), ("", ""))
@@ -143,7 +144,7 @@ def execute(request: dict[str, Any], environ: dict[str, str] | None = None, time
     try:
         _git(["init", "-q"], repo, git_env)
         _git(["remote", "add", "origin", request["clone_url"]], repo, git_env)
-        # the implementation branch if it was pushed before, else the feature branch, else the default branch
+        # the implementation branch if it was pushed before, else the base, else the default branch
         for ref in (branch, base, start):
             if _git(["fetch", "-q", "origin", ref], repo, git_env, check=False).returncode == 0:
                 break

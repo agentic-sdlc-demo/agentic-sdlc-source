@@ -187,15 +187,19 @@ def test_missing_environment_warns_but_validates(config_dir, capsys):
         ),
         (
             "subscriptions.yaml",
-            lambda d: d["subscriptions"]["ci_plan"]["filters"].update({"head_branch": "^sdlc/(?P<who>.+)$"}),
-            "ci_plan: filters.head_branch: unknown run inputs ['who']",
+            lambda d: d["subscriptions"]["ci_implement"]["filters"].update({"head_branch": "^a/(?P<who>.+)$"}),
+            "ci_implement: filters.head_branch: unknown run inputs ['who']",
         ),
         (
             "subscriptions.yaml",
-            lambda d: d["subscriptions"]["ci_plan"]["filters"].update({"base_branch": "^feature/("}),
-            "ci_plan: filters.base_branch: not a regular expression",
+            lambda d: d["subscriptions"]["ci_implement"]["filters"].update({"base_branch": "^main("}),
+            "ci_implement: filters.base_branch: not a regular expression",
         ),
-        ("subscriptions.yaml", lambda d: d["subscriptions"]["ci_plan"].update({"writes": []}), "should be non-empty"),
+        (
+            "subscriptions.yaml",
+            lambda d: d["subscriptions"]["ci_implement"].update({"writes": []}),
+            "should be non-empty",
+        ),
         (
             "env/example/teams/payments.yaml",
             lambda d: d["systems"]["repositories"][0]["workspace"].pop("test"),
@@ -390,8 +394,9 @@ def test_the_system_identity_and_subscriptions_compile(config_dir, capsys):
     assert config["system"]["teams"] == ["payments"] and config["system"]["machine_users"] == {
         "github": "example-sdlc-bot"
     }
-    plan = config["subscriptions"]["ci_plan"]
-    assert plan["enabled"] is True and plan["agent"] == "ci_workflow_agent" and plan["filters"]["merged"] is True
+    implement = config["subscriptions"]["ci_implement"]
+    assert implement["enabled"] is True and implement["agent"] == "ci_workflow_agent"
+    assert implement["filters"]["merged"] is True and implement["filters"]["base_branch"] == "^main$"
     assert config["team_systems"]["payments"]["repositories"][0]["workspace"]["test"] == ["pytest -q"]
     assert config["surfaces"]["event_agents"]["system"] is True
     (config_dir / "env/example/system.yaml").unlink()  # no system identity: no unattended runs, one warning

@@ -27,7 +27,8 @@ EVENT_ACCOUNT = "event-agents@proj.iam.gserviceaccount.com"
 AGENT_ACCOUNT = "user-agent@proj.iam.gserviceaccount.com"
 SYSTEM_TOKEN = "ghp_system-token-never-logged"
 ID = "F-20261126-refunds"
-FEATURE = f"feature/{ID}"
+FEATURE = f"agentic-sdlc/feature/{ID}"
+MERGED = 12  # the feature's pull request into main
 KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
 CONFIG = {
     "tool_groups": {
@@ -35,7 +36,7 @@ CONFIG = {
         "ci_read": {"description": "-", "tools": ["feature_status", "control_read_file"]},
         "ci_write": {
             "description": "-",
-            "tools": ["plan_open_pull_request", "implementation_open_pull_request", "pull_request_comment"],
+            "tools": ["implementation_open_pull_request", "pull_request_comment"],
         },
         "code_workspace": {"description": "-", "tools": ["workspace_run"]},
     },
@@ -69,12 +70,12 @@ CONFIG = {
         "machine_users": {"github": "sdlc-bot"},
     },
     "subscriptions": {
-        "ci_plan": {
+        "ci_comment": {
             "description": "-",
             "agent": "ci_workflow_agent",
-            "workflow": "plan",
+            "workflow": "comment",
             "enabled": True,
-            "writes": ["plan_open_pull_request", "pull_request_comment"],
+            "writes": ["pull_request_comment"],
             "limits": {},
         },
         "ci_implement": {
@@ -126,7 +127,7 @@ def verify_locally(token: str) -> dict:
     return jwt.decode(token, KEY.public_key(), algorithms=["RS256"], options={"verify_aud": False, "verify_exp": False})
 
 
-def run_headers(subscription: str = "ci_plan", team: str = "payments", run_id: str = "run-1") -> dict[str, str]:
+def run_headers(subscription: str = "ci_implement", team: str = "payments", run_id: str = "run-1") -> dict[str, str]:
     return {
         "Authorization": f"Bearer {caller_token(EVENT_ACCOUNT)}",
         "X-SDLC-Team": team,
@@ -179,21 +180,27 @@ def systems(monkeypatch):
 
     real = httpx.Client
     monkeypatch.setattr("sdlc_connectors.base.httpx.Client", lambda **kw: real(transport=httpx.MockTransport(handle)))
-    # the feature, approved in chat, its design merged into its branch by a person, its Jira keys and target branches
+    # the feature on its branch: feature, design and plan approved in chat, its Jira keys and target repositories
+    approved = {"approved_by": "ada@example.test", "approved_in": "chat"}
     ctrl.trees[FEATURE] = {}
-    ctrl.push(FEATURE, f"features/{ID}/feature.md", with_front_matter("# Refunds", {"approved_by": "ada@example.test"}))
-    ctrl.trees[FEATURE][f"features/{ID}/design.md"] = with_front_matter("# Design", {"kind": "design"})
-    ctrl.how[(FEATURE, f"features/{ID}/design.md")] = (5, "grace")
+    ctrl.push(FEATURE, f"features/{ID}/feature.md", with_front_matter("# Refunds", {**approved, "summary": "Refunds"}))
+    ctrl.push(FEATURE, f"features/{ID}/design.md", with_front_matter("# Design", {**approved, "kind": "design"}))
+    ctrl.push(FEATURE, f"features/{ID}/plan-payments.md", with_front_matter("# Plan", {**approved, "kind": "plan"}))
     links = {
         "writes": [
             {"action": "create_in_jira", "results": {"feature": "PAY-1", "stories": ["PAY-2", "PAY-3"]}},
-            {"action": "open_branches", "results": {"branch": FEATURE, "org/payments": "created"}},
+            {"action": "targets", "results": {"repositories": ["org/payments"]}},
         ]
     }
     ctrl.push(FEATURE, f"features/{ID}/links.yaml", yaml.safe_dump(links))
     target.trees["main"] = {"app.py": "print('hi')\n"}
-    target.trees[FEATURE] = dict(target.trees["main"])
     return ctrl, target, seen
+
+
+def merge_feature(ctrl: FakeGitHub, by: str = "grace") -> None:
+    """A person merges the feature's pull request into main."""
+    ctrl.prs[MERGED] = {"title": "[agentic-sdlc] Refunds", "head": FEATURE, "base": "main", "body": ""}
+    ctrl.merge(MERGED, by=by)
 
 
 @pytest.fixture
@@ -284,74 +291,50 @@ def test_only_the_system_identity_in_a_declared_run_gets_in(env, change, status,
 def test_a_run_sees_only_the_writes_its_subscription_declares(env):
     client, *_ = env
     reads = {"feature_status", "control_read_file", "repo_list", "repo_read_file", "repo_pull_requests"}
-    assert listed(client, run_headers("ci_plan")) == reads | {"plan_open_pull_request", "pull_request_comment"}
+    assert listed(client, run_headers("ci_comment")) == reads | {"pull_request_comment"}
     assert listed(client, run_headers("ci_implement")) == reads | {
         "implementation_open_pull_request",
         "pull_request_comment",
         "workspace_run",
     }
     result, error = call(
-        client, "workspace_run", run_headers("ci_plan"), control_id=ID, repo="org/payments", changes=[]
+        client, "workspace_run", run_headers("ci_comment"), control_id=ID, repo="org/payments", changes=[]
     )
     assert error and result["error"] == "not_allowed"
 
 
 def test_the_status_of_a_feature_with_its_targets_and_jira_keys(env):
-    client, *_ = env
+    client, ctrl, *_ = env
     status, error = call(client, "feature_status", None, control_id=ID, include_content=True)
     assert not error, status
-    assert status["artifacts"]["design"]["approved"] and status["artifacts"]["design"]["merged_by"] == "grace"
-    assert status["artifacts"]["design"]["content"].strip() == "# Design"
+    design = status["artifacts"]["design"]
+    assert design["approved"] and design["approved_in"] == "chat" and design["merged"] is False
+    assert design["content"].strip() == "# Design"
     assert status["target_repositories"] == ["org/payments"] and status["jira_keys"] == ["PAY-1", "PAY-2", "PAY-3"]
-    assert status["plans"]["org/payments"]["published"] is False
-    design, _ = call(client, "control_read_file", None, control_id=ID, file="design.md")
-    assert design["meta"]["kind"] == "design"
+    assert status["plans"]["org/payments"]["approved"] is True
+    merge_feature(ctrl)
+    status, _ = call(client, "feature_status", None, control_id=ID)
+    assert status["plans"]["org/payments"]["merged"] and status["plans"]["org/payments"]["merged_by"] == "grace"
+    found, _ = call(client, "control_read_file", None, control_id=ID, file="design.md")
+    assert found["meta"]["kind"] == "design"
     other, error = call(client, "repo_read_file", None, repo="org/elsewhere", path="a.py")
     assert error and other["error"] == "constraint_denied"
 
 
-def test_a_plan_goes_into_the_feature_branch_once_and_is_recorded(env):
+def test_nothing_is_implemented_before_a_person_merges_the_feature(env):
     client, ctrl, *_ = env
-    plan, error = call(client, "plan_open_pull_request", None, control_id=ID, repo="payments", content="# Plan\n1. x")
-    assert not error, plan
-    pr = ctrl.prs[plan["pull_request"]["pull_request"]]
-    assert (pr["head"], pr["base"]) == (f"sdlc/{ID}/plan-payments", FEATURE)
-    assert pr["title"].startswith("PAY-1 PAY-2 PAY-3 ")
-    text = ctrl.file(f"sdlc/{ID}/plan-payments", f"features/{ID}/plan-payments.md")
-    assert "repo: org/payments" in text and "merged_by: grace" in text and "# Plan" in text
-    links = yaml.safe_load(ctrl.file(FEATURE, f"features/{ID}/links.yaml"))
-    assert links["writes"][-1]["action"] == "plan_pull_request" and links["writes"][-1]["run_id"] == "run-1"
-    again, _ = call(client, "plan_open_pull_request", None, control_id=ID, repo="org/payments", content="# Plan")
-    assert again["already_open"] is True and len(ctrl.prs) == 1
-    status, _ = call(client, "feature_status", None, control_id=ID)
-    assert [(p["kind"], p["branch"]) for p in status["open_pull_requests"]] == [
-        ("plan-payments", f"sdlc/{ID}/plan-payments")
-    ]
-
-
-def test_no_plan_without_a_design_a_person_merged(env):
-    client, ctrl, *_ = env
-    ctrl.how[(FEATURE, f"features/{ID}/design.md")] = (5, "sdlc-bot")  # the machine user merged it
-    result, error = call(client, "plan_open_pull_request", None, control_id=ID, repo="org/payments", content="# P")
+    changes = [{"path": "a.py", "content": "x"}]
+    result, error = call(client, "workspace_run", None, control_id=ID, repo="org/payments", changes=changes)
+    assert error and result["error"] == "not_approved"  # approved in chat only
+    merge_feature(ctrl, by="sdlc-bot")  # the machine user merged it
+    result, error = call(client, "workspace_run", None, control_id=ID, repo="org/payments", changes=changes)
     assert error and result["error"] == "not_approved" and "system account" in result["message"]
-    assert not ctrl.prs
 
 
-def test_a_merged_plan_is_built_in_the_workspace_and_opened_into_the_target_feature_branch(env):
+def test_a_merged_plan_is_built_in_the_workspace_and_opened_into_the_default_branch(env):
     client, ctrl, target, workspace, _ = env
     implement = run_headers("ci_implement", run_id="run-2")
-    result, error = call(
-        client,
-        "workspace_run",
-        implement,
-        control_id=ID,
-        repo="org/payments",
-        changes=[{"path": "a.py", "content": "x"}],
-    )
-    assert error and result["error"] == "not_approved"  # no plan merged yet
-    plan, _ = call(client, "plan_open_pull_request", None, control_id=ID, repo="org/payments", content="# Plan")
-    ctrl.merge(plan["pull_request"]["pull_request"], by="grace")
-
+    merge_feature(ctrl)
     early, error = call(client, "implementation_open_pull_request", implement, control_id=ID, repo="org/payments")
     assert error and early["error"] == "not_found"  # nothing pushed yet
     changes = [{"path": "refunds.py", "content": "def refund(): ...\n"}, {"path": "app.py", "delete": True}]
@@ -361,22 +344,25 @@ def test_a_merged_plan_is_built_in_the_workspace_and_opened_into_the_target_feat
     assert not error, built
     assert built["ok"] and built["pushed"] and built["runs_left"] == 1 and built["built"] is True
     request = workspace.requests[0]
-    assert request["branch"] == f"sdlc/{ID}/payments" and request["base"] == FEATURE
+    assert request["branch"] == FEATURE and request["base"] == "main"
     assert request["clone_url"] == "https://github.com/org/payments.git" and request["commands"] == {
         "test": ["pytest -q"]
     }
     assert SYSTEM_TOKEN not in json.dumps(request)  # the job has its own copy of the token
-    assert target.trees[f"sdlc/{ID}/payments"] == {"refunds.py": "def refund(): ...\n"}
+    assert target.trees[FEATURE] == {"refunds.py": "def refund(): ...\n"}
 
     opened, error = call(client, "implementation_open_pull_request", implement, control_id=ID, repo="org/payments")
     assert not error, opened
     pr = target.prs[opened["pull_request"]["pull_request"]]
-    assert (pr["head"], pr["base"]) == (f"sdlc/{ID}/payments", FEATURE) and pr["title"].startswith("PAY-1 ")
-    assert "never merges" in pr["body"] and "https://gh/pr/" in pr["body"]
+    assert (pr["head"], pr["base"]) == (FEATURE, "main") and pr["title"] == "[agentic-sdlc] Refunds"
+    assert (
+        "never merges" in pr["body"] and "Jira: PAY-1 PAY-2 PAY-3" in pr["body"] and f"Control ID: {ID}" in pr["body"]
+    )
     again, _ = call(client, "implementation_open_pull_request", implement, control_id=ID, repo="org/payments")
     assert again["already_open"] is True and len(target.prs) == 1
     actions = [w["action"] for w in yaml.safe_load(ctrl.file(FEATURE, f"features/{ID}/links.yaml"))["writes"]]
-    assert actions[-3:] == ["plan_pull_request", "workspace_push", "implementation_pull_request"]
+    assert actions[-2:] == ["workspace_push", "implementation_pull_request"]
+    assert f"features/{ID}/links.yaml" not in ctrl.trees["main"] or ctrl.how.get(("main", f"features/{ID}/links.yaml"))
 
     call(
         client,
@@ -408,33 +394,34 @@ def test_changes_stay_inside_the_repository(env, path):
 
 def test_comments_only_on_the_features_pull_requests(env):
     client, ctrl, *_ = env
-    plan, _ = call(client, "plan_open_pull_request", None, control_id=ID, repo="org/payments", content="# Plan")
-    number = plan["pull_request"]["pull_request"]
-    done, error = call(
-        client, "pull_request_comment", None, control_id=ID, repo="control", number=number, body="Blocked: x"
-    )
+    ctrl.prs[7] = {"title": "[agentic-sdlc] Refunds", "head": FEATURE, "base": "main", "body": ""}
+    done, error = call(client, "pull_request_comment", None, control_id=ID, repo="control", number=7, body="Blocked: x")
     assert not error, done
-    assert ctrl.comments[number][0].startswith("Blocked: x") and "run run-1" in ctrl.comments[number][0]
-    on_design, error = call(client, "pull_request_comment", None, control_id=ID, repo="control", number=5, body="hi")
-    assert not error  # the merged design pull request is the feature's
+    assert ctrl.comments[7][0].startswith("Blocked: x") and "run run-1" in ctrl.comments[7][0]
+    merge_feature(ctrl)
+    on_merged, error = call(
+        client, "pull_request_comment", None, control_id=ID, repo="control", number=MERGED, body="hi"
+    )
+    assert not error  # the merged feature pull request is the feature's
     other, error = call(client, "pull_request_comment", None, control_id=ID, repo="control", number=99, body="hi")
     assert error and other["error"] == "constraint_denied"
 
 
 def test_calls_are_audited_with_the_event_and_no_argument_values(env, caplog):
-    client, _, _, _, seen = env
+    client, ctrl, _, _, seen = env
+    ctrl.prs[7] = {"title": "[agentic-sdlc] Refunds", "head": FEATURE, "base": "main", "body": ""}
     with caplog.at_level(logging.INFO, logger=AUDIT_LOGGER):
-        call(client, "plan_open_pull_request", None, control_id=ID, repo="org/payments", content="# SECRET PLAN TEXT")
-    record = next(r for r in caplog.records if getattr(r, "tool", None) == "plan_open_pull_request")
+        call(client, "pull_request_comment", None, control_id=ID, repo="control", number=7, body="SECRET COMMENT TEXT")
+    record = next(r for r in caplog.records if getattr(r, "tool", None) == "pull_request_comment")
     assert (record.delivery_id, record.subscription, record.team, record.outcome) == (
         "d-123",
-        "ci_plan",
+        "ci_implement",
         "payments",
         "ok",
     )
     assert record.caller == EVENT_ACCOUNT
     logged = " ".join(r.getMessage() + json.dumps(r.__dict__, default=str) for r in caplog.records)
-    assert "SECRET PLAN TEXT" not in logged and SYSTEM_TOKEN not in logged
+    assert "SECRET COMMENT TEXT" not in logged and SYSTEM_TOKEN not in logged
     assert all(r.headers["authorization"] == f"Bearer {SYSTEM_TOKEN}" for r in seen)  # the machine user's connection
 
 

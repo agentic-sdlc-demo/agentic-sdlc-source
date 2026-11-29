@@ -34,15 +34,15 @@ tool_groups:
   control:
     everyone: true
     description: >-
-      The run's team's control repository: publish artifacts by pull request and check their approval
-      (FR-SDLC-013, DEC-0012).
-    tools: [control_publish, control_status, control_pull_requests, feature_open, feature_target_branches]
+      The run's team's control repository: the feature's branch with its artifacts approved in chat, the feature's
+      pull request into main, and their approval (FR-SDLC-013, DEC-0012, DEC-0018).
+    tools: [control_publish, control_status, control_pull_requests, feature_open, feature_targets, feature_finalize]
   implementation:
     everyone: true
     description: >-
-      The implementation plan and the implementation with the user: the plan and the implementation pull requests as
-      the user, and builds in the credential-free Code Workspace (FR-SDLC-006, DEC-0016).
-    tools: [plan_publish, workspace_build, implementation_publish]
+      The implementation plan with the user, committed to the feature's branch as the user once approved in chat;
+      the implementation itself is ci_workflow_agent's (FR-SDLC-006, DEC-0018).
+    tools: [plan_publish]
   # Tool groups of unattended runs, served by event_agent_mcp to the system identity only (DEC-0007, DEC-0015).
   # They are given in env/<env>/system.yaml, never to users; a subscription lists which of their writes it may make.
   ci_read:
@@ -50,9 +50,10 @@ tool_groups:
     tools: [feature_status, control_read_file]
   ci_write:
     description: >-
-      Plan and implementation pull requests from sdlc/ branches into feature branches, and comments on them;
-      never a merge or an approval (FR-SDLC-006, FR-TRIG-003).
-    tools: [plan_open_pull_request, implementation_open_pull_request, pull_request_comment]
+      Implementation pull requests from agentic-sdlc/feature/ branches into target repositories' default branches,
+      and comments on the feature's pull requests; never a merge or an approval (FR-SDLC-006, FR-TRIG-003).
+    tools: [implementation_open_pull_request, pull_request_comment]
   code_workspace:
-    description: Build and test a change in the Code Workspace job and push its sdlc/ branch (FR-SDLC-006).
+    description: >-
+      Build and test a change in the Code Workspace job and push its agentic-sdlc/feature/ branch (FR-SDLC-006).
     tools: [workspace_run]

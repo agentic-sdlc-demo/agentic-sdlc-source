@@ -1,6 +1,6 @@
-"""The Code Workspace against a local bare repository: checkout, change, build and test, push to the sdlc/ branch only,
-and no token for the repository's own commands (DEC-0015); and the user mode, which only builds an archive the server
-fetched (DEC-0016)."""
+"""The Code Workspace against a local bare repository: checkout, change, build and test, push to the feature's
+agentic-sdlc/feature/ branch only, and no token for the repository's own commands (DEC-0015, DEC-0018); and the
+user mode, which only builds an archive the server fetched (DEC-0016)."""
 
 import io
 import json
@@ -46,7 +46,7 @@ def request(remote, **overrides):
         "clone_url": remote.as_uri(),
         "base": "feature/F-20261126-x",
         "start": "main",
-        "branch": "sdlc/F-20261126-x/app",
+        "branch": "agentic-sdlc/feature/F-20261126-x",
         "changes": [{"path": "pkg/refunds.py", "content": "def refund():\n    return 2\n"}],
         "message": "F-20261126-x: refunds",
         "commands": {"test": [f'{PY} -c "import pkg.refunds as r; assert r.refund() == 2"']},
@@ -57,12 +57,14 @@ def request(remote, **overrides):
 def test_a_change_is_built_tested_and_pushed_to_its_sdlc_branch(remote):
     result = execute(request(remote), ENV)
     assert result["ok"] and result["pushed"] and result["steps"][0]["exit_code"] == 0, result
-    assert git(remote, "rev-parse", "sdlc/F-20261126-x/app") == result["commit"]
+    assert git(remote, "rev-parse", "agentic-sdlc/feature/F-20261126-x") == result["commit"]
     assert git(remote, "rev-parse", "feature/F-20261126-x") != result["commit"]  # the feature branch is untouched
     # the next execution continues from the pushed branch
     again = execute(request(remote, changes=[{"path": "app.py", "delete": True}], commands={}), ENV)
-    assert again["pushed"] and git(remote, "show", "sdlc/F-20261126-x/app:pkg/refunds.py").startswith("def refund")
-    files = git(remote, "ls-tree", "-r", "--name-only", "sdlc/F-20261126-x/app").split()
+    assert again["pushed"] and git(remote, "show", "agentic-sdlc/feature/F-20261126-x:pkg/refunds.py").startswith(
+        "def refund"
+    )
+    files = git(remote, "ls-tree", "-r", "--name-only", "agentic-sdlc/feature/F-20261126-x").split()
     assert files == ["pkg/refunds.py"]
 
 
@@ -84,8 +86,8 @@ def test_the_repositorys_commands_never_see_the_token(remote):
 @pytest.mark.parametrize(
     ("overrides", "error"),
     [
-        ({"branch": "feature/F-20261126-x"}, "only an sdlc/ branch"),
-        ({"branch": "main"}, "only an sdlc/ branch"),
+        ({"branch": "feature/F-20261126-x"}, "only an agentic-sdlc/feature/ branch"),
+        ({"branch": "main"}, "only an agentic-sdlc/feature/ branch"),
         ({"changes": [{"path": "../outside.py", "content": "x"}]}, "not a path inside"),
         ({"changes": [{"path": ".git/hooks/pre-commit", "content": "x"}]}, "not a path inside"),
         ({"provider": "gitlab"}, "no system connection"),

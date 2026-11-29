@@ -296,6 +296,15 @@ changing it during a run needs the user's explicit confirmation in chat.
     `agentic-sdlc/feature/<control-id>` branch per feature, approved in chat and merged to main once the plan is
     final; the plan in user_agent, the implementation and the reviews on ci_workflow_agent, requested by user_agent
     over A2A through the event gateway; seven milestones.
+- 5b milestone 1 built (2026-11-29), tested with faked repositories: `libs/sdlc_control` keeps one
+  `agentic-sdlc/feature/<control-id>` branch per feature, commits artifacts approved in chat with the approval in
+  their front matter, opens the feature's `[agentic-sdlc] <summary>` pull request into main once every plan is
+  approved, and lets only a merged plan be implemented; nothing is written to main. user_agent_mcp: `control_publish`
+  and `plan_publish` commit, `feature_targets` records the targets (no target branches), `feature_finalize` opens the
+  feature's pull request; `workspace_build`, `implementation_publish` and the user Code Workspace plumbing removed.
+  event_agent_mcp and the Code Workspace push only the feature's branch and open implementation pull requests into the
+  target's default branch; `plan_open_pull_request` and `ci_plan` removed, `ci_implement` starts on the feature's merge
+  into main.
 - 5a milestones:
   1. Configuration (`subscriptions.yaml`, `system.yaml`, `workspace` on repositories, machine users) and the control
      repository logic moved into `libs/`.

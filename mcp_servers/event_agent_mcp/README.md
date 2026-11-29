@@ -21,12 +21,12 @@ metadata, never argument values.
 |---|---|
 | `feature_status`, `control_read_file` | The feature's artifacts and approvals on its branch, each target's plan, Jira keys, writes |
 | `repo_list`, `repo_read_file`, `repo_pull_requests` | The team's product repositories |
-| `plan_open_pull_request` | `plan-<repo>.md` from `sdlc/<id>/plan-<repo>` into `feature/<id>` on the control repository; needs the design merged by a person |
-| `workspace_run` | A change set built and tested in the Code Workspace and pushed to `sdlc/<id>/<repo>`; needs the plan merged by a person |
-| `implementation_open_pull_request` | From `sdlc/<id>/<repo>` into `feature/<id>` on the target repository, with the Jira keys |
+| `workspace_run` | A change set built and tested in the Code Workspace and pushed to `agentic-sdlc/feature/<id>` on the target repository; needs the plan merged into main by a person (DEC-0018) |
+| `implementation_open_pull_request` | `[agentic-sdlc] <feature summary>` from `agentic-sdlc/feature/<id>` into the target repository's default branch, with the control ID and Jira keys |
 | `pull_request_comment` | On one of the feature's pull requests, to say what blocks the run |
 
-No tool merges, approves or pushes to `main` or `feature/*`; each write is recorded in the feature's `links.yaml`.
+No tool merges, approves or pushes to a default branch; each write is recorded in the feature's `links.yaml` on its
+branch.
 
 Build and test from this folder: `uv run pytest`.
 

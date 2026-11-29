@@ -5,7 +5,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from user_agent_mcp import control, implementation, systems
+from user_agent_mcp import control, systems
 from user_agent_mcp.errors import ToolError
 
 if TYPE_CHECKING:
@@ -29,22 +29,6 @@ def _schema(properties: dict[str, Any] | None = None, required: tuple[str, ...] 
 
 
 NAME = {"type": "string", "description": "The artifact's name: letters, digits, '.', '_' or '-'."}
-CHANGES = {
-    "type": "array",
-    "minItems": 1,
-    "maxItems": 200,
-    "description": "Whole-file changes: {path, content} to write a file, {path, delete: true} to remove one.",
-    "items": {
-        "type": "object",
-        "properties": {
-            "path": {"type": "string", "minLength": 1, "maxLength": 500},
-            "content": {"type": "string"},
-            "delete": {"type": "boolean"},
-        },
-        "required": ["path"],
-        "additionalProperties": False,
-    },
-}
 PROVIDER = {"type": "string", "description": "A connection provider declared in configuration, for example github."}
 
 
@@ -327,7 +311,7 @@ TOOLS: dict[str, Tool] = {
         Tool(
             "jira_create_feature",
             "Create the feature and its user stories in one of the run's team's Jira projects, as you, from a "
-            "feature.md approved on the team's control repository (control_publish, then a person merges). The keys "
+            "feature.md approved in chat on the team's control repository (feature_open). The keys "
             "are recorded there. Refused while the feature is not approved, once it is already in Jira, and when the "
             "project already has an issue of the feature's type with the same summary.",
             _schema(
@@ -392,9 +376,9 @@ TOOLS: dict[str, Tool] = {
         ),
         Tool(
             "feature_open",
-            "Open the feature the user approved in chat: its branch feature/<control-id> on the team's control "
-            "repository, with feature.md and the approval recorded. Returns an already open feature of the same "
-            "control ID or name instead of a second one. Only after the user's approval in chat.",
+            "Open the feature the user approved in chat: its branch agentic-sdlc/feature/<control-id> on the team's "
+            "control repository, with feature.md and the approval recorded. Returns an already open feature of the "
+            "same control ID or name instead of a second one. Only after the user's approval in chat.",
             _schema(
                 {
                     "content": {"type": "string", "description": "The feature and stories as approved (Markdown)."},
@@ -407,44 +391,67 @@ TOOLS: dict[str, Tool] = {
             write=True,
         ),
         Tool(
-            "feature_target_branches",
-            "Open the approved feature's branch feature/<control-id> on the team's target repositories (its "
-            "default when none is named), from each one's default branch; recorded on the feature branch.",
+            "feature_targets",
+            "Record the approved feature's target repositories (the team's default when none is named) on its "
+            "branch. No branch is opened on them; the implementation does that after the feature is merged.",
             _schema(
                 {"control_id": {"type": "string"}, "repositories": {"type": "array", "items": {"type": "string"}}},
                 ("control_id",),
             ),
-            control.feature_target_branches,
+            control.feature_targets,
             write=True,
         ),
         Tool(
             "control_publish",
-            "Open a pull request with a design specification (kind design) into the feature's branch on the "
-            "run's team's control repository, as you. A person merging it approves it and hands the design to "
-            "implementation. Use only when the user asks to hand the design on.",
+            "Commit the design specification (kind design) the user approved in chat to the feature's branch on "
+            "the run's team's control repository, as you, with the approval recorded. Only after the user's "
+            "approval in chat.",
             _schema(
                 {
                     "kind": {"type": "string", "enum": ["design"]},
                     "content": {"type": "string", "description": "The artifact's Markdown, without front matter."},
-                    "control_id": {
-                        "type": "string",
-                        "description": "For a design: the published feature it is for. Left out for a new feature.",
-                    },
-                    "feature": {
-                        "type": "string",
-                        "description": "For a design whose feature is not published yet: the feature's Markdown.",
-                    },
-                    "summary": {"type": "string", "description": "A few words naming the feature, for its ID."},
+                    "control_id": {"type": "string", "description": "The approved feature it is for."},
                     "jira_keys": {"type": "array", "items": {"type": "string"}},
-                    "title": {"type": "string"},
-                    "description": {
-                        "type": "string",
-                        "description": "The pull request text: the review findings and what the user decided.",
-                    },
                 },
-                ("kind", "content"),
+                ("kind", "content", "control_id"),
             ),
             control.control_publish,
+            write=True,
+        ),
+        Tool(
+            "plan_publish",
+            "Commit plan-<repo>.md for one target repository, approved by the user in chat, to the feature's branch "
+            "on the team's control repository, as you. Only for an approved design and after the user's approval in "
+            "chat.",
+            _schema(
+                {
+                    "control_id": {"type": "string", "description": "The feature's control ID."},
+                    "repo": {"type": "string", "description": "The target repository (owner/name)."},
+                    "content": {"type": "string", "description": "The plan's Markdown."},
+                },
+                ("control_id", "repo", "content"),
+            ),
+            control.plan_publish,
+            write=True,
+        ),
+        Tool(
+            "feature_finalize",
+            "Only when the user says the plan is final: open the feature's pull request, [agentic-sdlc] <summary>, "
+            "from its branch into main, as you, once the feature, the design and every target repository's plan "
+            "are approved there. An open one is returned instead. A person merging it approves the feature.",
+            _schema(
+                {
+                    "control_id": {"type": "string"},
+                    "description": {
+                        "type": "string",
+                        "maxLength": 20_000,
+                        "description": "The pull request text: what the feature delivers, its review findings and "
+                        "what the user decided.",
+                    },
+                },
+                ("control_id",),
+            ),
+            control.feature_finalize,
             write=True,
         ),
         Tool(
@@ -456,9 +463,10 @@ TOOLS: dict[str, Tool] = {
         ),
         Tool(
             "control_status",
-            "Whether a feature's artifacts (feature.md, design.md) are approved on the run's team's control "
-            "repository, who merged them, what has been written from them, and on request their text. Give the "
-            "control ID or the Jira key of a feature created from it.",
+            "Whether a feature's artifacts (feature.md, design.md, each plan) are approved in chat or merged into "
+            "main on the run's team's control repository, the state of the feature's pull request, what has been "
+            "written from them, and on request their text. Give the control ID or the Jira key of a feature created "
+            "from it.",
             _schema(
                 {
                     "control_id": {"type": "string"},
@@ -533,59 +541,6 @@ TOOLS: dict[str, Tool] = {
                 },
             ),
             knowledge_graph,
-        ),
-        # The implementation plan and the implementation, with the user (DEC-0016)
-        Tool(
-            "plan_publish",
-            "Only when the user asks: open plan-<repo>.md for one target repository as a pull request into the "
-            "feature's branch on the team's control repository, as the user. Only for a design a person merged; an "
-            "open one is returned instead of a second. A person merging it approves the plan.",
-            _schema(
-                {
-                    "control_id": {"type": "string", "description": "The feature's control ID."},
-                    "repo": {"type": "string", "description": "The target repository (owner/name)."},
-                    "content": {"type": "string", "description": "The plan's Markdown."},
-                    "title": {"type": "string", "maxLength": 200},
-                    "description": {"type": "string", "maxLength": 20_000},
-                },
-                ("control_id", "repo", "content"),
-            ),
-            implementation.plan_publish,
-            write=True,
-        ),
-        Tool(
-            "workspace_build",
-            "Build and test whole-file changes on the target repository's implementation branch (or the feature "
-            "branch) in the Code Workspace, with the repository's declared commands; returns each step's exit code "
-            "and the end of its log. Only for a plan a person merged; nothing is pushed.",
-            _schema(
-                {
-                    "control_id": {"type": "string"},
-                    "repo": {"type": "string"},
-                    "changes": CHANGES,
-                },
-                ("control_id", "repo", "changes"),
-            ),
-            implementation.workspace_build,
-        ),
-        Tool(
-            "implementation_publish",
-            "Only when the user asks: commit the changes to the implementation branch and open its pull request "
-            "into the target repository's feature branch, as the user, tagged with the Jira keys. Only for a plan a "
-            "person merged; where the repository declares commands, the same changes must have built first.",
-            _schema(
-                {
-                    "control_id": {"type": "string"},
-                    "repo": {"type": "string"},
-                    "changes": CHANGES,
-                    "title": {"type": "string", "maxLength": 200},
-                    "description": {"type": "string", "maxLength": 20_000},
-                    "message": {"type": "string", "maxLength": 500},
-                },
-                ("control_id", "repo", "changes"),
-            ),
-            implementation.implementation_publish,
-            write=True,
         ),
     )
 }

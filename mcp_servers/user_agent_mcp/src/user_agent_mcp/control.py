@@ -1,30 +1,33 @@
-"""The run's team's control repository (DEC-0012, DEC-0013, FR-SDLC-001, FR-SDLC-013).
+"""The run's team's control repository (DEC-0012, DEC-0018, FR-SDLC-001, FR-SDLC-013).
 
-A feature the user approves in chat gets its own branch, `feature/<control-id>`, on the control repository: its
-`feature.md` is committed there with the approval recorded in its front matter (who and when), and every later
-artifact of the feature (design, plans) reaches that branch by a pull request a person merges. Every write to Jira,
-Confluence or a product repository checks the approval on the feature's branch first and records its results in the
-feature's `links.yaml` there afterwards. Features published before DEC-0013 live on the main branch, where the
-DEC-0012 rule (merged into main) still applies.
+A feature the user approves in chat gets one branch, `agentic-sdlc/feature/<control-id>`, on the control
+repository. Its `feature.md`, `design.md` and each `plan-<repo>.md` are committed there as the user once the user
+approves them in chat, with the approval (who and when) written in their front matter by this server; the Jira items
+follow the feature's approval with no pull request. When the plan is final, `feature_finalize` opens the feature's
+one pull request, `[agentic-sdlc] <feature summary>`, into main; a person merging it approves the feature for
+implementation, which ci_workflow_agent does. Every write is recorded in the feature's `links.yaml` on its branch.
 
 The checks are made by this server, never by the agent: which repository is the team's (configuration), where an
-artifact lives, its front matter (written here, not by the model), and whether it is approved.
+artifact lives, its front matter, and whether it is approved.
 """
 
 import re
-import secrets
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
-from sdlc_connectors import FileChange, repository
+from sdlc_connectors import ConnectorError, repository
 from sdlc_control import (
+    BRANCH_PREFIX,
     CONTROL_ID,
     FRONT_MATTER,
     KINDS,
     MAX_ARTIFACT,
+    ControlError,
     ControlRepository,
+    commit_approved,
     feature_branch,
     jira_keys,
+    open_feature,
     path_of,
     plan_kind,
 )
@@ -72,30 +75,27 @@ class Control(ControlRepository):
     def require_approved(self, control_id: str, kind: str) -> dict[str, Any]:
         found = self.approval(control_id, kind)
         if not found["approved"]:
-            how = (
-                "approve the feature in chat first (feature_open)"
-                if kind == "feature"
-                else f"open its pull request into {found['branch']} with control_publish and have it merged first"
-            )
+            how = "approve it in chat first"
+            if kind == "feature":
+                how = "approve the feature in chat first (feature_open)"
             raise ToolError("not_approved", f"{kind}.md of {control_id} is not approved: {how}")
         return found
 
 
+async def _rule[T](fn) -> T:
+    """A control repository step in a thread: its rule's refusals and downstream errors as tool errors."""
+    import asyncio
+
+    try:
+        return await asyncio.to_thread(fn)
+    except ConnectorError as exc:
+        raise ToolError(f"downstream_{exc.code}", exc.message) from exc
+    except ControlError as exc:
+        raise ToolError(exc.code, exc.message) from exc
+
+
 def _open_pull_requests(control: Control) -> list[dict[str, Any]]:
     return control.open_pull_requests()
-
-
-def _similar(open_prs: list[dict[str, Any]], kind: str, control_id: str | None, slug: str) -> dict[str, Any] | None:
-    """An open pull request for the same artifact: the same control ID and kind, or, for an artifact without a
-    control ID yet, a feature of the same name (any date)."""
-    for pr in open_prs:
-        if pr.get("kind") != kind:
-            continue
-        if control_id and pr.get("control_id") == control_id:
-            return pr
-        if not control_id and re.match(rf"^F-[0-9]{{8}}-{re.escape(slug)}(-[0-9]+)?$", pr.get("control_id", "")):
-            return pr
-    return None
 
 
 def _slug(text: str) -> str:
@@ -110,22 +110,22 @@ def _body(content: Any) -> str:
 
 
 async def feature_open(platform: "Platform", caller: "Caller", args: dict[str, Any]) -> dict[str, Any]:
-    """The feature the user approved in chat (DEC-0013): its branch `feature/<control-id>` on the control repository,
-    with feature.md and the approval (who, when) committed to it as the user. A feature already open under the same
-    control ID or name is returned instead; nothing is opened twice."""
+    """The feature the user approved in chat (DEC-0018): its branch `agentic-sdlc/feature/<control-id>` on the control
+    repository, with feature.md and the approval (who, when) committed to it as the user. A feature already open under
+    the same control ID or name is returned instead; nothing is opened twice."""
     from user_agent_mcp.systems import _call
 
     control = Control(platform, caller)
     if args.get("control_id"):
         control_id = _check_id(args["control_id"])
-        if not await _call(lambda: control.on_feature_branch(control_id)):
+        if not await _call(lambda: control.has_branch(control_id)):
             raise ToolError("not_found", f"{control_id} has no feature branch")
         return {"control_id": control_id, "branch": feature_branch(control_id), "already_open": True}
     body = _body(args.get("content"))
     summary = str(args.get("summary") or body.splitlines()[0])
     slug = _slug(summary)
-    named = re.compile(rf"^feature/(F-[0-9]{{8}}-{re.escape(slug)}(-[0-9]+)?)$")
-    for branch in await _call(lambda: control.client.branches("feature/F-")):
+    named = re.compile(rf"^{re.escape(BRANCH_PREFIX)}(F-[0-9]{{8}}-{re.escape(slug)}(-[0-9]+)?)$")
+    for branch in await _call(lambda: control.client.branches(f"{BRANCH_PREFIX}F-")):
         match = named.match(branch)
         if match:
             return {"control_id": match.group(1), "branch": branch, "already_open": True}
@@ -135,6 +135,7 @@ async def feature_open(platform: "Platform", caller: "Caller", args: dict[str, A
         "control_id": control_id,
         "team": control.team,
         "kind": "feature",
+        "summary": " ".join(summary.split())[:150],
         "drafted_by": control.by,
         "approved_by": control.by,
         "approved_at": _now(),
@@ -153,85 +154,119 @@ async def feature_open(platform: "Platform", caller: "Caller", args: dict[str, A
     return {"control_id": control_id, "branch": branch, "files": [path_of(control_id, "feature")]}
 
 
-async def feature_target_branches(platform: "Platform", caller: "Caller", args: dict[str, Any]) -> dict[str, Any]:
-    """The approved feature's branch on the team's target repositories (its default when none is named), from each
-    repository's default branch, recorded on the feature branch; an existing branch is left as it is."""
+async def feature_targets(platform: "Platform", caller: "Caller", args: dict[str, Any]) -> dict[str, Any]:
+    """Records the approved feature's target repositories (the team's default when none is named) on its branch.
+    No branch is opened on them: ci_workflow_agent creates `agentic-sdlc/feature/<control-id>` there when it
+    implements the merged feature (DEC-0018)."""
     from user_agent_mcp.systems import _call, _repo
 
     control = Control(platform, caller)
     control_id = _check_id(args.get("control_id"))
     await _call(lambda: control.require_approved(control_id, "feature"))
     names = [r for r in args.get("repositories") or [] if isinstance(r, str)][:10] or [None]
-    branch, opened = feature_branch(control_id), {}
+    repos: list[str] = []
     for name in names:
-        client, repo = _repo(platform, caller, name, write=True)
-        created = await _call(lambda c=client, r=repo: c.create_branch(branch, r["default_branch"]))
-        opened[repo["repo"]] = "created" if created else "existed"
-    await _call(
-        lambda: control.record(
-            control_id, {"action": "open_branches", "system": "repositories", "results": {"branch": branch, **opened}}
-        )
-    )
-    return {"control_id": control_id, "branch": branch, "repositories": opened}
+        _, repo = _repo(platform, caller, name, write=True)
+        if repo["repo"] not in repos:
+            repos.append(repo["repo"])
+    entry = {"action": "targets", "system": "repositories", "results": {"repositories": repos}}
+    await _call(lambda: control.record(control_id, entry))
+    return {"control_id": control_id, "branch": feature_branch(control_id), "repositories": repos}
 
 
 async def control_publish(platform: "Platform", caller: "Caller", args: dict[str, Any]) -> dict[str, Any]:
-    """Opens a pull request with a design into the feature's branch on the team's control repository, as the user;
-    a person merging it approves it (DEC-0013). Features are approved in chat and opened with feature_open."""
-    from user_agent_mcp.systems import _call
-
+    """Commits the design the user approved in chat to the feature's branch, as the user, with the approval in its
+    front matter (DEC-0018). The feature's pull request into main comes later, with the plans (feature_finalize)."""
     control = Control(platform, caller)
     kind = args.get("kind")
     if kind == "feature":
-        raise ToolError("invalid_argument", "a feature is approved in chat and opened with feature_open (DEC-0013)")
+        raise ToolError("invalid_argument", "a feature is approved in chat and opened with feature_open")
     if kind != "design":
         raise ToolError("invalid_argument", "kind must be design")
     body = _body(args.get("content"))
     control_id = _check_id(args.get("control_id"))
     jira = [k for k in args.get("jira_keys") or [] if isinstance(k, str)][:50]
-    base = await _call(lambda: control.home(control_id))
-    if base == control.branch:
-        raise ToolError("not_found", f"{control_id} has no feature branch: approve the feature first (publish_feature)")
-    existing = _similar(await _call(lambda: _open_pull_requests(control)), kind, control_id, "")
-    if existing:
-        return {
-            "control_id": control_id,
-            "kind": kind,
-            "already_open": True,
-            "pull_request": {"number": existing["number"], "url": existing["url"], "branch": existing["branch"]},
-            "next": "a pull request for this is already open: have it merged (or closed) instead of opening another",
+
+    def publish() -> dict[str, Any]:
+        feature = control.approval(control_id, "feature")
+        if not feature["approved"]:
+            raise ControlError("not_approved", f"feature.md of {control_id} is not approved: approve it in chat first")
+        meta = {
+            "team": control.team,
+            "drafted_by": control.by,
+            "previous": {"path": feature["path"], "commit": feature.get("commit")},
+            **({"jira": jira} if jira else {}),
         }
-    feature = await _call(lambda: control.approval(control_id, "feature"))
-    meta = {
-        "control_id": control_id,
-        "kind": "design",
-        "team": control.team,
-        "drafted_by": control.by,
-        "published": _now(),
-        "previous": {"path": feature["path"], "commit": feature.get("commit"), "approved": feature["approved"]},
-        **({"jira": jira} if jira else {}),
-    }
-    keys = " ".join(jira[:5])
-    title = str(args.get("title") or f"{control_id}: design")[:200]
-    if keys and keys not in title:
-        title = f"{keys} {title}"[:200]
+        return commit_approved(control, control_id, "design", body, meta)
+
+    out = await _rule(publish)
+    out["next"] = "draft the implementation plan for each target repository; then finalize the feature"
+    return out
+
+
+async def plan_publish(platform: "Platform", caller: "Caller", args: dict[str, Any]) -> dict[str, Any]:
+    """Commits the plan for one target repository, approved by the user in chat, to the feature's branch as the user
+    (DEC-0018). Only for an approved design and one of the team's repositories."""
+    from user_agent_mcp.systems import _repo
+
+    control = Control(platform, caller)
+    control_id = _check_id(args.get("control_id"))
+    if not isinstance(args.get("repo"), str) or not args["repo"]:
+        raise ToolError("invalid_argument", "name the target repository (owner/name)")
+    _, repo = _repo(platform, caller, args["repo"], write=True)
+    body = _body(args.get("content"))
+
+    def publish() -> dict[str, Any]:
+        design = control.approval(control_id, "design")
+        if not design["approved"]:
+            raise ControlError("not_approved", f"design.md of {control_id} is not approved: approve it in chat first")
+        keys = jira_keys(control.links(control_id))
+        meta = {
+            "repo": repo["repo"],
+            "team": control.team,
+            "drafted_by": control.by,
+            "previous": {"path": design["path"], "commit": design.get("commit")},
+            **({"jira": keys} if keys else {}),
+        }
+        return commit_approved(control, control_id, plan_kind(repo["repo"]), body, meta)
+
+    out = await _rule(publish)
+    out["repo"] = repo["repo"]
+    out["next"] = "when every target repository has its plan, finalize the feature (its pull request into main)"
+    return out
+
+
+def _targets_of(caller: "Caller", control: Control, links: dict[str, Any]) -> list[str]:
+    from user_agent_mcp.systems import scope
+
+    defaults = [
+        r["repo"] for r in (scope(caller).get(control.team) or {}).get("repositories") or () if r.get("default")
+    ]
+    return _targets(links) or defaults
+
+
+async def feature_finalize(platform: "Platform", caller: "Caller", args: dict[str, Any]) -> dict[str, Any]:
+    """Only when the user says the plan is final: opens the feature's one pull request, `[agentic-sdlc] <summary>`,
+    from its branch into main, as the user, once the feature, the design and every target repository's plan are
+    approved there. An open one is returned instead. A person merging it approves the feature (DEC-0018)."""
+    control = Control(platform, caller)
+    control_id = _check_id(args.get("control_id"))
     description = str(args.get("description") or "")[:20_000]
-    description += f"\n\n---\nPublished by {control.by} for team {control.team} ({control_id}, design). Merging this "
-    description += f"pull request into {base} approves it (DEC-0013)."
-    branch = f"sdlc/{control_id}/design-{secrets.token_hex(3)}"
-    changes = [FileChange(path_of(control_id, "design"), _with_front_matter(body, meta))]
-    pr = await _call(
-        lambda: control.client.open_pull_request(
-            branch, base, title, description.strip(), changes, f"{control_id}: design"
+
+    def finalize() -> dict[str, Any]:
+        repos = _targets_of(caller, control, control.links(control_id))
+        return open_feature(
+            control,
+            control_id,
+            repos,
+            description=description,
+            footer=f"Opened by {control.by} for team {control.team}. Merging this pull request approves the feature, "
+            "its design and its plans; then the implementation can be requested (DEC-0018).",
         )
-    )
-    return {
-        "control_id": control_id,
-        "kind": kind,
-        "pull_request": {"number": pr.number, "url": pr.url, "branch": pr.branch, "base": base},
-        "files": [path_of(control_id, "design")],
-        "next": f"a person merges the pull request into {base}; then control_status shows the design as approved",
-    }
+
+    out = await _rule(finalize)
+    out["next"] = "a person reviews and merges the pull request into main; then request the implementation"
+    return out
 
 
 async def _new_id(control: Control, summary: str) -> str:
@@ -242,8 +277,7 @@ async def _new_id(control: Control, summary: str) -> str:
         candidate = base if n == 1 else f"{base[:46]}-{n}"
         taken = await _call(
             lambda c=candidate: (
-                bool(control.client.branches(feature_branch(c)))
-                or control.client.last_change(path_of(c, "feature"), control.branch) is not None
+                control.has_branch(c) or control.client.last_change(path_of(c, "feature"), control.branch) is not None
             )
         )
         if not taken:
@@ -252,8 +286,9 @@ async def _new_id(control: Control, summary: str) -> str:
 
 
 async def control_status(platform: "Platform", caller: "Caller", args: dict[str, Any]) -> dict[str, Any]:
-    """Whether a feature's artifacts are approved (on its feature branch), what has been written from them, and, on
-    request, their text. Finds the feature by control ID or by the Jira key of its feature issue."""
+    """Whether a feature's artifacts are approved (in chat on its branch, or merged into main), the state of the
+    feature's pull request, what has been written from them, and, on request, their text. Finds the feature by
+    control ID or by the Jira key of its feature issue."""
     from user_agent_mcp.systems import _call
 
     control = Control(platform, caller)
@@ -270,14 +305,9 @@ async def control_status(platform: "Platform", caller: "Caller", args: dict[str,
             found["content"] = FRONT_MATTER.sub("", (text or "").lstrip(), count=1)[:MAX_ARTIFACT]
         artifacts[kind] = found
     links = await _call(lambda: control.links(control_id))
-    from user_agent_mcp.systems import scope
-
-    defaults = [
-        r["repo"] for r in (scope(caller).get(control.team) or {}).get("repositories") or () if r.get("default")
-    ]
-    targets = _targets(links) or defaults
+    targets = _targets_of(caller, control, links)
     plans = {}
-    for repo in targets:  # each target repository's plan (DEC-0016)
+    for repo in targets:  # each target repository's plan
         found = await _call(lambda r=repo: control.approval(control_id, plan_kind(r)))
         if args.get("include_content") and found["published"]:
             text = await _call(lambda p=found["path"], b=found["branch"]: control.read(p, b))
@@ -293,12 +323,24 @@ async def control_status(platform: "Platform", caller: "Caller", args: dict[str,
         "target_repositories": targets,
         "jira_keys": jira_keys(links),
         "writes": links.get("writes") or [],
+        "feature_pull_request": await _call(lambda: _feature_pull_request(control, control_id, artifacts)),
     }
     if isinstance(jira_key, str):
         result["jira_feature_recorded"] = any(
             (w.get("results") or {}).get("feature") == jira_key for w in result["writes"]
         )
     return result
+
+
+def _feature_pull_request(control: Control, control_id: str, artifacts: dict[str, Any]) -> dict[str, Any]:
+    """The feature's pull request into main: merged (with who merged), open, or not opened yet."""
+    feature = artifacts.get("feature") or {}
+    if feature.get("merged"):
+        return {"state": "merged", "merged_by": feature.get("merged_by"), "url": feature.get("url")}
+    for pr in control.open_pull_requests():
+        if pr.get("control_id") == control_id:
+            return {"state": "open", "number": pr["number"], "url": pr["url"], "title": pr["title"]}
+    return {"state": "not_opened"}
 
 
 SDLC_LINK = re.compile(r"^sdlc-control (F-[0-9]{8}-[a-z0-9-]{1,40})$")

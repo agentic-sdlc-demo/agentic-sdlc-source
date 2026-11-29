@@ -1,5 +1,9 @@
 ## 2026-11-29
 
+* **Update**: phase 5b milestone 1 built ([DEC-0018](decisions/DEC-0018.md)): one
+  `agentic-sdlc/feature/<control-id>` branch per feature, approvals in chat, the feature's pull request into main;
+  `ci_plan` removed and `ci_implement` started by the feature's merge; Control Repository, user_agent_mcp, Code
+  Workspace concepts updated.
 * **Update**: [DEC-0018](decisions/DEC-0018.md) accepted: FR-SDLC-002, FR-SDLC-003, FR-SDLC-005,
   FR-SDLC-006, FR-SDLC-007, FR-SDLC-011, FR-SDLC-012, FR-SDLC-013, FR-TRIG-001 and FR-AGT-004 changed; phase 5b
   planned in seven milestones.
