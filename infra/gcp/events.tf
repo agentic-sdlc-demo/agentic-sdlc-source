@@ -45,6 +45,9 @@ resource "google_cloud_tasks_queue" "runs" {
     max_backoff   = "600s"
     max_doublings = 3
   }
+  stackdriver_logging_config {
+    sampling_ratio = 1 # every task's attempts in Cloud Logging (turned on 2026-11-29, kept at the user's request)
+  }
   depends_on = [google_project_service.cloudtasks]
 }
 
