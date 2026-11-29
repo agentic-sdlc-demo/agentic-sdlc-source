@@ -1,6 +1,6 @@
-"""The event gateway: verification, triage against declared subscriptions, deduplication, the hand-off and the run,
-with faked queue, agent runtime and Google APIs (FR-TRIG-001, DEC-0015); and simulated events from sdlc_ui
-(FR-TRIG-006, DEC-0016)."""
+"""The event gateway: verification, triage against declared subscriptions, runs named by their facts, the hand-off
+and the run, with faked queue, agent runtime and Google APIs (FR-TRIG-001, DEC-0015, DEC-0018); simulated events from
+sdlc_ui (FR-TRIG-006, DEC-0016); and runs requested over A2A by user_agent (DEC-0018)."""
 
 import asyncio
 import base64
@@ -13,10 +13,10 @@ import httpx
 import jwt
 import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
-from event_gateway.runs import CloudTasksQueue, Credentials, Runner, task_id
+from event_gateway.runs import CloudTasksQueue, Credentials, Runner, record_of
 from event_gateway.settings import Settings
 from event_gateway.store import DirStore, GcsStore
-from event_gateway.triage import Event, matches
+from event_gateway.triage import Event, matches, run_name
 from sdlc_config_store import DirSource, make_bundle, make_pointer
 from sdlc_identity import GoogleTokens
 from sdlc_logging import AUDIT_LOGGER
@@ -26,38 +26,65 @@ from event_gateway import SERVICE, create_app, create_gateway
 
 NOW = 1_800_000_000
 SECRET = "webhook-secret-never-logged"
+PAT = "system-pat-never-logged"
 PUBLIC_URL = "https://gateway.example.test"
 INVOKER = "event-gateway@proj.iam.gserviceaccount.com"
+UI = "sdlc-ui@proj.iam.gserviceaccount.com"
+AGENT = "user-agent@proj.iam.gserviceaccount.com"
 ID = "F-20261126-refunds"
+FEATURE = f"agentic-sdlc/feature/{ID}"
+CONTROL = "org/payments-sdlc-control"
 KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+REVIEW = {
+    "agent": "ci_workflow_agent",
+    "enabled": True,
+    "event": {"provider": "github", "type": "pull_request", "action": ["opened", "synchronize", "reopened"]},
+    "filters": {"repository": "any", "head_branch": "^(?:agentic-sdlc/feature/(?P<control_id>F-[0-9]{8}-[a-z0-9-]+))?"},
+    "requesters": ["user_agent"],
+    "writes": ["pull_request_review", "finding_task"],
+    "limits": {"minutes": 15},
+}
 CONFIG = {
     "providers": {
         "github": {"system": "github", "edition": "cloud", "base_url": "https://api.github.com"},
         "bitbucket_cloud": {"system": "bitbucket", "edition": "cloud"},
     },
-    "system": {"tool_groups": [], "sources": [], "teams": ["payments"], "machine_users": {"github": "sdlc-bot"}},
+    "identity": {
+        "mode": "caller_token",
+        "allowed_domains": ["example.test"],
+        "callers": {"sdlc_ui": [UI], "user_agent": [AGENT], "event_agents": ["agents@proj.iam.gserviceaccount.com"]},
+    },
+    "surfaces": {
+        "sdlc_ui": {"tool_groups": []},
+        "user_agent": {"tool_groups": []},
+        "gemini_enterprise": {"a2a": True, "tool_groups": []},
+        "event_agents": {"system": True, "tool_groups": []},
+    },
+    "teams": {"payments": {"roles": ["member"]}, "risk": {"roles": ["member"]}},
+    "user_groups": {},
+    "members": {
+        "ada@example.test": {"teams": {"payments": ["member"], "risk": ["member"]}},
+        "eve@example.test": {"teams": {"risk": ["member"]}},
+    },
+    "system": {
+        "tool_groups": [],
+        "sources": [],
+        "teams": ["payments"],
+        "machine_users": {"github": "sdlc-bot"},
+        "simulation": {"teams": ["payments"]},
+    },
     "team_systems": {
         "payments": {
-            "control_repo": {"provider": "github", "repo": "org/payments-sdlc-control"},
-            "repositories": [{"provider": "github", "repo": "org/payments"}],
+            "control_repo": {"provider": "github", "repo": CONTROL, "system_accounts": ["sdlc-bot"]},
+            "repositories": [
+                {"provider": "github", "repo": "org/payments", "default_branch": "main"},
+                {"provider": "github", "repo": "org/ledger", "default_branch": "main"},
+                {"provider": "github", "repo": "org/docs", "default_branch": "main"},
+            ],
         },
         "risk": {"control_repo": {"provider": "github", "repo": "org/risk-sdlc-control"}, "repositories": []},
     },
     "subscriptions": {
-        "ci_plan": {
-            "agent": "ci_workflow_agent",
-            "workflow": "plan",
-            "enabled": True,
-            "event": {"provider": "github", "type": "pull_request", "action": "closed"},
-            "filters": {
-                "repository": "control_repo",
-                "merged": True,
-                "base_branch": "^feature/F-[0-9]{8}-[a-z0-9-]+$",
-                "head_branch": "^sdlc/(?P<control_id>F-[0-9]{8}-[a-z0-9-]+)/design-",
-            },
-            "writes": ["plan_open_pull_request"],
-            "limits": {"minutes": 20},
-        },
         "ci_implement": {
             "agent": "ci_workflow_agent",
             "workflow": "implement",
@@ -66,22 +93,32 @@ CONFIG = {
             "filters": {
                 "repository": "control_repo",
                 "merged": True,
-                "base_branch": "^feature/F-",
-                "head_branch": "^sdlc/(?P<control_id>F-[0-9]{8}-[a-z0-9-]+)/plan-(?P<repo>[A-Za-z0-9_.-]+)$",
+                "base_branch": "^main$",
+                "head_branch": "^agentic-sdlc/feature/(?P<control_id>F-[0-9]{8}-[a-z0-9-]+)$",
             },
+            "requesters": ["user_agent"],
+            "inputs": ["repo", "feedback"],
             "writes": ["workspace_run"],
-            "limits": {},
+            "limits": {"minutes": 20},
         },
+        "ci_security_review": {**REVIEW, "workflow": "security_review"},
+        "ci_quality_review": {**REVIEW, "workflow": "quality_review"},
     },
 }
 
 
-def pr_event(head: str, repo: str = "org/payments-sdlc-control", merged: bool = True, base: str = f"feature/{ID}"):
+def pr_event(head=FEATURE, repo=CONTROL, merged=True, base="main", action="closed", number=5):
     return {
-        "action": "closed",
+        "action": action,
         "repository": {"full_name": repo},
         "sender": {"login": "grace"},
-        "pull_request": {"number": 5, "merged": merged, "base": {"ref": base}, "head": {"ref": head}},
+        "pull_request": {
+            "number": number,
+            "merged": merged,
+            "merge_commit_sha": f"m{number}" if merged else None,
+            "base": {"ref": base},
+            "head": {"ref": head, "sha": f"h{number}"},
+        },
     }
 
 
@@ -111,14 +148,56 @@ class FakeQueue:
         self.tasks[name] = job
         return True
 
+    def jobs(self, subscription=None):
+        return [j for j in self.tasks.values() if subscription in (None, j["subscription"])]
+
 
 class FakeRunner:
     def __init__(self):
-        self.jobs = []
+        self.jobs, self.result = [], {}
 
     async def run(self, job):
         self.jobs.append(job)
-        return {"status": "done", "events": 3, "session_id": "s-1"}
+        return {"status": "done", "events": 3, "session_id": "s-1", "result": self.result}
+
+
+class FakeGitHub:
+    """GitHub for the control and product repositories: pull requests by number, and the feature's folder."""
+
+    PRS = {
+        (CONTROL, 5): {"state": "closed", "merged": True, "by": "grace", "head": FEATURE, "base": "main"},
+        (CONTROL, 6): {"state": "closed", "merged": True, "by": "sdlc-bot", "head": FEATURE, "base": "main"},
+        (CONTROL, 7): {"state": "open", "merged": False, "head": FEATURE, "base": "main"},
+        ("org/payments", 11): {"state": "open", "merged": False, "head": FEATURE, "base": "main"},
+        ("org/payments", 12): {"state": "closed", "merged": False, "head": "fix/x", "base": "main"},
+    }
+
+    def __init__(self):
+        self.seen: list[httpx.Request] = []
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        self.seen.append(request)
+        path = request.url.path
+        if path.startswith(f"/repos/{CONTROL}/contents/features/{ID}"):
+            names = ["feature.md", "design.md", "plan-payments.md", "plan-ledger.md", "links.yaml"]
+            return httpx.Response(200, json=[{"name": n, "path": f"features/{ID}/{n}", "type": "file"} for n in names])
+        repo, _, number = path.removeprefix("/repos/").rpartition("/pulls/")
+        found = self.PRS.get((repo, int(number))) if number.isdigit() else None
+        if not found:
+            return httpx.Response(404, json={})
+        return httpx.Response(
+            200,
+            json={
+                "number": int(number),
+                "state": found["state"],
+                "merged": found["merged"],
+                "merged_by": {"login": found["by"]} if found.get("by") else None,
+                "merge_commit_sha": f"m{number}" if found["merged"] else "test-merge",
+                "base": {"ref": found["base"]},
+                "head": {"ref": found["head"], "sha": f"h{number}"},
+                "title": "[agentic-sdlc] Refunds",
+            },
+        )
 
 
 @pytest.fixture
@@ -136,18 +215,16 @@ def env(tmp_path):
         tasks_invoker=INVOKER,
         agent_url="https://agent.example.test/v1/engine",
         config_refresh_seconds=0,
-        secrets={"WEBHOOK_SECRET_GITHUB": SECRET},
+        secrets={"WEBHOOK_SECRET_GITHUB": SECRET, "SYSTEM_TOKEN_GITHUB": PAT},
     )
-    queue, runner = FakeQueue(), FakeRunner()
+    queue, runner, github = FakeQueue(), FakeRunner(), FakeGitHub()
     gateway = create_gateway(
-        settings,
-        queue=queue,
-        runner=runner,
-        tokens=GoogleTokens(verify_id_token=verify_locally, clock=lambda: NOW),
+        settings, queue=queue, runner=runner, tokens=GoogleTokens(verify_id_token=verify_locally, clock=lambda: NOW)
     )
+    gateway.provider_client = httpx.Client(transport=httpx.MockTransport(github))
     gateway.config.load()
     with TestClient(create_app(gateway=gateway)) as client:
-        yield client, queue, runner, gateway
+        yield client, queue, runner, gateway, github
 
 
 def post(client, payload, **kw):
@@ -162,7 +239,7 @@ def test_healthz(env):
 
 def test_an_unsigned_or_wrongly_signed_delivery_is_refused_before_anything_else(env, caplog):
     client, queue, *_ = env
-    body, headers = signed(pr_event(f"sdlc/{ID}/design-abc"), secret="wrong")
+    body, headers = signed(pr_event(), secret="wrong")
     with caplog.at_level(logging.INFO, logger=AUDIT_LOGGER):
         assert client.post("/webhooks/github", content=body, headers=headers).status_code == 401
         unsigned = {k: v for k, v in headers.items() if k != "X-Hub-Signature-256"}
@@ -172,105 +249,106 @@ def test_an_unsigned_or_wrongly_signed_delivery_is_refused_before_anything_else(
     assert SECRET not in " ".join(json.dumps(r.__dict__, default=str) for r in caplog.records)
 
 
-def test_a_merged_design_starts_one_plan_run_and_a_redelivery_none(env, caplog):
-    client, queue, *_ = env
+def test_a_merged_feature_starts_one_implementation_per_planned_repository_once(env, caplog):
+    client, queue, _, _, github = env
     with caplog.at_level(logging.INFO, logger=AUDIT_LOGGER):
-        response = post(client, pr_event(f"sdlc/{ID}/design-abc123"), delivery="d-1")
-    assert response.status_code == 202 and response.json() == {"matched": 1, "delivery_id": "d-1"}
-    ((name, job),) = queue.tasks.items()
-    assert name == task_id("d-1", "ci_plan")
-    assert (job["subscription"], job["workflow"], job["team"], job["inputs"]) == (
-        "ci_plan",
-        "plan",
-        "payments",
-        {"control_id": ID},
-    )
-    assert job["run_id"] == "d-1:ci_plan" and job["minutes"] == 20
-    assert job["event"]["subject"] == "org/payments-sdlc-control#5" and job["event"]["actor"] == "grace"
-    again = post(client, pr_event(f"sdlc/{ID}/design-abc123"), delivery="d-1")
-    assert again.status_code == 200 and again.json()["duplicate"] is True and len(queue.tasks) == 1
+        response = post(client, pr_event(), delivery="d-1")
+    assert response.status_code == 202 and response.json()["runs"] == 2
+    jobs = queue.jobs("ci_implement")
+    assert sorted(j["inputs"]["repo"] for j in jobs) == ["org/ledger", "org/payments"]  # org/docs has no plan
+    assert all(j["inputs"]["control_id"] == ID and j["minutes"] == 20 for j in jobs)
+    assert jobs[0]["event"]["subject"] == f"{CONTROL}#5" and jobs[0]["event"]["actor"] == "grace"
+    listing = next(r for r in github.seen if "/contents/" in r.url.path)
+    assert listing.url.params["ref"] == "m5" and listing.headers["authorization"] == f"Bearer {PAT}"
+    again = post(client, pr_event(), delivery="d-1")
+    assert again.status_code == 200 and again.json()["duplicate"] is True and len(queue.tasks) == 2
+    other = post(client, pr_event(), delivery="d-2")  # a new delivery of the same merge starts nothing new
+    assert other.status_code == 202 and len(queue.tasks) == 2
 
 
-def test_a_merged_plan_starts_the_implementation_for_its_repository(env):
+def test_a_pull_request_opened_anywhere_in_the_team_starts_both_reviews(env):
     client, queue, *_ = env
-    post(client, pr_event(f"sdlc/{ID}/plan-payments"), delivery="d-2")
-    (job,) = queue.tasks.values()
-    assert job["subscription"] == "ci_implement" and job["inputs"] == {"control_id": ID, "repo": "payments"}
+    post(client, pr_event(repo="org/payments", merged=False, action="opened", number=11), delivery="d-3")
+    jobs = queue.jobs()
+    assert sorted(j["subscription"] for j in jobs) == ["ci_quality_review", "ci_security_review"]
+    assert jobs[0]["inputs"] == {"control_id": ID} and jobs[0]["event"]["subject"] == "org/payments#11"
+    post(client, pr_event(repo="org/payments", merged=False, action="synchronize", number=11), delivery="d-4")
+    assert len(queue.tasks) == 2  # the same head commit: reviewed once
 
 
 @pytest.mark.parametrize(
     "payload",
     [
-        pr_event(f"sdlc/{ID}/design-abc", merged=False),  # closed without merging
-        pr_event("fix/typo"),  # not an agent artifact branch
-        pr_event(f"sdlc/{ID}/design-abc", base="main"),  # not into a feature branch
-        pr_event(f"sdlc/{ID}/design-abc", repo="org/payments"),  # a product repository, not the control one
-        pr_event(f"sdlc/{ID}/design-abc", repo="org/risk-sdlc-control"),  # a team the system identity does not serve
-        {**pr_event(f"sdlc/{ID}/design-abc"), "action": "opened"},
+        pr_event(merged=False),  # closed without merging
+        pr_event(head="fix/typo"),  # not a feature's branch
+        pr_event(base="develop"),  # not into main
+        pr_event(repo="org/risk-sdlc-control"),  # a team the system identity does not serve
+        pr_event(action="edited"),
     ],
 )
 def test_events_no_subscription_matches_are_ignored_and_audited(env, payload, caplog):
     client, queue, *_ = env
     with caplog.at_level(logging.INFO, logger=AUDIT_LOGGER):
-        response = post(client, payload, delivery="d-3")
+        response = post(client, payload, delivery="d-5")
     assert response.status_code == 202 and response.json() == {"matched": 0} and not queue.tasks
     assert [r.getMessage() for r in caplog.records if r.name == AUDIT_LOGGER] == ["event.ignored"]
 
 
-def test_triage_reads_only_metadata():
-    event = Event("github", "pull_request", "d", "closed", "org/payments-sdlc-control", True, f"feature/{ID}", "x")
-    assert matches(CONFIG, event) == []
-    plan = Event(
-        "github",
-        "pull_request",
-        "d",
-        "closed",
-        "ORG/payments-sdlc-control",
-        True,
-        f"feature/{ID}",
-        f"sdlc/{ID}/plan-app",
-    )
-    (found,) = matches(CONFIG, plan)
-    assert (found.subscription_id, found.team, found.inputs) == (
-        "ci_implement",
-        "payments",
-        {"control_id": ID, "repo": "app"},
-    )
+def test_triage_reads_only_metadata_and_names_runs_by_facts():
+    merged = Event("github", "pull_request", "d", "closed", CONTROL.upper(), True, "main", FEATURE, number=5,
+                   merge_commit="m5")  # fmt: skip
+    (found,) = matches(CONFIG, merged)
+    assert (found.subscription_id, found.team, found.inputs) == ("ci_implement", "payments", {"control_id": ID})
+    same = Event("github", "pull_request", "other-delivery", "closed", CONTROL, True, "main", FEATURE, number=5,
+                 merge_commit="m5")  # fmt: skip
+    assert run_name(merged, "ci_implement", {"repo": "org/a"}) == run_name(same, "ci_implement", {"repo": "org/a"})
+    assert run_name(merged, "ci_implement", {"repo": "org/a"}) != run_name(merged, "ci_implement", {"repo": "org/b"})
+    feedback = run_name(merged, "ci_implement", {"repo": "org/a", "feedback": "rename it"})
+    assert feedback != run_name(merged, "ci_implement", {"repo": "org/a"})
     off = {**CONFIG, "subscriptions": {k: {**v, "enabled": False} for k, v in CONFIG["subscriptions"].items()}}
-    assert matches(off, plan) == []
+    assert matches(off, merged) == []
+
+
+def run_as_queue(client, job):
+    return client.post("/run", json=job, headers={"Authorization": f"Bearer {id_token()}"})
 
 
 def test_run_accepts_only_the_queues_token_and_follows_the_run(env, caplog):
-    client, queue, runner, _ = env
-    post(client, pr_event(f"sdlc/{ID}/design-abc"), delivery="d-4")
-    (job,) = queue.tasks.values()
+    client, queue, runner, *_ = env
+    post(client, pr_event(repo="org/payments", merged=False, action="opened", number=11), delivery="d-6")
+    job = queue.jobs("ci_security_review")[0]
     assert client.post("/run", json=job).status_code == 401
-    assert (
-        client.post(
-            "/run", json=job, headers={"Authorization": f"Bearer {id_token(email='x@p.iam.gserviceaccount.com')}"}
-        ).status_code
-        == 401
+    other = client.post(
+        "/run", json=job, headers={"Authorization": f"Bearer {id_token(email='x@p.iam.gserviceaccount.com')}"}
     )
-    assert (
-        client.post(
-            "/run", json=job, headers={"Authorization": f"Bearer {id_token(aud='https://elsewhere')}"}
-        ).status_code
-        == 401
-    )
-    assert not runner.jobs
+    assert other.status_code == 401
+    wrong = client.post("/run", json=job, headers={"Authorization": f"Bearer {id_token(aud='https://elsewhere')}"})
+    assert wrong.status_code == 401 and not runner.jobs
     with caplog.at_level(logging.INFO, logger=AUDIT_LOGGER):
-        response = client.post("/run", json=job, headers={"Authorization": f"Bearer {id_token()}"})
+        response = run_as_queue(client, job)
     assert response.status_code == 200 and response.json()["status"] == "done" and runner.jobs == [job]
-    finished = next(
-        r for r in caplog.records if r.getMessage() == "run.finished" or getattr(r, "status", None) == "done"
-    )
-    assert finished.delivery_id == "d-4" and finished.subscription == "ci_plan"
-    skipped = client.post("/run", json={**job, "team": "risk"}, headers={"Authorization": f"Bearer {id_token()}"})
+    finished = next(r for r in caplog.records if r.getMessage() == "run.finished")
+    assert finished.delivery_id == "d-6" and finished.subscription == "ci_security_review"
+    skipped = run_as_queue(client, {**job, "team": "risk"})
     assert skipped.json()["status"] == "skipped" and len(runner.jobs) == 1
 
 
+def test_an_implementation_that_opened_a_pull_request_is_followed_by_its_reviews(env):
+    client, queue, runner, *_ = env
+    post(client, pr_event(), delivery="d-7")
+    job = next(j for j in queue.jobs("ci_implement") if j["inputs"]["repo"] == "org/payments")
+    runner.result = {"status": "done", "repo": "org/payments", "pull_request": {"pull_request": 11}}
+    run_as_queue(client, job)
+    reviews = queue.jobs("ci_security_review") + queue.jobs("ci_quality_review")
+    assert len(reviews) == 2 and reviews[0]["event"]["subject"] == "org/payments#11"
+    assert reviews[0]["event"]["after_run"] == job["run_id"]
+    runner.result = {"status": "blocked", "repo": "org/payments", "reason": "x"}
+    run_as_queue(client, next(j for j in queue.jobs("ci_implement") if j["inputs"]["repo"] == "org/ledger"))
+    assert len(queue.jobs("ci_security_review")) == 1  # nothing opened: nothing to review
+
+
 class FakeEngine:
-    """Agent Runtime's :query and :streamQuery, faked."""
+    """Agent Runtime's :query and :streamQuery, faked; the stream ends with the workflow's output."""
 
     def __init__(self):
         self.sessions, self.queries = 0, []
@@ -282,30 +360,37 @@ class FakeEngine:
             self.sessions += 1
             assert body["input"]["state"]["sdlc_team"] == "payments"
             return httpx.Response(200, json={"output": {"id": f"s-{self.sessions}"}})
-        lines = 'data: {"author": "plan", "content": {}}\n\ndata: {"author": "plan"}\n'
+        output = {"status": "done", "repo": "org/payments", "pull_request": {"pull_request": 11}, "secret": "x" * 9}
+        last = json.dumps({"author": "ci_workflow_agent", "output": output})
+        lines = f'data: {{"author": "implementer", "content": {{}}}}\n\ndata: {last}\n'
         return httpx.Response(200, text=lines)
 
 
-def test_the_runner_creates_the_session_once_and_a_retry_continues_it(tmp_path):
+def test_the_runner_creates_the_session_once_keeps_the_result_and_a_retry_continues_it(tmp_path):
     engine = FakeEngine()
     store = DirStore(tmp_path)
     runner = Runner("https://agent.test/v1/e", store, None, httpx.AsyncClient(transport=httpx.MockTransport(engine)))
     job = {
-        "subscription": "ci_plan",
-        "workflow": "plan",
+        "subscription": "ci_implement",
+        "workflow": "implement",
         "team": "payments",
-        "inputs": {"control_id": ID},
-        "run_id": "d-5:ci_plan",
+        "inputs": {"control_id": ID, "repo": "org/payments"},
+        "run_id": "ci_implement:abc",
         "minutes": 1,
-        "event": {"delivery_id": "d-5", "event_source": "github"},
+        "event": {"delivery_id": "d-8", "event_source": "github"},
     }
     first = asyncio.run(runner.run(job))
     second = asyncio.run(runner.run(job))
-    assert first == {"status": "done", "events": 2, "session_id": "s-1"} and second["session_id"] == "s-1"
+    assert first["status"] == "done" and first["session_id"] == "s-1" and second["session_id"] == "s-1"
     assert engine.sessions == 1
     messages = [json.loads(q["input"]["message"]) for q in engine.queries if "message" in q["input"]]
-    assert [m["resumed"] for m in messages] == [False, True] and messages[0]["inputs"] == {"control_id": ID}
-    assert asyncio.run(store.read(f"runs/{task_id('d-5', 'ci_plan')}.json"))["status"] == "done"
+    assert [m["resumed"] for m in messages] == [False, True]
+    record = asyncio.run(store.read(record_of("ci_implement:abc")))
+    assert record["status"] == "done" and record["result"] == {
+        "status": "done",
+        "repo": "org/payments",
+        "pull_request": {"pull_request": 11},
+    }  # only the kept keys
 
 
 def test_deliveries_are_claimed_once_in_the_bucket():
@@ -342,10 +427,10 @@ def test_cloud_tasks_get_an_oidc_token_and_one_name_per_run():
         creds,
         httpx.AsyncClient(transport=httpx.MockTransport(tasks)),
     )
-    assert asyncio.run(queue.enqueue("d-1-ci_plan", {"a": 1})) is True
-    assert asyncio.run(queue.enqueue("d-1-ci_plan", {"a": 1})) is False
+    assert asyncio.run(queue.enqueue("ci_implement-abc-task", {"a": 1})) is True
+    assert asyncio.run(queue.enqueue("ci_implement-abc-task", {"a": 1})) is False
     task = seen[0]["task"]
-    assert task["name"] == "projects/p/locations/r/queues/q/tasks/d-1-ci_plan"
+    assert task["name"] == "projects/p/locations/r/queues/q/tasks/ci_implement-abc-task"
     assert task["httpRequest"]["oidcToken"] == {"serviceAccountEmail": INVOKER, "audience": f"{PUBLIC_URL}/run"}
     assert json.loads(base64.b64decode(task["httpRequest"]["body"])) == {"a": 1}
 
@@ -375,138 +460,159 @@ def test_settings_fail_closed():
 
 # Simulated events (FR-TRIG-006, DEC-0016) -------------------------------------------------------------------------
 
-UI = "sdlc-ui@proj.iam.gserviceaccount.com"
-PAT = "system-pat-never-logged"
-SIM_CONFIG = {
-    **CONFIG,
-    "identity": {
-        "mode": "caller_token",
-        "allowed_domains": ["example.test"],
-        "callers": {"sdlc_ui": [UI], "event_agents": ["agents@proj.iam.gserviceaccount.com"]},
-    },
-    "surfaces": {"sdlc_ui": {"tool_groups": []}, "event_agents": {"system": True, "tool_groups": []}},
-    "teams": {"payments": {"roles": ["member"]}, "risk": {"roles": ["member"]}},
-    "user_groups": {},
-    "members": {
-        "ada@example.test": {"teams": {"payments": ["member"], "risk": ["member"]}},
-        "eve@example.test": {"teams": {"risk": ["member"]}},
-    },
-    "system": {**CONFIG["system"], "simulation": {"teams": ["payments"]}},
-}
 
-
-class FakePulls:
-    """GitHub's pull request API for the control repository: #5 a merged design, #6 a merged plan, #7 open."""
-
-    def __init__(self):
-        self.seen: list[httpx.Request] = []
-
-    def __call__(self, request: httpx.Request) -> httpx.Response:
-        self.seen.append(request)
-        number = int(request.url.path.rsplit("/", 1)[-1])
-        heads = {5: f"sdlc/{ID}/design-abc", 6: f"sdlc/{ID}/plan-payments", 7: f"sdlc/{ID}/design-def"}
-        if request.url.path.rsplit("/", 1)[0] != "/repos/org/payments-sdlc-control/pulls" or number not in heads:
-            return httpx.Response(404, json={})
-        merged = number != 7
-        return httpx.Response(
-            200,
-            json={
-                "number": number,
-                "state": "closed" if merged else "open",
-                "merged": merged,
-                "merged_by": {"login": "grace"} if merged else None,
-                "merge_commit_sha": f"m{number}" if merged else "test-merge",
-                "base": {"ref": f"feature/{ID}"},
-                "head": {"ref": heads[number]},
-            },
-        )
-
-
-@pytest.fixture
-def sim(tmp_path):
-    source = DirSource(tmp_path / "config")
-    doc = make_bundle("test", SIM_CONFIG)
-    source.write(f"bundles/{doc['version']}.json", json.dumps(doc).encode())
-    source.write("active.json", json.dumps(make_pointer(doc["version"], "tester", None)).encode())
-    settings = Settings(
-        env="test",
-        config_source=str(tmp_path / "config"),
-        public_url=PUBLIC_URL,
-        events_dir=tmp_path / "events",
-        tasks_queue="projects/p/locations/r/queues/q",
-        tasks_invoker=INVOKER,
-        agent_url="https://agent.example.test/v1/engine",
-        config_refresh_seconds=0,
-        secrets={"WEBHOOK_SECRET_GITHUB": SECRET, "SYSTEM_TOKEN_GITHUB": PAT},
-    )
-    queue, runner, pulls = FakeQueue(), FakeRunner(), FakePulls()
-    gateway = create_gateway(
-        settings, queue=queue, runner=runner, tokens=GoogleTokens(verify_id_token=verify_locally, clock=lambda: NOW)
-    )
-    gateway.provider_client = httpx.Client(transport=httpx.MockTransport(pulls))
-    gateway.config.load()
-    with TestClient(create_app(gateway=gateway)) as client:
-        yield client, queue, pulls
-
-
-def as_user(email: str = "ada@example.test", caller: str = UI, aud: str = PUBLIC_URL) -> dict[str, str]:
+def as_user(email: str = "ada@example.test", caller: str = UI, aud: str = PUBLIC_URL, **extra) -> dict[str, str]:
     return {
         "Authorization": f"Bearer {id_token(email=caller, aud=aud)}",
-        "X-SDLC-User-Id": "u" + str(abs(hash(email)) % 1000),
+        "X-SDLC-User-Id": "u" + str(sum(map(ord, email))),
         "X-SDLC-User-Email": email,
+        **extra,
     }
 
 
-def simulate(client, number=5, team="payments", subscription="ci_plan", headers=None, **form):
-    body = {"team": team, "subscription": subscription, "repository": "org/payments-sdlc-control", "number": number}
+def simulate(client, number=5, team="payments", subscription="ci_implement", headers=None, **form):
+    body = {"team": team, "subscription": subscription, "repository": CONTROL, "number": number}
     return client.post("/simulate", json={**body, **form}, headers=headers or as_user())
 
 
-def test_the_events_page_offers_only_the_teams_simulation_allows_and_the_user_is_in(sim):
-    client, *_ = sim
+def test_the_events_page_offers_only_the_teams_simulation_allows_and_the_user_is_in(env):
+    client, *_ = env
     offered = client.get("/simulate", headers=as_user()).json()
     assert offered["enabled"] is True and [t["team"] for t in offered["teams"]] == ["payments"]
-    plan = next(s for s in offered["teams"][0]["subscriptions"] if s["id"] == "ci_plan")
-    assert plan["subject"] == "pull_request" and plan["repositories"] == ["org/payments-sdlc-control"]
+    implement = next(s for s in offered["teams"][0]["subscriptions"] if s["id"] == "ci_implement")
+    assert implement["subject"] == "pull_request" and implement["repositories"] == [CONTROL]
+    review = next(s for s in offered["teams"][0]["subscriptions"] if s["id"] == "ci_security_review")
+    assert review["repositories"] == [CONTROL, "org/payments", "org/ledger", "org/docs"]
     assert client.get("/simulate", headers=as_user("eve@example.test")).json() == {"enabled": False, "teams": []}
 
 
-def test_a_simulated_merge_starts_the_run_from_the_providers_facts_once(sim, caplog):
-    client, queue, pulls = sim
+def test_a_simulated_merge_starts_the_runs_from_the_providers_facts_once(env, caplog):
+    client, queue, _, _, github = env
     with caplog.at_level(logging.INFO, logger=AUDIT_LOGGER):
-        first = simulate(client, number=5, merged=False, base_branch="main")  # what the form claims is ignored
+        first = simulate(client, number=5, merged=False, base_branch="develop")  # what the form claims is ignored
     assert first.status_code == 202, first.text
-    ((name, job),) = queue.tasks.items()
-    assert job["subscription"] == "ci_plan" and job["inputs"] == {"control_id": ID}
-    assert job["event"]["simulated"] is True and job["event"]["simulated_by"].startswith("u")
-    assert job["event"]["actor"] == "grace" and job["event"]["delivery_id"].startswith("sim-")
-    assert pulls.seen[0].headers["authorization"] == f"Bearer {PAT}"
+    jobs = queue.jobs("ci_implement")
+    assert len(jobs) == 2 and jobs[0]["event"]["simulated"] is True and jobs[0]["event"]["actor"] == "grace"
+    assert jobs[0]["event"]["delivery_id"].startswith("sim-")
+    assert github.seen[0].headers["authorization"] == f"Bearer {PAT}"
     again = simulate(client, number=5)
-    assert again.status_code == 200 and again.json()["duplicate"] is True and len(queue.tasks) == 1
+    assert again.status_code == 200 and again.json()["duplicate"] is True and len(queue.tasks) == 2
     logged = " ".join(json.dumps(r.__dict__, default=str) for r in caplog.records)
     assert "event.simulated" in logged and PAT not in logged and "ada@example.test" not in logged
-    plan = simulate(client, number=6, subscription="ci_implement")
-    assert plan.status_code == 202 and len(queue.tasks) == 2
 
 
-def test_a_simulation_that_the_facts_do_not_support_starts_nothing(sim):
-    client, queue, _ = sim
+def test_a_simulation_that_the_facts_do_not_support_starts_nothing(env):
+    client, queue, *_ = env
     still_open = simulate(client, number=7)
     assert still_open.status_code == 409 and "still open" in still_open.json()["message"]
-    wrong_kind = simulate(client, number=6)  # a plan merge for the design subscription
-    assert wrong_kind.status_code == 422 and "head branch" in wrong_kind.json()["message"]
     assert simulate(client, number=99).status_code == 404
     other = simulate(client, repository="org/elsewhere")
     assert other.status_code == 400 and not queue.tasks
 
 
-def test_only_sdlc_ui_for_a_member_of_an_allowed_team_may_simulate(sim):
-    client, queue, _ = sim
+def test_only_sdlc_ui_for_a_member_of_an_allowed_team_may_simulate(env):
+    client, queue, *_ = env
     assert client.post("/simulate", json={"team": "payments"}).status_code == 401
     agents = as_user(caller="agents@proj.iam.gserviceaccount.com")
     assert simulate(client, headers=agents).status_code == 401  # a system caller never speaks for a user
-    assert simulate(client, headers=as_user(caller="other@proj.iam.gserviceaccount.com")).status_code == 401
+    assert simulate(client, headers=as_user(caller=AGENT)).status_code == 403  # user_agent requests over A2A
     assert simulate(client, headers=as_user(aud=f"{PUBLIC_URL}/run")).status_code == 401
     assert simulate(client, headers=as_user("eve@example.test")).status_code == 403  # not in payments
     assert simulate(client, team="risk").status_code == 403  # risk does not allow simulation
     assert not queue.tasks
+
+
+# Runs requested over A2A (DEC-0018) ---------------------------------------------------------------------------------
+
+
+def a2a(client, method, params, headers=None):
+    body = {"jsonrpc": "2.0", "id": 1, "method": method, "params": params}
+    return client.post("/a2a/", json=body, headers={"A2A-Version": "1.0", **(headers or as_user(caller=AGENT))})
+
+
+def ask(client, headers=None, **data):
+    message = {"messageId": f"m{abs(hash(json.dumps(data, sort_keys=True)))}", "role": "ROLE_USER",
+               "parts": [{"data": data}]}  # fmt: skip
+    return a2a(client, "SendMessage", {"message": message}, headers)
+
+
+def task_of(response) -> dict:
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert "result" in body, body
+    return body["result"].get("task") or body["result"]
+
+
+def test_the_requests_card_is_public_and_only_a_requester_for_a_user_gets_in(env, caplog):
+    client, queue, *_ = env
+    card = client.get("/a2a/.well-known/agent-card.json").json()
+    assert {s["id"] for s in card["skills"]} == {"implement", "review"}
+    with caplog.at_level(logging.INFO, logger=AUDIT_LOGGER):
+        assert ask(client, headers={"A2A-Version": "1.0"}, skill="review").status_code == 401
+        assert ask(client, headers=as_user(), skill="review").status_code == 403  # sdlc_ui is not a requester
+        unknown = as_user(caller=AGENT, **{"X-SDLC-Origin-Surface": "nowhere"})
+        assert ask(client, headers=unknown, skill="review").status_code == 403
+        system = as_user(caller=AGENT, **{"X-SDLC-Origin-Surface": "event_agents"})
+        assert ask(client, headers=system, skill="review").status_code == 403
+    reasons = [getattr(r, "reason", None) for r in caplog.records if r.getMessage() == "request.denied"]
+    assert reasons == ["no_token", "not_a_requester", "unknown_origin", "unknown_origin"] and not queue.tasks
+
+
+def test_a_requested_implementation_queues_the_merged_features_runs_and_asking_again_none(env, caplog):
+    client, queue, *_ = env
+    origin = as_user(caller=AGENT, **{"X-SDLC-Origin-Surface": "gemini_enterprise"})
+    with caplog.at_level(logging.INFO, logger=AUDIT_LOGGER):
+        task = task_of(ask(client, headers=origin, skill="implement", repository=CONTROL, number=5))
+    assert task["status"]["state"] == "TASK_STATE_WORKING"
+    jobs = queue.jobs("ci_implement")
+    assert sorted(j["inputs"]["repo"] for j in jobs) == ["org/ledger", "org/payments"]
+    assert jobs[0]["event"]["requested"] is True and jobs[0]["event"]["origin_surface"] == "gemini_enterprise"
+    assert jobs[0]["event"]["delivery_id"].startswith("a2a-")
+    again = task_of(ask(client, skill="implement", repository=CONTROL, number=5, repo="payments"))
+    assert again["status"]["state"] == "TASK_STATE_WORKING" and len(queue.tasks) == 2  # the same run
+    revise = task_of(ask(client, skill="implement", repository=CONTROL, number=5, repo="payments", feedback="Rename."))
+    assert revise["status"]["state"] == "TASK_STATE_WORKING" and len(queue.tasks) == 3
+    (feedback,) = [j for j in queue.jobs("ci_implement") if j["inputs"].get("feedback")]
+    assert feedback["inputs"] == {"control_id": ID, "repo": "org/payments", "feedback": "Rename."}
+    logged = " ".join(json.dumps(r.__dict__, default=str) for r in caplog.records)
+    assert "event.requested" in logged and "ada@example.test" not in logged and PAT not in logged
+
+
+@pytest.mark.parametrize(
+    ("data", "email", "code"),
+    [
+        ({"skill": "implement", "repository": CONTROL, "number": 7}, "ada@example.test", "not_closed"),
+        ({"skill": "implement", "repository": CONTROL, "number": 6}, "ada@example.test", "not_approved"),
+        ({"skill": "implement", "repository": CONTROL, "number": 5}, "eve@example.test", "forbidden"),
+        ({"skill": "review", "repository": "org/payments", "number": 12}, "ada@example.test", "not_open"),
+        ({"skill": "review", "repository": "org/elsewhere", "number": 1}, "ada@example.test", "forbidden"),
+        ({"skill": "deploy", "repository": CONTROL, "number": 5}, "ada@example.test", "invalid_request"),
+    ],
+)
+def test_a_request_the_facts_or_the_teams_do_not_support_is_rejected(env, data, email, code):
+    client, queue, *_ = env
+    task = task_of(ask(client, headers=as_user(email, caller=AGENT), **data))
+    assert task["status"]["state"] == "TASK_STATE_REJECTED" and not queue.tasks
+    assert task["status"]["message"]["parts"][0]["text"].startswith(f"{code}:")
+
+
+def test_a_requested_review_is_followed_until_its_runs_end_and_only_by_its_requester(env):
+    client, queue, _, gateway, _ = env
+    task = task_of(ask(client, skill="review", repository="org/payments", number=11))
+    runs = [j["run_id"] for j in queue.jobs()]
+    assert sorted(r.split(":")[0] for r in runs) == ["ci_quality_review", "ci_security_review"]
+    get = lambda headers=None: task_of(a2a(client, "GetTask", {"id": task["id"]}, headers))  # noqa: E731
+    assert get()["status"]["state"] == "TASK_STATE_WORKING"
+    result = {"status": "done", "analysis": "security", "review": "https://gh/pr/11#review-1", "jira": "PAY-60"}
+    asyncio.run(gateway.store.write(record_of(runs[0]), {"status": "done", "result": result}))
+    working = get()
+    assert working["status"]["state"] == "TASK_STATE_WORKING" and len(working["artifacts"]) == 1
+    asyncio.run(
+        gateway.store.write(record_of(runs[1]), {"status": "done", "result": {**result, "analysis": "quality"}})
+    )
+    done = get()
+    assert done["status"]["state"] == "TASK_STATE_COMPLETED" and len(done["artifacts"]) == 2
+    data = done["artifacts"][0]["parts"][0]["data"]
+    assert data["jira"] == "PAY-60" and data["status"] == "done"
+    other = a2a(client, "GetTask", {"id": task["id"]}, as_user("grace@example.test", caller=AGENT))
+    assert "error" in other.json()  # another user's task is not found

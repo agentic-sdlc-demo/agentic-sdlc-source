@@ -29,6 +29,24 @@ def run_id(delivery_id: str, subscription_id: str) -> str:
     return f"{delivery_id}:{subscription_id}"
 
 
+def record_of(run: str) -> str:
+    """The run's record under events/: its session, status and result."""
+    return f"runs/{task_id(run, 'run')}.json"
+
+
+RESULT_KEYS = ("status", "code", "reason", "repo", "number", "analysis", "pull_request", "review", "counts", "jira",
+               "jira_note", "summary")  # fmt: skip
+
+
+def result_of(output: Any) -> dict[str, Any]:
+    """What a run's final output says, kept small: what a requester is told (DEC-0018)."""
+    if not isinstance(output, dict):
+        return {}
+    kept = {k: output[k] for k in RESULT_KEYS if k in output and output[k] is not None}
+    text = json.dumps(kept, default=str)
+    return json.loads(text) if len(text) <= 8_000 else {"status": str(output.get("status") or "")}
+
+
 def task_id(delivery_id: str, subscription_id: str) -> str:
     return re.sub(r"[^A-Za-z0-9_-]", "-", f"{delivery_id}-{subscription_id}")[:400]
 
@@ -119,7 +137,7 @@ class Runner:
 
     async def session(self, job: Mapping[str, Any]) -> tuple[str, bool]:
         """The run's session: created once, then the same one for every retry of the task. (id, created)."""
-        record_name = f"runs/{task_id(job['event']['delivery_id'], job['subscription'])}.json"
+        record_name = record_of(job["run_id"])
         record = await self.store.read(record_name)
         if record and record.get("session_id"):
             return record["session_id"], False
@@ -146,7 +164,7 @@ class Runner:
         )
         payload = {"user_id": SYSTEM_USER, "session_id": session_id, "message": message}
         deadline = time.monotonic() + 60 * int(job.get("minutes") or 25)
-        events, errors = 0, 0
+        events, errors, output = 0, 0, None
         async with self.client.stream(
             "POST",
             f"{self.agent_url}:streamQuery?alt=sse",
@@ -165,9 +183,12 @@ class Runner:
                     continue
                 if isinstance(item, dict) and (item.get("error_code") or item.get("error")):
                     errors += 1
+                if isinstance(item, dict) and isinstance(item.get("output"), dict):
+                    output = item["output"]  # the workflow's last output is its result
                 if time.monotonic() > deadline:
                     break
         status = "timed_out" if time.monotonic() > deadline else ("failed" if errors else "done")
-        record_name = f"runs/{task_id(job['event']['delivery_id'], job['subscription'])}.json"
-        await self.store.write(record_name, {"session_id": session_id, "run_id": job["run_id"], "status": status})
-        return {"status": status, "events": events, "session_id": session_id}
+        result = result_of(output)
+        record = {"session_id": session_id, "run_id": job["run_id"], "status": status, "result": result}
+        await self.store.write(record_of(job["run_id"]), record)
+        return {"status": status, "events": events, "session_id": session_id, "result": result}

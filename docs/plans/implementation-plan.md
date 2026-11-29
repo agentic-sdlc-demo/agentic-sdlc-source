@@ -321,6 +321,12 @@ changing it during a run needs the user's explicit confirmation in chat.
   comments on the feature's pull request when blocked; `security_review` and `quality_review` give one reviewer the
   pull request's patches (up to 120,000 characters), CI checks and the feature's documents, post inline comments on
   changed lines in a comment-only review, cap minor quality comments, and pass the findings to `finding_task`.
+- 5b milestone 5 built (2026-11-29), tested with faked GitHub, queue, Agent Runtime and ID tokens: the event gateway
+  names every run by its facts (repository, number, commit, subscription, target repository, feedback hash) and
+  claims it once; `ci_implement` runs once per `plan-<repo>.md` of the merged feature; an implementation that opened or
+  revised a pull request queues its reviews; `/a2a` (A2A 1.0, a2a-sdk) accepts `implement` and `review` requests from
+  user_agent for a team member, rejects what the facts or teams do not support, and answers with a task that follows
+  the runs to completed or failed, for its requester only.
 - 5a milestones:
   1. Configuration (`subscriptions.yaml`, `system.yaml`, `workspace` on repositories, machine users) and the control
      repository logic moved into `libs/`.

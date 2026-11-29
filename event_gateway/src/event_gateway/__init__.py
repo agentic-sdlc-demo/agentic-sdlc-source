@@ -9,30 +9,47 @@ FR-IDN-004, NFR-OBS-003, DEC-0015).
   environment allows to simulate. The pull request's facts are read from the provider, and the event then takes the
   same path as a verified webhook, marked `simulated` with the user who sent it (simulate.py).
 - `POST /run`: only the queue's OIDC token for the gateway's own service account. Starts the run on the event
-  agents' Agent Runtime and follows it to its end (runs.py).
+  agents' Agent Runtime and follows it to its end (runs.py). When an implementation run opened or revised a pull
+  request, the reviews of its new commit follow, as the webhook will start them (DEC-0018).
+- `/a2a` (DEC-0018): A2A 1.0 JSON-RPC for runs a declared requester (user_agent) asks for one of its users: the
+  implementation of a merged feature, or the reviews of an open pull request (requests.py). The agent card is at
+  `/a2a/.well-known/agent-card.json`.
+
+Every run is named by its event's facts (triage.run_name) and claimed once, so a webhook, a simulation and a request
+for the same merge or commit start one run. A subscription with a `repo` input is started once per target repository
+with a plan in the merged feature.
 
 Every delivery received, matched, ignored, duplicated or rejected is audited with its metadata; payloads and
 secrets never are.
 """
 
+import asyncio
 import time
 from typing import Any
 
+from a2a.server.request_handlers import DefaultRequestHandler
+from a2a.server.routes import create_agent_card_routes, create_jsonrpc_routes
 from sdlc_config_store import ConfigStore, ConfigUnavailable, source_from_url
-from sdlc_identity import GoogleTokens, Rejected
+from sdlc_connectors import ConnectorError, Credential, repository
+from sdlc_directory import memberships
+from sdlc_identity import GoogleTokens, Identity, Rejected
 from sdlc_logging import audit
 from sdlc_service import health_routes
 from starlette.applications import Starlette
+from starlette.middleware import Middleware
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
-from event_gateway.runs import CloudTasksQueue, Credentials, InlineQueue, Queue, Runner, run_id, task_id
+from event_gateway import requests as a2a
+from event_gateway.runs import CloudTasksQueue, Credentials, InlineQueue, Queue, Runner, task_id
 from event_gateway.settings import Settings
 from event_gateway.simulate import Refused, build_event, options, simulating_user, why_not
 from event_gateway.simulate import allowed_teams as simulation_teams
 from event_gateway.store import DirStore, EventStore, GcsStore
-from event_gateway.triage import GITHUB, Event, Match, github_event, matches, verify_github
+from event_gateway.triage import GITHUB, Event, Match, github_event, matches, run_name, verify_github
+
+REVIEW_WORKFLOWS = ("security_review", "quality_review")
 
 SERVICE = "event_gateway"
 DEFAULT_PORT = 8084
@@ -93,14 +110,24 @@ class Gateway:
     async def dispatch(
         self, event: Event, found: list[Match], bundle, fields: dict[str, Any], extra: dict[str, Any] | None = None
     ) -> JSONResponse:
-        """Claims the delivery once and queues one run per match; a webhook and a simulation both end here."""
+        """Claims the delivery once and queues its runs; a webhook and a simulation both end here."""
         delivery = event.delivery_id
-        received = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
-        claim = {"received": received, "matched": [m.subscription_id for m in found], **(extra or {})}
+        claim = {"received": _now(), "matched": [m.subscription_id for m in found], **(extra or {})}
         if not await self.store.claim(f"deliveries/{event.provider}/{task_id(delivery, 'delivery')}.json", claim):
             audit("event.duplicate", config_version=bundle.version, **fields)
             return JSONResponse({"matched": len(found), "duplicate": True, "delivery_id": delivery}, 200)
-        for match in found:
+        runs = await self.queue_runs(event, found, bundle, fields, extra)
+        return JSONResponse({"matched": len(found), "delivery_id": delivery, "runs": len(runs)}, 202)
+
+    async def queue_runs(
+        self, event: Event, found: list[Match], bundle, fields: dict[str, Any], extra: dict[str, Any] | None = None
+    ) -> list[str]:
+        """Queues one run per match (per target repository for a subscription with a `repo` input), each named by
+        the event's facts and claimed once; returns every run's ID, new or not."""
+        received, runs = _now(), []
+        for match in [m for found_one in found for m in await self.expand(bundle.config, event, found_one)]:
+            run = run_name(event, match.subscription_id, match.inputs)
+            runs.append(run)
             job = {
                 "subscription": match.subscription_id,
                 "agent": match.subscription.get("agent"),
@@ -108,21 +135,134 @@ class Gateway:
                 "team": match.team,
                 "inputs": dict(match.inputs),
                 "minutes": (match.subscription.get("limits") or {}).get("minutes", 25),
-                "run_id": run_id(delivery, match.subscription_id),
+                "run_id": run,
                 "event": {**event.metadata(), "actor": event.actor, "received": received, **(extra or {})},
                 "config_version": bundle.version,
             }
-            queued = await self.queue.enqueue(task_id(delivery, match.subscription_id), job)
+            if not await self.store.claim(f"claims/{task_id(run, 'run')}.json", {"received": received}):
+                audit("run.duplicate", subscription=match.subscription_id, team=match.team, run_id=run, **fields)
+                continue
+            queued = await self.queue.enqueue(task_id(run, "task"), job)
             audit(
                 "event.matched",
                 subscription=match.subscription_id,
                 team=match.team,
-                run_id=job["run_id"],
+                run_id=run,
                 queued=queued,
                 config_version=bundle.version,
                 **fields,
             )
-        return JSONResponse({"matched": len(found), "delivery_id": delivery}, 202)
+        return runs
+
+    async def expand(self, config, event: Event, match: Match) -> list[Match]:
+        """A subscription with a `repo` input runs once per target repository: the plans in the merged feature's
+        folder on the control repository, or the one repository a request named."""
+        sub = match.subscription
+        if "repo" not in (sub.get("inputs") or ()) or not match.inputs.get("control_id"):
+            return [match]
+        systems = (config.get("team_systems") or {}).get(match.team) or {}
+        products = systems.get("repositories") or []
+        if match.inputs.get("repo"):
+            wanted = match.inputs["repo"].lower()
+            entry = next(
+                (r for r in products if wanted in (r["repo"].lower(), r["repo"].rsplit("/", 1)[-1].lower())), None
+            )
+            return (
+                [Match(match.subscription_id, sub, match.team, {**match.inputs, "repo": entry["repo"]})]
+                if entry
+                else []
+            )
+        names = await self._plans(config, systems.get("control_repo"), match.inputs["control_id"], event)
+        return [
+            Match(match.subscription_id, sub, match.team, {**match.inputs, "repo": r["repo"]})
+            for r in products
+            if r["repo"].rsplit("/", 1)[-1].lower() in names
+        ]
+
+    async def _plans(self, config, control: dict | None, control_id: str, event: Event) -> set[str]:
+        """The repository names of `features/<id>/plan-<name>.md` at the merge, read with the machine user."""
+        if not control:
+            return set()
+        provider = (config.get("providers") or {}).get(control["provider"]) or {}
+        token = self.settings.system_token(control["provider"])
+        if not token:
+            return set()
+        account = ((config.get("system") or {}).get("machine_users") or {}).get(control["provider"])
+        client = repository(
+            provider.get("system", ""),
+            provider.get("edition", ""),
+            control.get("base_url") or provider.get("base_url") or "",
+            control["repo"],
+            Credential(token, account),
+            self.provider_client,
+        )
+        ref = event.merge_commit or control.get("branch", "main")
+        try:
+            entries = await asyncio.to_thread(client.list_dir, f"features/{control_id}", ref)
+        except ConnectorError:
+            return set()
+        return {
+            e["name"][len("plan-") : -len(".md")].lower()
+            for e in entries
+            if e["name"].startswith("plan-") and e["name"].endswith(".md")
+        }
+
+    async def request(self, identity: Identity, origin: str, data: dict[str, Any]) -> list[str]:
+        """A run a declared requester asked for one of its users (DEC-0018): checked like a simulated event, then
+        queued like a webhook. Returns the runs' IDs, or raises requests.Refused."""
+        skill, repo, number, inputs = a2a.check_request(data)
+        try:
+            bundle = await self.config.acurrent()
+        except ConfigUnavailable:
+            raise a2a.Refused("unavailable", "the configuration is not available; try again") from None
+        config = bundle.config
+        subs = {
+            k: v
+            for k, v in (config.get("subscriptions") or {}).items()
+            if v.get("enabled", True)
+            and v.get("workflow") in a2a.SKILLS[skill]
+            and identity.surface in (v.get("requesters") or ())
+        }
+        if not subs:
+            raise a2a.Refused("not_requestable", f"no subscription for {skill} lists {identity.surface} as a requester")
+        mine = memberships(config, identity.email).teams
+        teams = [
+            t
+            for t in (config.get("system") or {}).get("teams") or ()
+            if t in mine and repo.lower() in (r.lower() for r in _team_repositories(config, t))
+        ]
+        fields = {"user_id": identity.user_id, "surface": identity.surface, "origin_surface": origin, "skill": skill}
+        if not teams:
+            audit("request.denied", reason="not_your_team", **fields)
+            raise a2a.Refused("forbidden", f"{repo} is not a repository of one of your teams the event agents act for")
+        team, first = teams[0], next(iter(subs.values()))
+        form = {"repository": repo, "number": number, "action": a2a.ACTIONS[skill]}
+        try:
+            event = await build_event(
+                config, team, first, form, self.settings.system_token, self.provider_client, prefix="a2a"
+            )
+        except Refused as exc:
+            raise a2a.Refused(exc.code, exc.message) from None
+        if skill == "implement" and event.actor.lower() in _system_accounts(config, team):
+            raise a2a.Refused("not_approved", f"{event.subject} was merged by a system account, not a person")
+        found = [m for m in matches(config, event) if m.subscription_id in subs and m.team == team]
+        if not found:
+            raise a2a.Refused("no_match", why_not(first, event))
+        found = [
+            Match(
+                m.subscription_id,
+                m.subscription,
+                m.team,
+                {**m.inputs, **{k: v for k, v in inputs.items() if k in (m.subscription.get("inputs") or ())}},
+            )
+            for m in found
+        ]
+        extra = {"requested": True, "requested_by": identity.user_id, "origin_surface": origin}
+        audit("event.requested", config_version=bundle.version, **event.metadata(), **fields)
+        runs = await self.queue_runs(event, found, bundle, {**event.metadata(), **fields}, extra)
+        if not runs:
+            raise a2a.Refused("no_match", "the merged feature has no plan for a target repository of the team")
+        return runs
 
     async def simulation_options(self, request: Request) -> JSONResponse:
         try:
@@ -210,7 +350,57 @@ class Gateway:
         audit("run.started", agent=job.get("agent"), workflow=job.get("workflow"), **fields)
         result = await self.runner.run(job)  # an exception fails the task, and the queue retries it
         audit("run.finished", status=result["status"], events=result["events"], **fields)
-        return JSONResponse(result, 200)
+        if job.get("workflow") == "implement":
+            await self.follow_on(job, result.get("result") or {}, bundle)
+        return JSONResponse({k: v for k, v in result.items() if k != "result"}, 200)
+
+    async def follow_on(self, job: dict[str, Any], result: dict[str, Any], bundle) -> None:
+        """An implementation that opened or revised a pull request: the reviews of its new commit, as the webhook
+        would start them (DEC-0018). A failure here is audited and changes nothing of the finished run."""
+        pr = result.get("pull_request") or {}
+        number = pr.get("pull_request") or pr.get("number") if isinstance(pr, dict) else None
+        if result.get("status") not in ("done", "revised") or not isinstance(number, int) or not result.get("repo"):
+            return
+        config, team = bundle.config, job["team"]
+        subs = [
+            s
+            for s in (config.get("subscriptions") or {}).values()
+            if s.get("workflow") in REVIEW_WORKFLOWS and s.get("enabled", True)
+        ]
+        if not subs:
+            return
+        action = "opened" if result["status"] == "done" else "synchronize"
+        form = {"repository": result["repo"], "number": number, "action": action}
+        fields = {"after_run": job.get("run_id")}
+        try:
+            event = await build_event(
+                config, team, subs[0], form, self.settings.system_token, self.provider_client, prefix="run"
+            )
+            found = [
+                m
+                for m in matches(config, event)
+                if m.subscription.get("workflow") in REVIEW_WORKFLOWS and m.team == team
+            ]
+            runs = await self.queue_runs(event, found, bundle, {**event.metadata(), **fields}, dict(fields))
+            audit("run.follow_on", reviews=len(runs), **fields)
+        except Refused as exc:
+            audit("run.follow_on_failed", reason=exc.code, **fields)
+
+
+def _now() -> str:
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+
+
+def _team_repositories(config, team: str) -> list[str]:
+    systems = (config.get("team_systems") or {}).get(team) or {}
+    control = systems.get("control_repo")
+    return [*([control["repo"]] if control else []), *(r["repo"] for r in systems.get("repositories") or ())]
+
+
+def _system_accounts(config, team: str) -> set[str]:
+    control = ((config.get("team_systems") or {}).get(team) or {}).get("control_repo") or {}
+    machines = ((config.get("system") or {}).get("machine_users") or {}).values()
+    return {a.lower() for a in [*(control.get("system_accounts") or ()), *machines]}
 
 
 def create_gateway(settings: Settings, **overrides) -> Gateway:
@@ -241,12 +431,29 @@ def create_app(settings: Settings | None = None, gateway: Gateway | None = None)
     if gateway is None:
         gateway = create_gateway(settings or Settings.from_env())
         gateway.config.load()
+    card = a2a.agent_card(gateway.settings.public_url)
+    tasks = a2a.GatewayTaskStore(gateway.store)
+    handler = DefaultRequestHandler(
+        agent_executor=a2a.RequestExecutor(gateway, tasks), task_store=tasks, agent_card=card
+    )
     routes = health_routes(SERVICE) + [
         Route("/webhooks/github", gateway.github, methods=["POST"]),
         Route("/simulate", gateway.simulation_options, methods=["GET"]),
         Route("/simulate", gateway.simulate, methods=["POST"]),
         Route("/run", gateway.run, methods=["POST"]),
+        *create_agent_card_routes(card, card_url=f"{a2a.PATH}/.well-known/agent-card.json"),
+        *create_jsonrpc_routes(handler, f"{a2a.PATH}/", context_builder=a2a.VerifiedRequester()),
     ]
-    app = Starlette(routes=routes)
+    audiences = [gateway.settings.public_url, f"{gateway.settings.public_url}{a2a.PATH}"]
+    middleware = [
+        Middleware(
+            a2a.RequireRequester,
+            config=gateway.config,
+            tokens=gateway.tokens,
+            env=gateway.settings.env,
+            audiences=audiences,
+        )
+    ]
+    app = Starlette(routes=routes, middleware=middleware)
     app.state.gateway = gateway
     return app

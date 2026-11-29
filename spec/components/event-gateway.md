@@ -87,3 +87,9 @@ notes on a tag, triage a new defect. This component turns schedules and events i
   per subscription; `POST /run` accepts only the queue's OIDC token, creates the run's Agent Runtime session once
   (`events/runs/`, so a retry continues it) and follows the run. Bitbucket and Jira webhooks and schedules come
   later.
+- Phase 5b milestone 5 ([DEC-0018](../decisions/DEC-0018.md)): runs are named by the event's facts and claimed
+  once under `events/claims/`; `ci_implement` fans out to one run per planned target repository of the merged
+  feature; the run's final output is kept as its result, and an implementation that opened or revised a pull request
+  is followed by its reviews. `/a2a` takes requests from declared requesters for a forwarded team member (A2A 1.0,
+  a2a-sdk), checks the pull request's facts on GitHub, queues the runs like a webhook and answers with a task that
+  follows the runs' records, visible to its requester only.

@@ -55,10 +55,12 @@ def allowed_teams(config: Mapping[str, Any], email: str) -> list[str]:
 
 def _repositories(config: Mapping[str, Any], team: str, role: str) -> list[str]:
     systems = (config.get("team_systems") or {}).get(team) or {}
+    control = systems.get("control_repo")
+    controls = [control["repo"]] if control else []
     if role == "control_repo":
-        control = systems.get("control_repo")
-        return [control["repo"]] if control else []
-    return [r["repo"] for r in systems.get("repositories") or ()]
+        return controls
+    products = [r["repo"] for r in systems.get("repositories") or ()]
+    return controls + products if role == "any" else products
 
 
 def options(config: Mapping[str, Any], email: str) -> dict[str, Any]:
@@ -86,9 +88,9 @@ def options(config: Mapping[str, Any], email: str) -> dict[str, Any]:
     return {"enabled": bool(teams), "teams": teams}
 
 
-def delivery_id(*facts: Any) -> str:
-    """`sim-` and a hash of the event's facts: the same event is claimed once (DEC-0016)."""
-    return "sim-" + hashlib.sha256("|".join(str(f) for f in facts).encode()).hexdigest()[:32]
+def delivery_id(*facts: Any, prefix: str = "sim") -> str:
+    """`sim-` (or `a2a-` for a request) and a hash of the event's facts: the same event is claimed once (DEC-0016)."""
+    return f"{prefix}-" + hashlib.sha256("|".join(str(f) for f in facts).encode()).hexdigest()[:32]
 
 
 async def build_event(
@@ -98,11 +100,13 @@ async def build_event(
     form: Mapping[str, Any],
     token_for: Callable[[str], str | None],
     client=None,
+    prefix: str = "sim",
 ) -> Event:
     """The event a simulation stands for, from the provider's facts for a pull request."""
     wanted = sub.get("event") or {}
     provider_system, event_type = str(wanted.get("provider") or ""), str(wanted.get("type") or "")
-    action = str(form.get("action") or wanted.get("action") or "")
+    default = wanted.get("action") or ""
+    action = str(form.get("action") or (default if isinstance(default, str) else default[0]))
     if action and not ACTION.match(action):
         raise Refused(400, "invalid_argument", "action looks like closed or opened")
     repo = str(form.get("repository") or "")
@@ -111,7 +115,7 @@ async def build_event(
         raise Refused(400, "invalid_argument", f"choose one of the team's {role.replace('_', ' ')} repositories")
     if event_type != PULL_REQUEST:
         subject = str(form.get("subject") or repo)[:200]
-        found = delivery_id(provider_system, event_type, action, repo, subject)
+        found = delivery_id(provider_system, event_type, action, repo, subject, prefix=prefix)
         return Event(provider_system, event_type, found, action, repo, subject=subject)
     if not REPO.match(repo):
         raise Refused(400, "invalid_argument", "name the repository (owner/name)")
@@ -144,10 +148,19 @@ async def build_event(
         raise Refused(status, exc.code, f"{repo}#{number}: {exc.message}") from None
     if action == "closed" and facts.state != "closed":
         raise Refused(409, "not_closed", f"{repo}#{number} is still open: merge or close it first")
+    if action in ("opened", "synchronize", "reopened") and facts.state != "open":
+        raise Refused(409, "not_open", f"{repo}#{number} is {facts.state or 'not open'}: only an open one is reviewed")
     return Event(
         provider=provider_system,
         type=PULL_REQUEST,
-        delivery_id=delivery_id(provider_system, repo.lower(), number, action, facts.merge_commit or facts.state),
+        delivery_id=delivery_id(
+            provider_system,
+            repo.lower(),
+            number,
+            action,
+            facts.merge_commit or facts.head_sha or facts.state,
+            prefix=prefix,
+        ),
         action=action,
         repository=entry["repo"],
         merged=facts.merged,
@@ -155,6 +168,9 @@ async def build_event(
         head_branch=facts.head_branch,
         subject=f"{entry['repo']}#{number}",
         actor=facts.merged_by or "",
+        number=number,
+        head_sha=facts.head_sha,
+        merge_commit=facts.merge_commit or "",
     )
 
 

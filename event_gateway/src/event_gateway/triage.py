@@ -3,6 +3,11 @@
 Only metadata is read: the provider and event type, the repository and which team it belongs to (only the teams the
 system identity acts for), whether a pull request was merged, and its base and head branches. The branch filters'
 named groups become the run's inputs.
+
+A run is named by the event's facts, not its delivery (DEC-0018): a pull request's repository, number and commit (the
+merge commit once merged, else the head commit), the subscription, and what a request added (the target repository,
+a hash of the feedback). A webhook, a simulation and a request for the same facts therefore name the same run, and it
+runs once.
 """
 
 import hashlib
@@ -37,6 +42,16 @@ class Event:
     head_branch: str = ""
     subject: str = ""
     actor: str = ""  # attribution only; never grants anything (FR-IDN-004)
+    number: int = 0
+    head_sha: str = ""
+    merge_commit: str = ""
+
+    def facts(self) -> str:
+        """What names this event's runs: for a pull request its repository, number and commit; else the delivery."""
+        commit = self.merge_commit if self.merged else self.head_sha
+        if self.type == "pull_request" and self.number and commit:
+            return f"{self.provider}|{self.repository.lower()}#{self.number}@{commit}"
+        return f"delivery|{self.delivery_id}"
 
     def metadata(self) -> dict[str, str]:
         return {
@@ -62,7 +77,17 @@ def github_event(event_type: str, delivery_id: str, payload: Mapping[str, Any]) 
         head_branch=str((pr.get("head") or {}).get("ref") or ""),
         subject=f"{repo}#{number}" if number else repo,
         actor=str((payload.get("sender") or {}).get("login") or ""),
+        number=int(number or 0),
+        head_sha=str((pr.get("head") or {}).get("sha") or ""),
+        merge_commit=str(pr.get("merge_commit_sha") or "") if pr.get("merged") else "",
     )
+
+
+def run_name(event: Event, subscription_id: str, inputs: Mapping[str, str]) -> str:
+    """The run's ID, from the event's facts and what a request added: the same facts, the same run."""
+    parts = [event.facts(), subscription_id, inputs.get("repo", ""), inputs.get("feedback", "")]
+    digest = hashlib.sha256("|".join(parts).encode()).hexdigest()[:24]
+    return f"{subscription_id}:{digest}"
 
 
 @dataclass(frozen=True)
@@ -81,7 +106,12 @@ def _teams_of(config: Mapping[str, Any], event: Event, role: str) -> list[str]:
     providers = config.get("providers") or {}
     for team in (config.get("system") or {}).get("teams") or ():
         team_systems = systems.get(team) or {}
-        entries = [team_systems.get("control_repo")] if role == "control_repo" else team_systems.get("repositories")
+        if role == "control_repo":
+            entries = [team_systems.get("control_repo")]
+        elif role == "any":
+            entries = [team_systems.get("control_repo"), *(team_systems.get("repositories") or ())]
+        else:
+            entries = team_systems.get("repositories")
         for entry in entries or ():
             if not entry or entry["repo"].lower() != event.repository.lower():
                 continue
@@ -107,7 +137,8 @@ def matches(config: Mapping[str, Any], event: Event) -> list[Match]:
         wanted = sub.get("event") or {}
         if not sub.get("enabled", True) or wanted.get("provider") != event.provider or wanted.get("type") != event.type:
             continue
-        if wanted.get("action") and wanted["action"] != event.action:
+        actions = wanted.get("action")
+        if actions and event.action not in ([actions] if isinstance(actions, str) else actions):
             continue
         filters = sub.get("filters") or {}
         if "merged" in filters and event.merged is not filters["merged"]:

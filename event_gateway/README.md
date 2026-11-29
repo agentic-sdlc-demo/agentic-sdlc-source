@@ -6,8 +6,12 @@ Receives, verifies, deduplicates and triages events, and starts unattended runs
 - `POST /webhooks/github` (public): the `X-Hub-Signature-256` HMAC is checked with `WEBHOOK_SECRET_GITHUB` before
   anything else. A verified delivery is matched against `subscriptions.yaml` of the active configuration, for the
   teams in `system.yaml` only. A match claims the delivery under `events/deliveries/` (create-if-absent: a
-  redelivery starts nothing) and queues one Cloud Task per subscription, named after the delivery; the answer is
-  `202` at once.
+  redelivery starts nothing) and queues its runs; the answer is `202` at once.
+- **Runs are named by facts** ([DEC-0018](../spec/decisions/DEC-0018.md)): a pull request's repository, number and
+  commit (the merge commit once merged, else the head), the subscription, and what a request added. Each run is
+  claimed once under `events/claims/`, so a webhook, a simulation and a request for the same facts start one run. A
+  subscription with a `repo` input (`ci_implement`) runs once per `features/<id>/plan-<repo>.md` in the merged
+  feature, read from the control repository with `SYSTEM_TOKEN_<PROVIDER>`.
 - `GET /simulate`, `POST /simulate` (sdlc_ui only; [DEC-0016](../spec/decisions/DEC-0016.md)): simulated events
   until the webhooks are set up. sdlc_ui proves itself with its ID token for `PUBLIC_URL` and forwards the user, who
   must be a member of a team in `simulation.teams` of `system.yaml`. `GET` lists the subscriptions they may send;
@@ -17,7 +21,15 @@ Receives, verifies, deduplicates and triages events, and starts unattended runs
 - `POST /run` (the queue only): accepts a Google ID token for `<PUBLIC_URL>/run` of `TASKS_INVOKER`, creates the
   run's session on the event agents' Agent Runtime once (kept under `events/runs/`, so a retried task continues it)
   with the team, subscription, run ID, event and inputs in its state, and follows the run to its end within the
-  subscription's minutes.
+  subscription's minutes. The workflow's final output is kept, trimmed, as the run's result. When an implementation
+  opened or revised a pull request, the security and quality reviews of its new commit are queued.
+- `/a2a` (A2A 1.0 JSON-RPC; card at `/a2a/.well-known/agent-card.json`): runs a declared requester (a surface in
+  some subscription's `requesters`, today user_agent) asks for one of its users, proved by its ID token for
+  `PUBLIC_URL` and forwarding the user; `X-SDLC-Origin-Surface` is audited and must be a declared user surface. The
+  data part is `{skill: implement | review, repository, number, repo?, feedback?}`. The user must be in a team the
+  system identity acts for whose repository it is; the pull request's facts come from GitHub (`implement`: merged
+  by a person; `review`: open). The answer is a task, kept under `events/a2a/<user>/` for its requester only, whose
+  state follows the runs' records (working, then completed or failed) with one data artifact per finished run.
 
 Every delivery received, matched, ignored, duplicated or rejected, and every run started and finished, is audited
 with its metadata; payloads and secrets never are.
