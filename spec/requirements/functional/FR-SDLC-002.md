@@ -35,4 +35,6 @@ connection.
 - On the user's approval in chat (choosing the epic), the feature's branch opens on the control repository with the
   approval recorded, then the Jira issues are created as the user: the Epic (if confirmed), the Feature under it, and
   each user story as a sub-task of the Feature with its story points; open issues with the same summary are reused.
-  The keys are recorded on the feature branch, and the feature branch opens on the target repositories.
+  The keys are recorded on the feature branch. No pull request is needed for the Jira items; the branch is
+  `agentic-sdlc/feature/<control-id>`, and no branch opens on the target repositories yet
+  ([DEC-0018](../../decisions/DEC-0018.md)).

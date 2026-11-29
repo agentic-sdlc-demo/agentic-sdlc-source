@@ -18,7 +18,9 @@ The system shall notify people of findings by creating Jira tasks from them, lin
 - Security vulnerability analysis ([FR-SDLC-007](FR-SDLC-007.md)) and quality assurance analysis ([FR-SDLC-011](FR-SDLC-011.md)) create one Jira Task per pull request and analysis, listing the findings at or above the severity declared in configuration, linked to the pull request's user stories or feature.
 - A diagnosis from alert triage or a failed deployment ([FR-SDLC-008](FR-SDLC-008.md), [FR-SDLC-009](FR-SDLC-009.md)) that needs action creates a Jira Task linked to the incident or bug record ([FR-SDLC-010](FR-SDLC-010.md)).
 - A new analysis of the same pull request or problem updates the open task instead of creating another.
-- Tasks go to the team's Jira project and are created through the system Jira connection.
+- Tasks go to the team's Jira project and are created through the system Jira connection: the account under
+  `machine_users.jira` in the environment's `system.yaml`, with its API token in Secret Manager as
+  `SYSTEM_TOKEN_JIRA` ([DEC-0018](../../decisions/DEC-0018.md)).
 - Jira's own notifications (assignee, watchers) reach people; the platform sends no e-mail, chat or other messages of its own.
 - Before a finding is raised as a Jira task, it is committed as a `records/` file on the team's control
   repository, and the created keys are added after the write ([DEC-0012](../../decisions/DEC-0012.md) (accepted)).

@@ -292,7 +292,10 @@ changing it during a run needs the user's explicit confirmation in chat.
     branch, built and tested in the Code Workspace with the commands declared in team configuration. Writes go
     through event_agent_mcp with a GitHub machine user's PAT. Exit gate: in DEC-0015.
   - **5b, reviews.** The security and quality review workflows on every pull request, Jira tasks for their
-    findings, and CI failure explanations.
+    findings, and CI failure explanations. [DEC-0018](../../spec/decisions/DEC-0018.md), accepted 2026-11-29: one
+    `agentic-sdlc/feature/<control-id>` branch per feature, approved in chat and merged to main once the plan is
+    final; the plan in user_agent, the implementation and the reviews on ci_workflow_agent, requested by user_agent
+    over A2A through the event gateway; seven milestones.
 - 5a milestones:
   1. Configuration (`subscriptions.yaml`, `system.yaml`, `workspace` on repositories, machine users) and the control
      repository logic moved into `libs/`.

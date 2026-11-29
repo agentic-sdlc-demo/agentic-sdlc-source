@@ -30,3 +30,9 @@ The system shall start runs from events in downstream systems that match the tri
   is processed further. The endpoint that starts runs accepts only the queue's token ([DEC-0015](../../decisions/DEC-0015.md)).
 - Where an environment allows it, a team member may send a simulated event from sdlc_ui; it goes through the same
   triage, deduplication and hand-off as a verified webhook ([FR-TRIG-006](FR-TRIG-006.md), [DEC-0016](../../decisions/DEC-0016.md)).
+- A subscription that lists `requesters` can also be requested over A2A at the gateway's `/a2a`, by a declared
+  caller of one of those surfaces for a forwarded team member. The gateway reads the event's facts from the
+  provider itself and runs it like a webhook. Run IDs come from the facts (the merge commit and repository, or the
+  head commit and analysis), so a request, a simulation and a webhook for the same facts start one run; a request
+  with feedback is a revision. The A2A task follows the runs' records and only its requester can get it
+  ([DEC-0018](../../decisions/DEC-0018.md)).

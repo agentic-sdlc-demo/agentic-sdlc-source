@@ -24,7 +24,8 @@ before each such write.
   artifact is first published.
 - Each artifact has front matter with its control ID, team, kind, the run that drafted it, the previous artifact's
   path and commit, and the Jira keys once they exist.
-- Artifacts reach the main branch only through pull requests, opened on a branch `sdlc/<control-id>/<kind>`.
+- Artifacts reach the main branch only through the feature's pull request from
+  `agentic-sdlc/feature/<control-id>` ([DEC-0018](../../decisions/DEC-0018.md)).
 - Before opening one, the open pull requests are listed: if one is open for the same artifact (the same control ID
   and kind, or a feature of the same name), it is returned instead and no second one is opened. Likewise, before an
   agent creates a Jira issue or a Confluence page from an artifact, it searches for an existing one with the same
@@ -36,9 +37,17 @@ before each such write.
   as an artifact without links.
 - A user reaches the control repository with their own connection; the event-based agents with the system
   identity's.
-- Each feature has a branch `feature/<control-id>` on the control repository (and on the target repositories),
-  opened when the user approves the feature in chat; its artifacts and `links.yaml` live there, and approvals are
-  checked there. Features published before [DEC-0013](../../decisions/DEC-0013.md) stay on main under the earlier rule.
+- Each feature has one branch `agentic-sdlc/feature/<control-id>` on the control repository, opened when the user
+  approves the feature in chat. Its `feature.md`, `design.md`, every `plan-<repo>.md` and `links.yaml` are committed
+  there as the user, each after the user's approval in chat, with the approver and the time in its front matter
+  ([DEC-0018](../../decisions/DEC-0018.md)).
+- When the plan is final, one pull request titled `[agentic-sdlc] <feature name or summary>` takes the branch into
+  main. A feature is approved when that pull request was merged by a person who is not a system identity; the
+  check returns the merge commit and who merged. A change after the merge starts a new feature branch.
+- Every branch an agent creates, on the control repository or a target repository, is
+  `agentic-sdlc/feature/<control-id>`, and every pull request it opens is titled `[agentic-sdlc] <feature name or
+  summary>`; neither MCP server writes to a default or protected branch. Features started under the earlier
+  names (`feature/`, `sdlc/`) are not migrated.
 
 # Notes
 

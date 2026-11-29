@@ -1,5 +1,11 @@
 ## 2026-11-29
 
+* **Update**: [DEC-0018](decisions/DEC-0018.md) accepted: FR-SDLC-002, FR-SDLC-003, FR-SDLC-005,
+  FR-SDLC-006, FR-SDLC-007, FR-SDLC-011, FR-SDLC-012, FR-SDLC-013, FR-TRIG-001 and FR-AGT-004 changed; phase 5b
+  planned in seven milestones.
+* **Create**: [DEC-0018](decisions/DEC-0018.md), proposed: phase 5b, one `agentic-sdlc/feature/<control-id>` branch
+  per feature approved in chat and merged to main once the plan is final; the plan in user_agent, the implementation
+  and the security and quality reviews on ci_workflow_agent, requested by user_agent over A2A through the event gateway.
 * **Update**: phase 4b live on development ([DEC-0017](decisions/DEC-0017.md)): the design flow checked from Gemini
   Enterprise by the user; the `implementation` tool group added to the `gemini_enterprise` surface, and a plan taken
   to an implementation pull request from Gemini Enterprise; its chats labelled Gemini Enterprise in sdlc_ui.
