@@ -78,3 +78,8 @@ output "a2a_router_url" {
   description = "The A2A router's URL: the agent card is at <url>/.well-known/agent-card.json (DEC-0017)."
   value       = local.a2a_router_url
 }
+
+output "event_gateway_url" {
+  description = "The event gateway's URL: user_agent requests runs at <url>/a2a (DEC-0018)."
+  value       = local.event_gateway_url
+}

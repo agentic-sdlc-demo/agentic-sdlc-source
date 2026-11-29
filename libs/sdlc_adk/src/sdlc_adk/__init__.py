@@ -1,5 +1,6 @@
 """What the platform's ADK agents share (user_agent, ci_workflow_agent): the runtime's Google ID token for an MCP
-server, Gemini with retries, the skills of `skills/`, and a direct MCP `tools/call` for deterministic workflow steps.
+server, Gemini with retries, the skills of `skills/`, a direct MCP `tools/call` for deterministic workflow steps, and
+an A2A client for runs requested from the event gateway (DEC-0018).
 
 Nothing here decides access: the headers a caller sends are its own, and the MCP server decides."""
 
@@ -148,3 +149,65 @@ def _message(response: httpx.Response) -> dict[str, Any]:
         lines = [line[5:].strip() for line in response.text.splitlines() if line.startswith("data:")]
         return json.loads(lines[-1]) if lines else {}
     return response.json()
+
+
+class A2AClient:
+    """Runs requested from the event gateway over A2A 1.0 JSON-RPC (DEC-0018), with the headers `headers(ctx)` gives
+    for the step's session: the caller's ID token for the gateway and the forwarded user. The gateway decides what is
+    allowed; an HTTP refusal comes back as a StepError, a rejected request as a task in state REJECTED."""
+
+    def __init__(
+        self,
+        url: str,
+        headers: Callable[[Any], dict[str, str]],
+        timeout: float = 30.0,
+        client: httpx.AsyncClient | None = None,
+    ) -> None:
+        self.url, self.headers, self.timeout, self.client = url.rstrip("/") + "/", headers, timeout, client
+
+    async def _call(self, ctx: Any, method: str, params: dict[str, Any]) -> dict[str, Any]:
+        headers = self.headers(ctx) | {"A2A-Version": "1.0", "Content-Type": "application/json"}
+        body = {"jsonrpc": "2.0", "id": 1, "method": method, "params": params}
+        client = self.client or httpx.AsyncClient(timeout=self.timeout)
+        try:
+            response = await client.post(self.url, json=body, headers=headers)
+        except httpx.HTTPError as exc:
+            raise StepError("unavailable", "the event gateway did not answer") from exc
+        finally:
+            if self.client is None:
+                await client.aclose()
+        if response.status_code in (401, 403):
+            raise StepError("forbidden", "the event gateway refused the request")
+        if response.status_code >= 400:
+            raise StepError("unavailable", f"the event gateway answered {response.status_code}")
+        message = response.json()
+        if "error" in message:
+            raise StepError("protocol", str((message["error"] or {}).get("message", "A2A error")))
+        result = message.get("result") or {}
+        return result.get("task") or result
+
+    async def send(self, ctx: Any, data: dict[str, Any], message_id: str) -> dict[str, Any]:
+        """One request as a message with a data part; returns the task."""
+        message = {"messageId": message_id, "role": "ROLE_USER", "parts": [{"data": data}]}
+        return await self._call(ctx, "SendMessage", {"message": message, "configuration": {"blocking": False}})
+
+    async def get(self, ctx: Any, task_id: str) -> dict[str, Any]:
+        return await self._call(ctx, "GetTask", {"id": task_id})
+
+
+def task_summary(task: dict[str, Any]) -> dict[str, Any]:
+    """A task as a workflow reports it: its state in words, its message, and each finished run's result."""
+    state = str((task.get("status") or {}).get("state") or "").removeprefix("TASK_STATE_").lower()
+    parts = ((task.get("status") or {}).get("message") or {}).get("parts") or []
+    runs = [
+        part.get("data")
+        for artifact in task.get("artifacts") or []
+        for part in artifact.get("parts") or []
+        if isinstance(part.get("data"), dict)
+    ]
+    return {
+        "task_id": task.get("id"),
+        "state": state,
+        "message": " ".join(str(p.get("text", "")) for p in parts).strip(),
+        "runs": runs,
+    }

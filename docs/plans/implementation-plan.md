@@ -327,6 +327,11 @@ changing it during a run needs the user's explicit confirmation in chat.
   revised a pull request queues its reviews; `/a2a` (A2A 1.0, a2a-sdk) accepts `implement` and `review` requests from
   user_agent for a team member, rejects what the facts or teams do not support, and answers with a task that follows
   the runs to completed or failed, for its requester only.
+- 5b milestone 6 built (2026-11-29), tested with a scripted model and faked gateway: user_agent's
+  `request_implementation`, `revise_implementation`, `request_reviews` and `run_status` (A2A 1.0 through
+  `libs/sdlc_adk.A2AClient`, `SDLC_EVENTS_URL` from the Terraform output `event_gateway_url`); `finalize_feature`
+  requests the implementation once the feature is merged; only the subject and the user's feedback are sent.
+  sdlc_ui shows the requests and each run's pull request, review, findings and Jira task.
 - 5a milestones:
   1. Configuration (`subscriptions.yaml`, `system.yaml`, `workspace` on repositories, machine users) and the control
      repository logic moved into `libs/`.

@@ -336,7 +336,12 @@ def _feature_pull_request(control: Control, control_id: str, artifacts: dict[str
     """The feature's pull request into main: merged (with who merged), open, or not opened yet."""
     feature = artifacts.get("feature") or {}
     if feature.get("merged"):
-        return {"state": "merged", "merged_by": feature.get("merged_by"), "url": feature.get("url")}
+        return {
+            "state": "merged",
+            "number": feature.get("pull_request"),
+            "merged_by": feature.get("merged_by"),
+            "url": feature.get("url"),
+        }
     for pr in control.open_pull_requests():
         if pr.get("control_id") == control_id:
             return {"state": "open", "number": pr["number"], "url": pr["url"], "title": pr["title"]}

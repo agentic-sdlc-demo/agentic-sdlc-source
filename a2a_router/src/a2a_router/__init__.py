@@ -52,12 +52,12 @@ SKILLS = (
      "knowledge you may read, with sources."),
     ("features_and_stories", "Features and user stories", "Draft a feature with its user stories from an idea, "
      "reviewed, then approved and created in Jira."),
-    ("design_specification", "Design specification", "Draft and review a design from an approved feature, then hand "
-     "it off by pull request."),
-    ("implementation_plan", "Implementation plan", "Plan a target repository's change from a merged design, then "
-     "propose it by pull request."),
-    ("implementation", "Implementation", "Implement an approved plan with tests, built in the Code Workspace, then "
-     "open its pull request."),
+    ("design_specification", "Design specification", "Draft and review a design from an approved feature, then "
+     "commit it to the feature's branch on your approval."),
+    ("implementation_plan", "Implementation plan", "Plan each target repository's change from the design, commit it on "
+     "your approval, then open the feature's pull request into main."),
+    ("implementation", "Implementation and reviews", "Once the feature is merged, ci_workflow_agent implements it and "
+     "reviews the pull requests; revise with feedback and follow the runs."),
 )  # fmt: skip
 
 

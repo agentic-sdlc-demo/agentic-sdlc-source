@@ -78,3 +78,14 @@ test("the design and the plan are committed, and the feature's pull request open
   const committed = done("hand_off_plan", { team: "t" }, { status: "committed", branch: "agentic-sdlc/feature/F-1" });
   assert.equal(committed.detail, "committed to agentic-sdlc/feature/F-1");
 });
+
+test("requested runs say what was asked and what came of it", () => {
+  const asked = done("request_reviews", { team: "t" }, { status: "requested", skill: "review", subject: "org/a#3" });
+  assert.equal(asked.detail, "asked ci_workflow_agent: review of org/a#3");
+  const review = { status: "done", analysis: "security", review: "https://github.com/org/a/pull/3#r1", counts: { blocker: 1, minor: 0 }, jira: "PAY-60" };
+  const report = done("run_status", {}, { status: "reported", requests: [{ skill: "review", subject: "org/a#3", state: "completed", runs: [review] }] });
+  assert.equal(report.detail, "1 request");
+  assert.equal(report.items?.[1].title, "security review: done");
+  assert.equal(report.items?.[1].meta, "findings: 1 blocker · Jira PAY-60");
+  assert.equal(report.items?.[1].link, "https://github.com/org/a/pull/3#r1");
+});

@@ -127,3 +127,6 @@ BFF:
   derives from the workflow's own agents (hidden from the chat) and sends as the agent's state.
 - The feature approval card ([DEC-0013](../decisions/DEC-0013.md)): the feature with its size, its stories with their
   points, and the epic to choose (an open one or the proposed one); Approve or Not yet.
+- Phase 5b ([DEC-0018](../decisions/DEC-0018.md)): an approval card (`artifact_approval`) for a design or a plan to
+  commit; tool cards for the commits and the feature's pull request; cards for requested runs and their results
+  (pull requests, reviews with their findings by severity, Jira tasks).

@@ -1,5 +1,8 @@
 ## 2026-11-29
 
+* **Update**: phase 5b milestone 6 built ([DEC-0018](decisions/DEC-0018.md)): user_agent's request stages
+  over A2A and `run_status`; the implementation requested after the feature's merge; sdlc_ui's cards. User Agent and
+  sdlc_ui concepts updated.
 * **Update**: phase 5b milestone 5 built ([DEC-0018](decisions/DEC-0018.md)): the event gateway names runs by
   facts, fans implementations out per planned repository, follows implementations with reviews, and serves `/a2a`
   requests. Event Gateway concept updated.

@@ -218,14 +218,22 @@ def finalize_feature(kit: Kit) -> Workflow:
     wait, check = merge_gate(kit, p, "feature", merged)
 
     async def done(ctx: Context, node_input: Any):
+        from user_agent.runs import implement
+
         published = ctx.state[key]
-        ctx.route = "done"
-        return {
+        out = {
             "status": "approved",
             "control_id": published["control_id"],
             "approved_by": node_input.get("merged_by"),
-            "next": "The feature is approved: its implementation can be requested from ci_workflow_agent.",
+            "next": "The feature is approved: request its implementation (request_implementation).",
         }
+        if kit.runs is not None:  # the implementation follows the merge (DEC-0018)
+            requested = await implement(kit, ctx, published["control_id"], "")
+            out["implementation"] = requested
+            if requested.get("status") == "requested":
+                out["next"] = "ci_workflow_agent is implementing the feature; ask how it is going (run_status)."
+        ctx.route = "done"
+        return out
 
     publish_n, end = _node(publish, f"{p}_publish"), _end(f"{p}_end")
     done_n = _node(done, f"{p}_approved")

@@ -115,3 +115,8 @@ Elephant-Goldfish Model: it holds the whole conversation, and its documents are 
   feature's branch, creates the Jira hierarchy and records the target repositories. A retry with the control ID asks
   nothing and reuses what exists. `hand_off_design` needs the opened feature and commits the design to its branch.
   The features skill searches open Jira issues and names the epic, an open feature it extends and duplicate stories.
+- Phase 5b milestone 6 ([DEC-0018](../decisions/DEC-0018.md)): `request_implementation`, `revise_implementation`,
+  `request_reviews` and `run_status` ask the event gateway's `/a2a` with user_agent's ID token for the gateway and the
+  session's user and origin surface (`libs/sdlc_adk.A2AClient`, `SDLC_EVENTS_URL`), keep the task IDs in the session
+  (`sdlc_runs`) and return at once. Only the subject (the feature's merged pull request, an open pull request) and the
+  user's feedback leave the chat. `finalize_feature` requests the implementation once it sees the merge.

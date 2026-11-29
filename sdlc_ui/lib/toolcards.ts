@@ -28,7 +28,26 @@ const WORKFLOWS: Record<string, string> = {
   implementation_plan: "Implementation plan",
   hand_off_plan: "Commit the plan",
   finalize_feature: "Finalize the feature",
+  request_implementation: "Request the implementation",
+  revise_implementation: "Revise the implementation",
+  request_reviews: "Request reviews",
+  run_status: "Requested runs",
 };
+
+// one run's result, as the event gateway reports it (DEC-0018)
+function runItem(r: Json): Item {
+  const pr = (r.pull_request ?? {}) as Json;
+  const counts = (r.counts ?? {}) as Record<string, number>;
+  const found = Object.entries(counts).filter(([, n]) => n).map(([s, n]) => `${n} ${s}`).join(", ");
+  const what = r.analysis ? `${str(r.analysis)} review` : str(r.repo) || "run";
+  const link = https(r.review) ?? https(pr.url);
+  return {
+    title: `${what}: ${str(r.status)}`,
+    ...(link ? { link } : {}),
+    meta: [found && `findings: ${found}`, r.jira ? `Jira ${str(r.jira)}` : ""].filter(Boolean).join(" · "),
+    ...(r.reason ? { text: clip(str(r.reason), 200) } : {}),
+  };
+}
 
 // error codes from user_agent_mcp and the connectors, in words
 const ERRORS: Record<string, string> = {
@@ -169,10 +188,21 @@ function workflow(name: string, args: Json, out: Json | null, running: boolean):
   if (outcome === "committed") detail = `committed to ${str(out?.branch) || str(out?.control_id)}`;
   if (outcome === "approved") detail = `${str(out?.control_id)} approved${out?.approved_by ? ` by ${str(out.approved_by)}` : ""}`;
   if (outcome === "stopped") detail = `stopped: ${clip(str(out?.reason), 120)}`;
+  if (outcome === "requested") detail = `asked ci_workflow_agent: ${str(out?.skill)} of ${str(out?.subject)}`;
+  const items: Item[] = [];
+  if (outcome === "reported") {
+    const requests = list(out?.requests);
+    detail = plural(requests.length, "request");
+    for (const r of requests) {
+      items.push({ title: `${str(r.skill)} ${str(r.subject)}: ${str(r.state)}`, ...(r.message ? { text: clip(str(r.message), 200) } : {}) });
+      items.push(...list(r.runs).map(runItem));
+    }
+  }
   return {
     label: WORKFLOWS[name],
     detail,
     facts,
+    ...(items.length ? { items } : {}),
     ...(document ? { preview: firstLines(document) } : {}),
     ...(https(pr) ? { link: { href: https(pr) as string, label: "Open the pull request" } } : {}),
     ...(outcome === "stopped" ? { status: "stopped" as Status } : {}),

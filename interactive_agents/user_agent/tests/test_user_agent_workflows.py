@@ -115,9 +115,10 @@ class FakeMcp:
             writes = [{"action": "create_feature", "results": {"feature": "PAY-1"}}] if self.jira_recorded else []
             plan = {"path": "pp", "published": True, "approved": self.plan_approved, "content": "# Plan"}
             plan["merged"] = self.plan_approved and self.feature_merged
-            pr = {"state": "merged", "merged_by": "grace"} if self.feature_merged else {"state": "open", "number": 4}
+            pr = {"state": "merged" if self.feature_merged else "open", "number": 4, "merged_by": "grace"}
             return {
                 "control_id": "F-20261125-refunds",
+                "repository": "org/payments-sdlc-control",
                 "branch": "agentic-sdlc/feature/F-20261125-refunds",
                 "feature_pull_request": pr,
                 "plans": {"org/payments": plan},
@@ -175,10 +176,33 @@ class FakeMcp:
         return [name for name, _, _ in self.calls]
 
 
+class FakeRuns:
+    """The event gateway's /a2a as the stages see it: each request becomes a task; a task is followed later."""
+
+    def __init__(self):
+        self.sent: list[dict] = []
+        self.reject = ""
+
+    async def send(self, ctx, data, message_id):
+        self.sent.append(data)
+        if self.reject:
+            return {
+                "id": "t-x",
+                "status": {"state": "TASK_STATE_REJECTED", "message": {"parts": [{"text": self.reject}]}},
+            }
+        return {"id": f"t-{len(self.sent)}", "status": {"state": "TASK_STATE_WORKING"}}
+
+    async def get(self, ctx, task_id):
+        result = {"status": "done", "repo": "org/payments", "pull_request": {"url": "https://gh/pr/11"}}
+        artifact = {"artifactId": "a", "parts": [{"data": result}]}
+        return {"id": task_id, "status": {"state": "TASK_STATE_COMPLETED"}, "artifacts": [artifact]}
+
+
 @pytest.fixture
 def world():
     script, mcp = Script(calls={}, design_findings=[], seen=[]), FakeMcp()
-    kit = Kit(model=lambda: script, caller=mcp, toolset=lambda only=None: NoTools(), skill=skill)
+    mcp.runs = FakeRuns()
+    kit = Kit(model=lambda: script, caller=mcp, toolset=lambda only=None: NoTools(), skill=skill, runs=mcp.runs)
     chat = LlmAgent(name="user_agent", model=script, instruction=INSTRUCTION, tools=build_workflows(kit))
     runner = InMemoryRunner(app=adk_app(chat))
     return script, mcp, runner
@@ -524,3 +548,62 @@ async def test_the_feature_pull_request_waits_for_a_persons_merge(world):
     done = (await turn(runner, session, answer=(interrupt, "merged")))["results"]["finalize_feature"]
     assert done["status"] == "approved" and done["approved_by"] == "grace"
     assert mcp.names().count("feature_finalize") == 1
+    assert done["implementation"]["status"] == "requested"  # the implementation follows the merge
+    assert mcp.runs.sent == [{"skill": "implement", "repository": "org/payments-sdlc-control", "number": 4}]
+
+
+# Runs of ci_workflow_agent, requested over A2A (DEC-0018) ----------------------------------------------------------
+
+
+async def test_an_implementation_is_requested_only_for_a_merged_feature_and_reported_later(world):
+    script, mcp, runner = world
+    runs = mcp.runs
+    script.calls["implement it"] = ("request_implementation", {"team": "payments", "control_id": ID})
+    script.calls["how is it going"] = ("run_status", {})
+    session = await start(runner)
+    early = (await turn(runner, session, text="implement it"))["results"]["request_implementation"]
+    assert early["code"] == "not_merged" and not runs.sent
+    mcp.feature_merged = True
+    asked = (await turn(runner, session, text="implement it"))["results"]["request_implementation"]
+    assert asked["status"] == "requested" and asked["task_id"] == "t-1"
+    assert runs.sent == [{"skill": "implement", "repository": "org/payments-sdlc-control", "number": 4}]
+    assert (await state_of(runner, session))["sdlc_runs"][0]["task_id"] == "t-1"
+    status = (await turn(runner, session, text="how is it going"))["results"]["run_status"]
+    (request,) = status["requests"]
+    assert request["state"] == "completed" and request["runs"][0]["pull_request"]["url"] == "https://gh/pr/11"
+
+
+async def test_feedback_and_reviews_send_only_the_subject_and_the_users_words(world):
+    script, mcp, runner = world
+    runs = mcp.runs
+    mcp.feature_merged = True
+    script.calls["revise it"] = (
+        "revise_implementation",
+        {"team": "payments", "control_id": ID, "repo": "org/payments", "feedback": "Rename refund()."},
+    )
+    script.calls["review it"] = ("request_reviews", {"team": "payments", "repository": "org/payments", "number": 11})
+    session = await start(runner)
+    await turn(runner, session, text=f"{SECRET} brainstorm first")
+    revised = (await turn(runner, session, text="revise it"))["results"]["revise_implementation"]
+    reviewed = (await turn(runner, session, text="review it"))["results"]["request_reviews"]
+    assert revised["status"] == reviewed["status"] == "requested"
+    assert runs.sent == [
+        {
+            "skill": "implement",
+            "repository": "org/payments-sdlc-control",
+            "number": 4,
+            "repo": "org/payments",
+            "feedback": "Rename refund().",
+        },
+        {"skill": "review", "repository": "org/payments", "number": 11},
+    ]
+    assert SECRET not in json.dumps(runs.sent)  # nothing else of the chat leaves it
+
+
+async def test_a_rejected_request_says_why(world):
+    script, mcp, runner = world
+    mcp.runs.reject = "forbidden: org/elsewhere is not a repository of one of your teams"
+    script.calls["review it"] = ("request_reviews", {"team": "payments", "repository": "org/elsewhere", "number": 1})
+    session = await start(runner)
+    stopped = (await turn(runner, session, text="review it"))["results"]["request_reviews"]
+    assert stopped["code"] == "rejected" and "not a repository" in stopped["reason"]

@@ -44,6 +44,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--mcp-url", default="", help="user_agent_mcp's URL; default: terraform output user_agent_mcp_url"
     )
+    parser.add_argument(
+        "--events-url",
+        default="",
+        help="the event gateway's URL (DEC-0018); default: terraform output event_gateway_url",
+    )
     parser.add_argument("--model", default="gemini-3.8-flash")
     parser.add_argument("--review-model", default="gemini-3.5-flash", help="The reviewers' model")
     parser.add_argument("--model-location", default="eu", help="Vertex AI location of the model (NFR-HOST-005)")
@@ -55,6 +60,7 @@ def main(argv: list[str] | None = None) -> int:
     project = args.project or terraform_output("project_id")
     account = args.service_account or terraform_output("interactive_agents_service_account")
     mcp_url = (args.mcp_url or terraform_output("user_agent_mcp_url")).rstrip("/")
+    events_url = (args.events_url or terraform_output("event_gateway_url") or "").rstrip("/")
     if not (project and account and mcp_url):
         sys.exit("need --project, --service-account and --mcp-url (or the Terraform outputs)")
     env = {
@@ -62,6 +68,7 @@ def main(argv: list[str] | None = None) -> int:
         "SDLC_MCP_AUDIENCE": mcp_url,  # user_agent_mcp's PUBLIC_URL
         "SDLC_CALLER_AUTH": "id_token",
         "SDLC_MCP_TIMEOUT": "60",
+        "SDLC_EVENTS_URL": events_url,  # runs of ci_workflow_agent over A2A (DEC-0018); empty: none
         "SDLC_AGENT_MODEL": args.model,
         "SDLC_REVIEW_MODEL": args.review_model,
         "SDLC_MODEL_LOCATION": args.model_location,

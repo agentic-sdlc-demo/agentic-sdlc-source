@@ -985,6 +985,7 @@ def test_the_feature_pull_request_needs_every_plan_opens_once_and_a_merge_approv
     status = tool(client, TEAM, "control_status", control_id=control_id)
     assert status["artifacts"]["design"]["merged"] and status["artifacts"]["design"]["merged_by"] == "grace"
     assert status["plans"]["org/payments"]["merged"] and status["feature_pull_request"]["state"] == "merged"
+    assert status["feature_pull_request"]["number"] == out["pull_request"]["pull_request"]  # what a request names
     changed = tool(client, TEAM, "control_publish", kind="design", content="# D2", control_id=control_id)
     assert changed["error"] == "already_done"  # a change after the merge starts a new feature
 

@@ -66,6 +66,7 @@ class Kit:
     toolset: Callable[[list[str]], Any]
     skill: Callable[[str], str]
     review_model: Callable[[], Any] | None = None  # the reviewers' model; the drafting model if not given
+    runs: Any = None  # the event gateway's A2A client (sdlc_adk.A2AClient), for runs of ci_workflow_agent (DEC-0018)
 
     def reviewer_model(self) -> Any:
         return (self.review_model or self.model)()
@@ -886,6 +887,7 @@ def hand_off_design(kit: Kit) -> Workflow:
 
 def build_workflows(kit: Kit) -> list[Workflow]:
     from user_agent.implementation import implementation_workflows
+    from user_agent.runs import run_workflows
 
     return [
         features_and_stories(kit),
@@ -893,4 +895,5 @@ def build_workflows(kit: Kit) -> list[Workflow]:
         publish_feature(kit),
         hand_off_design(kit),
         *implementation_workflows(kit),
+        *run_workflows(kit),
     ]

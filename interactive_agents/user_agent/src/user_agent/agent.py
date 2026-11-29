@@ -9,9 +9,9 @@ import os
 from google.adk.agents import Agent
 from google.adk.models.google_llm import Gemini
 from google.adk.tools.mcp_tool import McpToolset, StreamableHTTPConnectionParams
-from sdlc_adk import gemini
+from sdlc_adk import A2AClient, gemini
 
-from user_agent.identity import TITLE_KEY, header_provider, tokens_from_env
+from user_agent.identity import TITLE_KEY, header_provider, mcp_headers, tokens_from_env
 from user_agent.mcp_client import McpCaller
 from user_agent.skills import skill
 from user_agent.workflows import Kit, build_workflows
@@ -60,7 +60,15 @@ teams (whoami lists them) it is for.
   approve it and commits it.
 - finalize_feature: only when the user says the plan is final (every target repository has its plan). It opens the
   feature's one pull request, [agentic-sdlc] <feature summary>, into main and waits until a person has merged it:
-  that approves the feature, its design and its plans. The implementation is ci_workflow_agent's, not yours.
+  that approves the feature, its design and its plans. The implementation is ci_workflow_agent's, not yours: once
+  the merge is seen, its implementation is requested.
+- request_implementation: when the user wants a merged feature implemented (all target repositories, or one).
+  revise_implementation: only with the user's own feedback on an open implementation pull request; pass their words
+  as they are. request_reviews: when the user wants the security and quality reviews of an open pull request
+  (implementation pull requests get them on their own). These only ask ci_workflow_agent and return at once; the
+  runs act as the platform's system identity, and only the subject and the user's feedback leave the chat.
+- run_status: when the user asks how the requested runs are going; report each run's pull request, review, findings
+  and Jira task with their links.
 - Never call feature_open, feature_targets, jira_create_feature, control_publish, jira_link_design, plan_publish or
   feature_finalize yourself; the workflows do.
 - Before any pull request is raised, check for a similar one: list the open pull requests (control_pull_requests on
@@ -103,6 +111,20 @@ def title_from_first_message(callback_context) -> None:
     return None
 
 
+def runs_client() -> A2AClient | None:
+    """The event gateway's `/a2a`, for runs of ci_workflow_agent (DEC-0018): user_agent's ID token for the gateway,
+    with the session's user and origin surface, as for user_agent_mcp. None where no gateway is set."""
+    url = os.environ.get("SDLC_EVENTS_URL", "").rstrip("/")
+    if not url:
+        return None
+    tokens = tokens_from_env(url, {**os.environ, "SDLC_MCP_AUDIENCE": os.environ.get("SDLC_EVENTS_AUDIENCE", url)})
+
+    def headers(ctx) -> dict[str, str]:
+        return mcp_headers(ctx.session.user_id, ctx.state, tokens)
+
+    return A2AClient(f"{url}/a2a", headers)
+
+
 def build_agent() -> Agent:
     mcp_url = os.environ.get("SDLC_MCP_URL", "http://127.0.0.1:8080/mcp")
     timeout = float(os.environ.get("SDLC_MCP_TIMEOUT", "30"))
@@ -122,6 +144,7 @@ def build_agent() -> Agent:
         toolset=tools,
         skill=skill,
         review_model=review_model,
+        runs=runs_client(),
     )
     toolset = tools()
     return Agent(
