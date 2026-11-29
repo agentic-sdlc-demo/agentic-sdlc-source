@@ -946,7 +946,12 @@ def test_the_design_and_the_plans_are_committed_on_approval_in_chat(senv, ctrl):
     assert out["branch"] == branch and not ctrl.prs  # no pull request for the design alone
     design = yaml.safe_load(ctrl.file(branch, f"features/{control_id}/design.md").split("---")[1])
     assert design["approved_by"] == "ada@example.test" and design["approved_in"] == "chat"
-    assert tool(client, TEAM, "jira_link_design", control_id=control_id)["feature"] == "PAY-102"
+    linked = tool(client, TEAM, "jira_link_design", control_id=control_id)
+    assert linked["feature"] == "PAY-102"  # a design approved in chat is linked by its file on the feature's branch
+    assert (
+        linked["linked"]
+        == f"https://github.com/org/payments-sdlc-control/blob/{branch}/features/{control_id}/design.md"
+    )
     plan = tool(client, TEAM, "plan_publish", control_id=control_id, repo="org/payments", content="# Plan")
     assert plan["path"] == f"features/{control_id}/plan-payments.md" and plan["repo"] == "org/payments"
     text = ctrl.file(branch, plan["path"])
@@ -957,6 +962,11 @@ def test_the_design_and_the_plans_are_committed_on_approval_in_chat(senv, ctrl):
     assert status["plans"]["org/payments"]["approved"] is True and status["plans"]["org/payments"]["merged"] is False
     without = tool(client, TEAM, "control_publish", kind="design", content="# D", control_id="F-20261126-none")
     assert without["error"] == "not_approved"
+    ctrl.push("feature/F-20261120-old", "features/F-20261120-old/feature.md", "# Old")  # opened before DEC-0018
+    old = tool(client, TEAM, "plan_publish", control_id="F-20261120-old", repo="org/payments", content="# P")
+    assert old["error"] in ("not_found", "not_approved")
+    reopened = tool(client, TEAM, "feature_open", control_id="F-20261120-old")
+    assert reopened["error"] == "not_found" and "before DEC-0018" in reopened["message"]
     assert f"features/{control_id}/design.md" not in ctrl.trees["main"]
 
 

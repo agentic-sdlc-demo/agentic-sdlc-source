@@ -119,6 +119,13 @@ async def feature_open(platform: "Platform", caller: "Caller", args: dict[str, A
     if args.get("control_id"):
         control_id = _check_id(args["control_id"])
         if not await _call(lambda: control.has_branch(control_id)):
+            old = await _call(lambda: control.client.branches(f"feature/{control_id}"))
+            if f"feature/{control_id}" in old:
+                raise ToolError(
+                    "not_found",
+                    f"{control_id} was opened before DEC-0018 (feature/{control_id}) and is not continued: open the "
+                    "feature again without its control ID",
+                )
             raise ToolError("not_found", f"{control_id} has no feature branch")
         return {"control_id": control_id, "branch": feature_branch(control_id), "already_open": True}
     body = _body(args.get("content"))

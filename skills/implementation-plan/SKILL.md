@@ -5,16 +5,17 @@ description: Plan how one target repository implements an approved design - the 
 
 # Implementation plan
 
-Write the plan for one target repository. A person reviews it and merges it into the feature branch; only then is
-anything implemented, and the implementation is checked against it. Nothing is built from a plan that is not
-merged.
+Write the plan for one target repository. The user approves it in chat and it is committed to the feature's branch
+on the team's control repository; a person approves the feature, its design and its plans by merging the feature's
+pull request into main. Only then is anything implemented, and the implementation is checked against it.
 
 ## Inputs
 
-- The approved design specification and the feature it is for, from the feature branch on the team's control
-  repository (control_read_file: design.md, feature.md). Use the Jira keys of the feature and its stories.
-- The repository's code at the feature branch (repo_list, repo_read_file with the feature branch as ref): read the
-  files the design touches, the tests next to them, and the build files. Read what you need, not everything.
+- The approved design specification and the feature it is for, given in the message. Use the Jira keys of the
+  feature and its stories.
+- The target repository's code at its default branch (repo_list, repo_read_file without a ref): the repository has
+  no branch for the feature yet; it is created when the plan is implemented. Read the files the design touches, the
+  tests next to them, and the build files. Read what you need, not everything.
 
 ## The plan
 
@@ -25,7 +26,7 @@ merged.
 |---|---|
 | Design | features/<control-id>/design.md |
 | Stories | <KEY-1>, <KEY-2> |
-| Repository | owner/repo, branch feature/<control-id> |
+| Repository | owner/repo (changes on agentic-sdlc/feature/<control-id>) |
 
 ## Summary
 ## Changes

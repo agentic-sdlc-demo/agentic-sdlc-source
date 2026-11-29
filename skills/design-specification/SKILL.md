@@ -1,12 +1,13 @@
 ---
 name: design-specification
-description: Draft a design specification from an approved Jira feature and its user stories, grounded in the team's existing designs and code, for review, approval and a pull request. Use in the design workflow.
+description: Draft a design specification from an approved Jira feature and its user stories, grounded in the team's existing designs and code, for review and approval in chat, committed to the feature's branch. Use in the design workflow.
 ---
 
 # Design specification
 
 Write the design that implementing engineers, and ci_workflow_agent, will build from. It is reviewed by
-fresh-context reviewers, approved by the user and opened as a pull request on the team's repository.
+fresh-context reviewers, approved by the user in chat and committed to the feature's branch on the team's
+control repository; a person approves it with the feature's pull request into main.
 
 ## Inputs
 
@@ -14,8 +15,8 @@ fresh-context reviewers, approved by the user and opened as a pull request on th
 - Existing designs, requirements and code: knowledge_search and knowledge_graph in the run's team scope, and the
   team's repositories (team_systems, repo_list, repo_read_file). Read the code the design touches.
 - Policy skills declared for the team, if any: apply them and flag every conflict for the user.
-- The target repositories: one or more of the team's repositories; ask the user to confirm them. The first one
-  gets the pull request.
+- The target repositories: one or more of the team's repositories; ask the user to confirm them. Each gets its own
+  plan and implementation.
 
 ## The specification
 
@@ -26,7 +27,7 @@ fresh-context reviewers, approved by the user and opened as a pull request on th
 |---|---|
 | Feature | <KEY> |
 | Stories | <KEY-1>, <KEY-2> |
-| Target repositories | owner/name (pull request), owner/other |
+| Target repositories | owner/name, owner/other |
 | Status | Draft |
 
 ## Context
@@ -59,6 +60,5 @@ Rules:
   the implementer.
 - Prefer what exists: name the components, libraries and patterns you reuse, with links.
 - State assumptions as assumptions, with how to check them.
-- Save the draft as an artifact (artifact_save) and show it. Open the pull request only after approval.
-- Before a pull request is raised (on the control repository or a target repository), list the open ones
-  (control_pull_requests, repo_pull_requests) and do not raise a second one for the same feature or change.
+- Save the draft as an artifact (artifact_save) and show it. It is committed to the feature's branch only after approval
+  in chat.

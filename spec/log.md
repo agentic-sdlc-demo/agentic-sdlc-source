@@ -1,5 +1,8 @@
 ## 2026-11-29
 
+* **Update**: [DEC-0018](decisions/DEC-0018.md) fix: a design approved in chat is linked to Jira by its file on the
+  feature's branch; a feature opened before DEC-0018 is named as such; the plan, implementation and design skills
+  follow the one feature branch.
 * **Update**: phase 5b milestone 7 applied to development ([DEC-0018](decisions/DEC-0018.md)): event_agent_mcp gets
   `SYSTEM_TOKEN_JIRA_CLOUD`; the `code-workspace-user` job, its service account and user mode retired. Code Workspace
   and Workspace Runner concepts updated.

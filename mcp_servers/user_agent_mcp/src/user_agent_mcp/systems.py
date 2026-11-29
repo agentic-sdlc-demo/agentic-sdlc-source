@@ -344,12 +344,14 @@ async def jira_create_feature(platform: "Platform", caller: "Caller", args: dict
     }
 
 
-def _repo_url(control: Any, control_id: str) -> str | None:
-    """A browser link to the feature's folder on its branch, for GitHub; None elsewhere."""
+def _repo_url(control: Any, control_id: str, file: str = "", branch: str = "") -> str | None:
+    """A browser link to the feature's folder (or one file of it) on its branch, for GitHub; None elsewhere."""
     api = str(control.client.http.base_url) if hasattr(control.client, "http") else ""
     if "api.github.com" not in api:
         return None
-    return f"https://github.com/{control.settings['repo']}/tree/{control.home(control_id)}/features/{control_id}"
+    where = branch or control.home(control_id)
+    kind, path = ("blob", f"features/{control_id}/{file}") if file else ("tree", f"features/{control_id}")
+    return f"https://github.com/{control.settings['repo']}/{kind}/{where}/{path}"
 
 
 async def jira_link_design(platform: "Platform", caller: "Caller", args: dict[str, Any]) -> dict[str, Any]:
@@ -368,14 +370,17 @@ async def jira_link_design(platform: "Platform", caller: "Caller", args: dict[st
     allowed = _jira_projects(caller, write=True)
     project = _project_of(key, allowed)
     jira = _jira(platform, caller, allowed[project][1])
-    url = approved.get("url") or path_of(control_id, "design")
+    # A design approved in chat has no pull request yet (DEC-0018): link the file on the feature's branch.
+    url = approved.get("url") or _repo_url(control, control_id, "design.md", approved.get("branch", ""))
+    if not url:
+        raise ToolError("not_supported", "linking a design needs a GitHub control repository for now")
     await _call(lambda: jira.add_web_link(key, url, f"Design specification ({control_id})"))
     entry = {
         "action": "link_design",
         "system": "jira",
         "artifact": path_of(control_id, "design"),
         "artifact_commit": approved["commit"],
-        "approved_by": approved.get("merged_by"),
+        "approved_by": approved.get("merged_by") or approved.get("approved_by"),
         "results": {"feature": key, "url": url},
     }
     await _call(lambda: control.record(control_id, entry))

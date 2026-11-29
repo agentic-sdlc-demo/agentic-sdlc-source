@@ -267,6 +267,13 @@ def check_changes(value: Any) -> list[dict[str, Any]]:
 
 def require_feature_branch(control: ControlRepository, control_id: str) -> str:
     if not control.has_branch(control_id):
+        old = f"feature/{control_id}"
+        if old in control.client.branches(old):
+            raise ControlError(
+                "not_found",
+                f"{control_id} was opened before DEC-0018 (on {old}) and is not continued: approve the feature again "
+                "in chat, without its control ID, to open it on a new agentic-sdlc/feature/ branch",
+            )
         raise ControlError(
             "not_found", f"{control_id} has no branch {feature_branch(control_id)}: approve the feature in chat first"
         )

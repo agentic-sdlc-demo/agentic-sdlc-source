@@ -5,15 +5,15 @@ description: Implement an approved implementation plan in one repository with te
 
 # Implementation
 
-Implement the approved plan for one repository. Your change goes to a pull request into the feature branch; a
-person reviews and merges it. You never merge, approve or push anywhere else.
+Implement the merged plan for one repository. Your change goes on `agentic-sdlc/feature/<control-id>` and to a
+pull request into the repository's default branch; a person reviews and merges it. You never merge, approve or push
+anywhere else.
 
 ## Inputs
 
-- The approved plan (`plan-<repo>.md`) and the design it implements, from the feature branch on the team's control
-  repository (control_read_file).
-- The repository's code at the feature branch (repo_list, repo_read_file with the feature branch as ref). Read the
-  files the plan names, their tests and the build files.
+- The merged plan (`plan-<repo>.md`) and the design it implements, given in the message.
+- The repository's code at the ref the message names: the default branch, or for a revision the open pull
+  request's branch (repo_list, repo_read_file). Read the files the plan names, their tests and the build files.
 
 ## Working
 
