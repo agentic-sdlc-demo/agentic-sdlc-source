@@ -39,20 +39,43 @@ CONFIG = {
             "tools": ["implementation_open_pull_request", "pull_request_comment"],
         },
         "code_workspace": {"description": "-", "tools": ["workspace_run"]},
+        "ci_review_read": {
+            "description": "-",
+            "tools": ["pull_request_files", "pull_request_checks", "jira_read_issue"],
+        },
+        "ci_review_write": {"description": "-", "tools": ["pull_request_review", "finding_task"]},
     },
     "surfaces": {
         "event_agents": {
             "description": "-",
             "system": True,
-            "tool_groups": ["repositories", "ci_read", "ci_write", "code_workspace"],
+            "tool_groups": [
+                "repositories",
+                "ci_read",
+                "ci_write",
+                "code_workspace",
+                "ci_review_read",
+                "ci_review_write",
+            ],
         },
         "user_agent": {"description": "-", "tool_groups": ["repositories"]},
     },
-    "teams": {"payments": {"name": "Payments", "description": "-", "roles": ["member"]}},
+    "teams": {
+        "payments": {
+            "name": "Payments",
+            "description": "-",
+            "roles": ["member"],
+            "reviews": {
+                "security": {"jira_min_severity": "major"},
+                "quality": {"jira_min_severity": "blocker", "max_minor_comments": 5},
+            },
+        }
+    },
     "user_groups": {},
     "grants": [{"id": "everyone", "tool_groups": ["repositories"], "to": {"everyone": True}}],
     "providers": {
-        "github": {"name": "GitHub", "system": "github", "edition": "cloud", "base_url": "https://api.github.com"}
+        "github": {"name": "GitHub", "system": "github", "edition": "cloud", "base_url": "https://api.github.com"},
+        "jira_cloud": {"name": "Jira Cloud", "system": "jira", "edition": "cloud"},
     },
     "sources": {},
     "identity": {
@@ -64,10 +87,10 @@ CONFIG = {
     "members": {},
     "blocked": [],
     "system": {
-        "tool_groups": ["repositories", "ci_read", "ci_write", "code_workspace"],
+        "tool_groups": ["repositories", "ci_read", "ci_write", "code_workspace", "ci_review_read", "ci_review_write"],
         "sources": [],
         "teams": ["payments"],
-        "machine_users": {"github": "sdlc-bot"},
+        "machine_users": {"github": "sdlc-bot", "jira_cloud": "sdlc-bot@example.test"},
     },
     "subscriptions": {
         "ci_comment": {
@@ -86,6 +109,22 @@ CONFIG = {
             "writes": ["implementation_open_pull_request", "pull_request_comment", "workspace_run"],
             "limits": {"workspace_runs": 2},
         },
+        "ci_security_review": {
+            "description": "-",
+            "agent": "ci_workflow_agent",
+            "workflow": "security_review",
+            "enabled": True,
+            "writes": ["pull_request_review", "finding_task"],
+            "limits": {},
+        },
+        "ci_quality_review": {
+            "description": "-",
+            "agent": "ci_workflow_agent",
+            "workflow": "quality_review",
+            "enabled": True,
+            "writes": ["pull_request_review", "finding_task"],
+            "limits": {},
+        },
         "off": {
             "description": "-",
             "agent": "ci_workflow_agent",
@@ -96,7 +135,9 @@ CONFIG = {
     },
     "team_systems": {
         "payments": {
-            "jira": [],
+            "jira": [
+                {"provider": "jira_cloud", "base_url": "https://pay.atlassian.net", "project": "PAY", "default": True}
+            ],
             "confluence": [],
             "repositories": [
                 {
@@ -140,6 +181,47 @@ def run_headers(subscription: str = "ci_implement", team: str = "payments", run_
     }
 
 
+SYSTEMS: dict = {}
+
+
+class FakeJira:
+    """The team's Jira project as the system account reaches it: issues created, updated and linked."""
+
+    def __init__(self):
+        self.issues: dict[str, dict] = {"PAY-2": {"summary": "As a payer, I want a refund", "type": "Sub-task"}}
+        self.links: list[tuple[str, str]] = []
+        self.web: list[tuple[str, str]] = []
+        self.auth: list[str] = []
+
+    def handle(self, request: httpx.Request) -> httpx.Response:
+        self.auth.append(request.headers.get("authorization", ""))
+        path, method = request.url.path.removeprefix("/rest/api/3"), request.method
+        if method == "POST" and path == "/issue":
+            fields = json.loads(request.content)["fields"]
+            key = f"PAY-{50 + len(self.issues)}"
+            self.issues[key] = {"summary": fields["summary"], "type": fields["issuetype"]["name"], "fields": fields}
+            return httpx.Response(201, json={"key": key})
+        if method == "PUT" and path.startswith("/issue/"):
+            key = path.split("/")[2]
+            self.issues[key] |= {"summary": json.loads(request.content)["fields"]["summary"], "updated": True}
+            return httpx.Response(204)
+        if method == "GET" and path.startswith("/issue/"):
+            key = path.split("/")[2]
+            if key not in self.issues:
+                return httpx.Response(404)
+            issue = self.issues[key]
+            fields = {"summary": issue["summary"], "issuetype": {"name": issue["type"]}, "status": {"name": "To Do"}}
+            return httpx.Response(200, json={"key": key, "fields": fields})
+        if method == "POST" and path == "/issueLink":
+            body = json.loads(request.content)
+            self.links.append((body["outwardIssue"]["key"], body["inwardIssue"]["key"]))
+            return httpx.Response(201)
+        if method == "POST" and path.endswith("/remotelink"):
+            self.web.append((path.split("/")[2], json.loads(request.content)["object"]["url"]))
+            return httpx.Response(201, json={})
+        return httpx.Response(404)
+
+
 class Workspace:
     """The Code Workspace, faked: applies the change set to the implementation branch of the target repository."""
 
@@ -169,9 +251,12 @@ class Workspace:
 @pytest.fixture
 def systems(monkeypatch):
     ctrl, target = FakeGitHub("/repos/org/payments-sdlc-control"), FakeGitHub("/repos/org/payments")
+    jira = FakeJira()
     seen: list[httpx.Request] = []
 
     def handle(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "pay.atlassian.net":
+            return jira.handle(request)
         seen.append(request)
         for fake in (ctrl, target):
             if request.url.path.startswith(fake.BASE + "/") or request.url.path == fake.BASE:
@@ -194,6 +279,7 @@ def systems(monkeypatch):
     }
     ctrl.push(FEATURE, f"features/{ID}/links.yaml", yaml.safe_dump(links))
     target.trees["main"] = {"app.py": "print('hi')\n"}
+    SYSTEMS["jira"] = jira
     return ctrl, target, seen
 
 
@@ -217,7 +303,7 @@ def env(tmp_path, systems):
         store_root=tmp_path / "store",
         public_url=PUBLIC_URL,
         config_refresh_seconds=0,
-        tokens={"SYSTEM_TOKEN_GITHUB": SYSTEM_TOKEN},
+        tokens={"SYSTEM_TOKEN_GITHUB": SYSTEM_TOKEN, "SYSTEM_TOKEN_JIRA_CLOUD": "jira-system-token"},
     )
     workspace = Workspace(target)
     platform = create_platform(
@@ -291,6 +377,7 @@ def test_only_the_system_identity_in_a_declared_run_gets_in(env, change, status,
 def test_a_run_sees_only_the_writes_its_subscription_declares(env):
     client, *_ = env
     reads = {"feature_status", "control_read_file", "repo_list", "repo_read_file", "repo_pull_requests"}
+    reads |= {"pull_request_files", "pull_request_checks", "jira_read_issue"}
     assert listed(client, run_headers("ci_comment")) == reads | {"pull_request_comment"}
     assert listed(client, run_headers("ci_implement")) == reads | {
         "implementation_open_pull_request",
@@ -439,3 +526,93 @@ def test_settings_fail_closed():
     s = Settings.from_env({"CONFIG_SOURCE": "x", "STORE_MOUNT_PATH": "/m", "SYSTEM_TOKEN_GITHUB": "ghp_xyz"})
     assert s.system_token("github") == "ghp_xyz" and s.system_token("bitbucket_cloud") is None
     assert "ghp_xyz" not in repr(s)
+
+
+# The security and quality reviews (DEC-0018) ------------------------------------------------------------------------
+
+
+def review_headers(subscription="ci_security_review", number=3, repo="org/payments", run_id="r-1"):
+    return {
+        **run_headers(subscription, run_id=run_id),
+        "X-SDLC-Event-Type": "pull_request.opened",
+        "X-SDLC-Event-Subject": f"{repo}#{number}",
+    }
+
+
+def implementation_pr(target, number=3, head=FEATURE):
+    target.prs[number] = {"title": "[agentic-sdlc] Refunds", "head": head, "base": "main", "sha": "abc1234"}
+    target.files[number] = [{"filename": "refunds.py", "status": "added", "additions": 2, "patch": "+KEY = 'sk_live'"}]
+    target.checks["abc1234"] = [{"name": "test", "status": "completed", "conclusion": "success", "output": {}}]
+
+
+def test_a_review_reads_the_pull_request_and_comments_on_it_only(env):
+    client, ctrl, target, *_ = env
+    implementation_pr(target)
+    headers = review_headers()
+    assert listed(client, headers) >= {"pull_request_files", "pull_request_checks", "pull_request_review"}
+    assert "workspace_run" not in listed(client, headers)
+    files, error = call(client, "pull_request_files", headers, repo="org/payments", number=3)
+    assert not error and files["files"][0]["path"] == "refunds.py"
+    checks, _ = call(client, "pull_request_checks", headers, repo="org/payments", number=3)
+    assert checks["head_sha"] == "abc1234" and checks["checks"][0]["conclusion"] == "success"
+    approve, error = call(client, "pull_request_review", headers, body="LGTM", event="APPROVE")
+    assert error and not target.reviews  # never an approval
+    done, error = call(
+        client,
+        "pull_request_review",
+        headers,
+        body="One blocker.",
+        comments=[{"path": "refunds.py", "line": 1, "body": "A live key in the code."}],
+    )
+    assert not error, done
+    (posted,) = target.reviews[3]
+    assert posted["event"] == "COMMENT" and posted["commit_id"] == "abc1234" and "security review" in posted["body"]
+    links = yaml.safe_load(ctrl.file(FEATURE, f"features/{ID}/links.yaml"))
+    assert links["writes"][-1]["action"] == "security_review"
+
+
+def test_findings_at_the_teams_severity_become_one_jira_task_recorded_first(env):
+    client, ctrl, target, *_ = env
+    jira = SYSTEMS["jira"]
+    implementation_pr(target)
+    headers = review_headers()
+    minor = [{"severity": "minor", "location": "refunds.py:1", "problem": "Naming."}]
+    nothing, error = call(client, "finding_task", headers, findings=minor)
+    assert not error and nothing["raised"] is False and len(jira.issues) == 1
+    found = [
+        {"severity": "blocker", "location": "refunds.py:1", "problem": "A live key.", "fix": "Use Secret Manager."},
+        {"severity": "minor", "location": "refunds.py:2", "problem": "Naming."},
+    ]
+    task, error = call(client, "finding_task", headers, findings=found, review_url="https://gh/pr/3#review-1")
+    assert not error, task
+    assert task["raised"] and task["how"] == "created" and task["findings"] == 1
+    issue = jira.issues[task["key"]]
+    assert issue["type"] == "Task" and issue["summary"] == "[agentic-sdlc] Security findings: org/payments#3"
+    assert (task["key"], "PAY-1") in jira.links and jira.web[0][1].endswith("/3")
+    assert all(a.startswith("Basic ") for a in jira.auth)  # the system Jira account
+    records = [p for p in ctrl.trees[FEATURE] if p.startswith("records/")]
+    assert len(records) == 1 and "A live key." in ctrl.trees[FEATURE][records[0]]
+    again, _ = call(client, "finding_task", review_headers(run_id="r-2"), findings=found)
+    assert again["how"] == "updated" and again["key"] == task["key"] and jira.issues[task["key"]]["updated"]
+    quality, _ = call(client, "finding_task", review_headers("ci_quality_review"), findings=found)
+    assert quality["key"] != task["key"]  # one task per pull request and analysis
+
+
+def test_a_pull_request_of_no_feature_raises_no_task(env):
+    client, _, target, *_ = env
+    implementation_pr(target, number=4, head="fix/typo")
+    headers = review_headers(number=4)
+    found = [{"severity": "blocker", "problem": "A live key."}]
+    out, error = call(client, "finding_task", headers, findings=found)
+    assert not error and out["raised"] is False and "not a feature's" in out["reason"]
+
+
+def test_a_review_reads_only_the_teams_jira_and_needs_a_review_run(env):
+    client, _, target, *_ = env
+    implementation_pr(target)
+    story, error = call(client, "jira_read_issue", review_headers(), key="PAY-2")
+    assert not error and story["key"] == "PAY-2"
+    other, error = call(client, "jira_read_issue", review_headers(), key="OPS-1")
+    assert error and other["error"] == "constraint_denied"
+    wrong, error = call(client, "pull_request_review", review_headers("ci_implement"), body="x")
+    assert error and wrong["error"] == "not_allowed"  # not one of ci_implement's writes

@@ -6,6 +6,8 @@ from sdlc_connectors.base import ConnectorError, Credential
 from sdlc_connectors.jira import Issue, Jira, adf_to_text, text_to_adf
 from sdlc_connectors.repos import (
     Change,
+    ChangedFile,
+    CheckRun,
     FileChange,
     OpenPullRequest,
     PullRequest,
@@ -18,6 +20,8 @@ from sdlc_connectors.repos import (
 
 __all__ = [
     "Change",
+    "ChangedFile",
+    "CheckRun",
     "ConnectorError",
     "Credential",
     "FileChange",

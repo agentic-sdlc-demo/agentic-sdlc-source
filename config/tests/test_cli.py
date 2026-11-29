@@ -201,6 +201,26 @@ def test_missing_environment_warns_but_validates(config_dir, capsys):
             "should be non-empty",
         ),
         (
+            "subscriptions.yaml",
+            lambda d: d["subscriptions"]["ci_implement"].update({"requesters": ["nowhere"]}),
+            "ci_implement: requesters: unknown surface 'nowhere'",
+        ),
+        (
+            "subscriptions.yaml",
+            lambda d: d["subscriptions"]["ci_implement"].update({"requesters": ["event_agents"]}),
+            "ci_implement: requesters: 'event_agents' is a system surface",
+        ),
+        (
+            "subscriptions.yaml",
+            lambda d: d["subscriptions"]["ci_implement"].pop("requesters"),
+            "ci_implement: inputs are given by a request: list the requesters",
+        ),
+        (
+            "env/example/teams/payments.yaml",
+            lambda d: d.update({"reviews": {"security": {"jira_min_severity": "urgent"}}}),
+            "urgent",
+        ),
+        (
             "env/example/teams/payments.yaml",
             lambda d: d["systems"]["repositories"][0]["workspace"].pop("test"),
             "'test' is a required property",
@@ -250,6 +270,10 @@ def test_environment_teams_add_systems_to_shared_teams():
         "roles": ["member", "lead"],
         "sources": ["payments-code"],
         "role_grants": {"lead": {"sources": ["ledger-docs"]}},
+        "reviews": {
+            "security": {"jira_min_severity": "major"},
+            "quality": {"jira_min_severity": "major", "max_minor_comments": 5},
+        },
     }
     systems = config["team_systems"]["payments"]
     assert [(j["project"], j["default"]) for j in systems["jira"]] == [("PAY", True), ("CARD", False)]
@@ -392,9 +416,14 @@ def test_a_git_sources_sign_in_needs_a_credential_and_bearer_has_no_username(con
 def test_the_system_identity_and_subscriptions_compile(config_dir, capsys):
     config = compile_config(config_dir, "example").config
     assert config["system"]["teams"] == ["payments"] and config["system"]["machine_users"] == {
-        "github": "example-sdlc-bot"
+        "github": "example-sdlc-bot",
+        "jira_cloud": "sdlc-bot@example.com",
     }
     implement = config["subscriptions"]["ci_implement"]
+    assert implement["requesters"] == ["user_agent"] and implement["inputs"] == ["repo", "feedback"]
+    review = config["subscriptions"]["ci_security_review"]
+    assert review["event"]["action"] == ["opened", "synchronize", "reopened"]
+    assert review["filters"]["repository"] == "any"
     assert implement["enabled"] is True and implement["agent"] == "ci_workflow_agent"
     assert implement["filters"]["merged"] is True and implement["filters"]["base_branch"] == "^main$"
     assert config["team_systems"]["payments"]["repositories"][0]["workspace"]["test"] == ["pytest -q"]

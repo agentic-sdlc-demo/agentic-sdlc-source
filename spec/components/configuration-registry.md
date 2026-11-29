@@ -116,3 +116,8 @@ validates it, turns it into an immutable bundle and publishes it where every ser
   (a machine user joins the control repository's system accounts). Surfaces marked `system: true` are used by the
   system identity only. A repository entry may declare `workspace` (setup, build, test). The permission diff
   shows the system identity as its own row.
+- [DEC-0018](../decisions/DEC-0018.md): a subscription may list `requesters` (non-system surfaces whose callers may
+  request it over A2A for a team member) and `inputs` a request may add (`repo`, `feedback`, only with requesters);
+  an event `action` may be a list, and `filters.repository` may be `any`. A team may declare `reviews`
+  (`security.jira_min_severity`, `quality.jira_min_severity`, `quality.max_minor_comments`), compiled with their
+  defaults (`major`, `major`, 5). The system Jira account is the `jira_cloud` machine user.

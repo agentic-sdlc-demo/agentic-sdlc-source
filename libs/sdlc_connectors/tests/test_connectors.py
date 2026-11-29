@@ -504,3 +504,49 @@ def test_git_signs_in_as_each_host_expects():
     assert user(git_authorization("github", "cloud", "t")) == "x-access-token:t"
     assert user(git_authorization("bitbucket", "cloud", "t")) == "x-token-auth:t"
     assert git_authorization("bitbucket", "data_center", "t") == "Authorization: Bearer t"
+
+
+def test_github_gives_a_reviewer_the_files_and_checks_and_posts_comments_only():
+    files = [{"filename": "app.py", "status": "modified", "additions": 3, "deletions": 1, "patch": "@@ x" * 10_000}]
+    checks = {
+        "check_runs": [
+            {"name": "test", "status": "completed", "conclusion": "failure", "output": {"title": "2 failed"}}
+        ]
+    }
+    fake = Fake(
+        {
+            ("GET", "/repos/o/a/pulls/5/files"): httpx.Response(200, json=files),
+            ("GET", "/repos/o/a/commits/abc1234/check-runs"): httpx.Response(200, json=checks),
+            ("POST", "/repos/o/a/pulls/5/reviews"): httpx.Response(200, json={"id": 9, "html_url": "https://r/9"}),
+            ("GET", "/repos/o/a/pulls/5"): httpx.Response(
+                200, json={"number": 5, "state": "open", "head": {"ref": "x", "sha": "abc1234"}, "title": "T"}
+            ),
+        }
+    )
+    repo = repository("github", "cloud", "https://api.github.com", "o/a", Credential(TOKEN), fake.client())
+    (changed,) = repo.pull_request_files(5)
+    assert changed.path == "app.py" and changed.additions == 3 and len(changed.patch) == 20_000
+    (check,) = repo.check_runs("abc1234")
+    assert (check.name, check.conclusion, check.summary) == ("test", "failure", "2 failed")
+    facts = repo.pull_request(5)
+    assert facts.head_sha == "abc1234" and facts.title == "T"
+    done = repo.review(5, "abc1234", "Two findings.", [{"path": "app.py", "line": 3, "body": "A secret."}])
+    assert done == {"id": 9, "url": "https://r/9"}
+    sent = json.loads(fake.seen[-1].content)
+    assert sent["event"] == "COMMENT" and sent["comments"] == [
+        {"path": "app.py", "line": 3, "side": "RIGHT", "body": "A secret."}
+    ]
+    with pytest.raises(ConnectorError):
+        repo.check_runs("main; rm -rf")
+
+
+def test_jira_updates_an_issues_summary_and_description():
+    fake = Fake(
+        {
+            ("PUT", "/rest/api/3/issue/PAY-7"): httpx.Response(204),
+            ("GET", "/rest/api/3/issue/PAY-7"): httpx.Response(200, json=issue("PAY-7", "Findings", kind="Task")),
+        }
+    )
+    jira = Jira("https://x.atlassian.net", "cloud", Credential(TOKEN, "bot@example.test"), fake.client())
+    updated = jira.update_issue("PAY-7", "Findings", "Two findings.")
+    assert updated.key == "PAY-7" and json.loads(fake.seen[0].content)["fields"]["summary"] == "Findings"

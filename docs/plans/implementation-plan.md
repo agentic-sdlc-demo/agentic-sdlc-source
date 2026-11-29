@@ -310,6 +310,12 @@ changing it during a run needs the user's explicit confirmation in chat.
   and commit to the feature's branch; `finalize_feature` opens the feature's `[agentic-sdlc]` pull request into main
   and waits for a person's merge; `publish_feature` records the target repositories instead of opening branches on
   them. The `implementation` and `open_implementation` stages are retired; sdlc_ui's cards follow.
+- 5b milestone 3 built (2026-11-29), tested against faked GitHub and Jira: `ci_implement` lists `requesters:
+  [user_agent]` and `inputs: [repo, feedback]`; `ci_security_review` and `ci_quality_review` start on a pull request
+  opened, updated or reopened in any of a team's repositories; teams declare `reviews` (defaults `major`, `major`, 5
+  minor comments). event_agent_mcp's review tools post a comment-only review of the run's own pull request and raise
+  one Jira Task per pull request and analysis with the system Jira account (`jira_cloud` machine user, secret
+  `SYSTEM_TOKEN_JIRA_CLOUD`), recorded first on the feature's branch; a pull request of no feature raises no task.
 - 5a milestones:
   1. Configuration (`subscriptions.yaml`, `system.yaml`, `workspace` on repositories, machine users) and the control
      repository logic moved into `libs/`.

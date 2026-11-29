@@ -53,6 +53,17 @@ tool_groups:
       Implementation pull requests from agentic-sdlc/feature/ branches into target repositories' default branches,
       and comments on the feature's pull requests; never a merge or an approval (FR-SDLC-006, FR-TRIG-003).
     tools: [implementation_open_pull_request, pull_request_comment]
+  ci_review_read:
+    description: >-
+      A pull request's changed files and its CI check results, and the Jira issues of its feature, for the security and
+      quality reviews (FR-SDLC-007, FR-SDLC-011).
+    tools: [pull_request_files, pull_request_checks, jira_read_issue]
+  ci_review_write:
+    description: >-
+      A pull request review posted by the machine user, comments only, never an approval; and one Jira task per pull
+      request and analysis for the findings at or above the team's severity, recorded first on the control repository
+      (FR-SDLC-012, FR-TRIG-003).
+    tools: [pull_request_review, finding_task]
   code_workspace:
     description: >-
       Build and test a change in the Code Workspace job and push its agentic-sdlc/feature/ branch (FR-SDLC-006).

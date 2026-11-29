@@ -1,5 +1,8 @@
 ## 2026-11-29
 
+* **Update**: phase 5b milestone 3 built ([DEC-0018](decisions/DEC-0018.md)): subscription `requesters` and
+  `inputs`, the security and quality review subscriptions, team `reviews` settings; event_agent_mcp's review tools;
+  GitHub review calls and Jira updates. Event Agent MCP, Connectors, Configuration Registry concepts updated.
 * **Update**: phase 5b milestone 2 built ([DEC-0018](decisions/DEC-0018.md)): user_agent commits the design and
   the plans on the user's approval in chat and opens the feature's pull request (`finalize_feature`); its user
   implementation stages are retired. User Agent concept updated.

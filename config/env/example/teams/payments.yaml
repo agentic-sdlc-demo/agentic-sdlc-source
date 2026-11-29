@@ -17,6 +17,10 @@ description: Payment services.
 roles: [member, lead]
 sources: [payments-code]
 role_grants: {lead: {sources: [ledger-docs]}}
+reviews:                             # optional (DEC-0018); these are the defaults
+  security: {jira_min_severity: major}
+  quality: {jira_min_severity: major, max_minor_comments: 5}
+
 systems:
   jira:
     - provider: jira_cloud

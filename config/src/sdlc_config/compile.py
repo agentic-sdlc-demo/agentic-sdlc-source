@@ -29,6 +29,10 @@ LOCAL_ONLY_MODES = ("trusted_header",)
 UNCONFIGURED = {"mode": "", "allowed_domains": [], "callers": {}, "clients": {}}
 NO_SYSTEM = {"tool_groups": [], "sources": [], "teams": [], "machine_users": {}, "simulation": {"teams": []}}
 RUN_INPUTS = {"control_id", "repo"}  # named groups a subscription's branch filters may capture
+REVIEW_DEFAULTS = {  # DEC-0018: the team's review settings, where it declares none
+    "security": {"jira_min_severity": "major"},
+    "quality": {"jira_min_severity": "major", "max_minor_comments": 5},
+}
 
 
 @dataclass
@@ -136,7 +140,7 @@ def compile_config(config_dir: Path, env: str) -> Compiled:
         "platform": {k: v for k, v in docs["platform"].items() if k != "version"},
         "tool_groups": docs["tool_groups"]["tool_groups"],
         "surfaces": docs["surfaces"]["surfaces"],
-        "teams": {t: {k: v for k, v in e.items() if k != "systems"} for t, e in docs["teams"]["teams"].items()},
+        "teams": {t: _team(e) for t, e in docs["teams"]["teams"].items()},
         "user_groups": docs["user_groups"]["user_groups"],
         "grants": _grants(docs),
         "rate_limits": docs["limits"]["rate_limits"],
@@ -157,6 +161,14 @@ def compile_config(config_dir: Path, env: str) -> Compiled:
     }
     _cross_check(config, users, problems, warnings, env)
     return Compiled(config, problems, warnings)
+
+
+def _team(entry: dict) -> dict:
+    """A team as the services read it: its systems apart (team_systems), its review settings with their defaults."""
+    reviews = entry.get("reviews") or {}
+    out = {k: v for k, v in entry.items() if k != "systems"}
+    out["reviews"] = {kind: {**defaults, **(reviews.get(kind) or {})} for kind, defaults in REVIEW_DEFAULTS.items()}
+    return out
 
 
 JIRA_DEFAULTS = {  # Epic -> Feature (a story-level issue) -> User Stories as its sub-tasks (DEC-0013)
@@ -449,6 +461,14 @@ def _check_system(config: dict, problems: list[str], warnings: list[str], env: s
                 problems.append(
                     f"{at}: filters.{key}: unknown run inputs {sorted(unknown)} (known: {sorted(RUN_INPUTS)})"
                 )
+        for surface in sub.get("requesters") or ():
+            entry = config["surfaces"].get(surface)
+            if entry is None:
+                problems.append(f"{at}: requesters: unknown surface {surface!r}")
+            elif entry.get("system"):
+                problems.append(f"{at}: requesters: {surface!r} is a system surface; requests come for a user")
+        if sub.get("inputs") and not sub.get("requesters"):
+            problems.append(f"{at}: inputs are given by a request: list the requesters")
         if not sub["enabled"] or not system["teams"]:
             continue
         missing = [t for t in sub["writes"] if t not in tools]

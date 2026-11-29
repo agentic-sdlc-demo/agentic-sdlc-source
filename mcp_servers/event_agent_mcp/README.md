@@ -24,6 +24,9 @@ metadata, never argument values.
 | `workspace_run` | A change set built and tested in the Code Workspace and pushed to `agentic-sdlc/feature/<id>` on the target repository; needs the plan merged into main by a person (DEC-0018) |
 | `implementation_open_pull_request` | `[agentic-sdlc] <feature summary>` from `agentic-sdlc/feature/<id>` into the target repository's default branch, with the control ID and Jira keys |
 | `pull_request_comment` | On one of the feature's pull requests, to say what blocks the run |
+| `pull_request_files`, `pull_request_checks`, `jira_read_issue` | A pull request's changed files and CI checks, and the team's Jira issues, for the reviews (DEC-0018) |
+| `pull_request_review` | The run's review of its pull request, by the machine user, event `COMMENT` only |
+| `finding_task` | One Jira Task per pull request and analysis for the findings at or above the team's severity, recorded first on the feature's branch |
 
 No tool merges, approves or pushes to a default branch; each write is recorded in the feature's `links.yaml` on its
 branch.
@@ -37,7 +40,7 @@ Build and test from this folder: `uv run pytest`.
 | `CONFIG_SOURCE` | - | Configuration bucket (`gs://...`) or folder; required |
 | `STORE_MOUNT_PATH` | - | Mount point of the artifact bucket; Code Workspace requests go under `artifacts/system/runs/`; required |
 | `PUBLIC_URL` | `http://localhost:8081` | This server's URL, the audience of callers' ID tokens |
-| `SYSTEM_TOKEN_<PROVIDER>` | - | The machine user's token for a provider, for example `SYSTEM_TOKEN_GITHUB` (Secret Manager) |
+| `SYSTEM_TOKEN_<PROVIDER>` | - | The machine user's token for a provider, for example `SYSTEM_TOKEN_GITHUB`, or `SYSTEM_TOKEN_JIRA_CLOUD` for the system Jira account (Secret Manager) |
 | `WORKSPACE_MODE` | - | `job` (the Cloud Run job in `WORKSPACE_JOB`), `local` (in process, local environment only) or empty (none) |
 | `WORKSPACE_JOB` | - | `projects/<p>/locations/<r>/jobs/<name>` |
 | `WORKSPACE_TIMEOUT_SECONDS` | `1200` | One Code Workspace execution's limit |

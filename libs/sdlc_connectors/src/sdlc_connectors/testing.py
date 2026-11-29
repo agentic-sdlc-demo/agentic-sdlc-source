@@ -26,6 +26,9 @@ class FakeGitHub:
         self.objects: dict[str, dict[str, str]] = {}
         self.commit_trees: dict[str, str] = {}
         self.commits: list[dict] = []  # every commit made through the API: {branch, message, tree}
+        self.files: dict[int, list[dict]] = {}  # a pull request's changed files, as GitHub lists them
+        self.checks: dict[str, list[dict]] = {}  # a commit's check runs
+        self.reviews: dict[int, list[dict]] = {}  # the reviews posted on a pull request
 
     def merge(self, number: int, by: str = "grace") -> None:
         pr = self.prs[number]
@@ -124,6 +127,18 @@ class FakeGitHub:
                     if n not in self.merged
                 ],
             )
+        if method == "GET" and path.startswith("/pulls/") and path.endswith("/files"):
+            number = int(path.split("/")[2])
+            page = int(params.get("page", "1"))
+            return httpx.Response(200, json=self.files.get(number, []) if page == 1 else [])
+        if method == "POST" and path.startswith("/pulls/") and path.endswith("/reviews"):
+            number = int(path.split("/")[2])
+            self.reviews.setdefault(number, []).append(json.loads(request.content))
+            n = len(self.reviews[number])
+            return httpx.Response(200, json={"id": n, "html_url": f"https://gh/pr/{number}#review-{n}"})
+        if method == "GET" and path.startswith("/commits/") and path.endswith("/check-runs"):
+            sha = path.split("/")[2]
+            return httpx.Response(200, json={"check_runs": self.checks.get(sha, [])})
         if method == "GET" and path.startswith("/pulls/"):
             number = int(path.rsplit("/", 1)[-1])
             by = self.merged_by.get(number) or next((b for n, b in self.how.values() if n == number), None)
@@ -138,7 +153,8 @@ class FakeGitHub:
                     "merged_by": {"login": by} if by else None,
                     "merge_commit_sha": f"m{number}" if merged else None,
                     "base": {"ref": body.get("base", "")},
-                    "head": {"ref": body.get("head", "")},
+                    "head": {"ref": body.get("head", ""), "sha": body.get("sha", f"{number:07d}abc")},
+                    "title": body.get("title", ""),
                     "html_url": f"https://gh/pr/{number}",
                 },
             )

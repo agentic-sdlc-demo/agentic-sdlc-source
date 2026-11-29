@@ -3,6 +3,9 @@
 # a team's repositories it must come from (only teams listed in env/<env>/system.yaml); `base_branch` and
 # `head_branch` are regular expressions, and their named groups (control_id, repo) become the run's inputs.
 # `writes` are the only write tools the run may call, all without approval: people approve by merging.
+# `requesters` are the surfaces whose callers may also request the run over A2A at the event gateway for a member of
+# the team; the gateway reads the same facts from the provider and runs it like the webhook (DEC-0018). `inputs`
+# are what such a request may add: one target repository, or the user's feedback for a revision.
 subscriptions:
   ci_implement:
     description: >-
@@ -16,5 +19,35 @@ subscriptions:
       merged: true
       base_branch: ^main$
       head_branch: ^agentic-sdlc/feature/(?P<control_id>F-[0-9]{8}-[a-z0-9-]+)$
+    requesters: [user_agent]
+    inputs: [repo, feedback]
     writes: [implementation_open_pull_request, pull_request_comment, workspace_run]
     limits: {minutes: 25, workspace_runs: 5, file_reads: 60}
+  ci_security_review:
+    description: >-
+      A pull request opened or updated in one of a team's repositories: review it for security vulnerabilities, post
+      the findings as a review by the machine user, and raise a Jira task for those at or above the team's severity
+      (FR-SDLC-007, FR-SDLC-012).
+    agent: ci_workflow_agent
+    workflow: security_review
+    event: {provider: github, type: pull_request, action: [opened, synchronize, reopened]}
+    filters:
+      repository: any
+      head_branch: ^(?:agentic-sdlc/feature/(?P<control_id>F-[0-9]{8}-[a-z0-9-]+))?
+    requesters: [user_agent]
+    writes: [pull_request_review, finding_task]
+    limits: {minutes: 15, file_reads: 40}
+  ci_quality_review:
+    description: >-
+      A pull request opened or updated in one of a team's repositories: review its quality against the plan, the
+      design and the stories, post the findings as a review by the machine user, and raise a Jira task for those at or
+      above the team's severity (FR-SDLC-011, FR-SDLC-012).
+    agent: ci_workflow_agent
+    workflow: quality_review
+    event: {provider: github, type: pull_request, action: [opened, synchronize, reopened]}
+    filters:
+      repository: any
+      head_branch: ^(?:agentic-sdlc/feature/(?P<control_id>F-[0-9]{8}-[a-z0-9-]+))?
+    requesters: [user_agent]
+    writes: [pull_request_review, finding_task]
+    limits: {minutes: 15, file_reads: 40}

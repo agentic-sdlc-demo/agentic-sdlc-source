@@ -152,6 +152,17 @@ class Jira:
         created = self.http.request("POST", f"{self.api}/issue", json={"fields": fields})
         return self.get_issue(created["key"])
 
+    def update_issue(self, key: str, summary: str, description: str) -> Issue:
+        """A new summary and description for an issue (a finding task raised again, DEC-0018)."""
+        if not KEY.match(key):
+            raise ConnectorError("invalid", "not a Jira issue key")
+        fields = {
+            "summary": summary[:250],
+            "description": text_to_adf(description) if self.edition == CLOUD else description,
+        }
+        self.http.request("PUT", f"{self.api}/issue/{key}", json={"fields": fields})
+        return self.get_issue(key)
+
     def field_id(self, names: tuple[str, ...]) -> str | None:
         """The ID of the first field whose name is one of `names` (custom fields such as story points differ per
         site and project), or None."""

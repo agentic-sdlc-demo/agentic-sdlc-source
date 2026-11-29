@@ -78,3 +78,7 @@ do this as the user, so the downstream system's own permissions still apply.
   a pull request in every edition, and the clone URL of a repository. Bitbucket Cloud now starts a pull request's
   new branch from its base (a feature branch), not the main branch. `sdlc_connectors.testing` holds an in-memory
   GitHub for the tests of the components that use the connectors.
+- For reviews ([DEC-0018](../decisions/DEC-0018.md)): GitHub lists a pull request's changed files with their
+  patches (cut to 20,000 characters each), the check runs of a commit, and posts a pull request review with inline
+  comments, always with event `COMMENT`; the pull request facts carry its head commit and title. Jira updates an
+  issue's summary and description. Bitbucket answers `not_supported` for these for now.

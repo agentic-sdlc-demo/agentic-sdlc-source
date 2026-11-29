@@ -56,6 +56,33 @@ class PullRequestFacts:
     merged_by: str | None = None
     merge_commit: str | None = None
     url: str = ""
+    head_sha: str = ""
+    title: str = ""
+
+
+@dataclass(frozen=True)
+class ChangedFile:
+    """One file a pull request changes, with its patch (cut to a limit), for a review (DEC-0018)."""
+
+    path: str
+    status: str
+    additions: int = 0
+    deletions: int = 0
+    patch: str = ""
+
+
+@dataclass(frozen=True)
+class CheckRun:
+    """One CI check of a commit, as the provider reports it."""
+
+    name: str
+    status: str
+    conclusion: str = ""
+    summary: str = ""
+
+
+MAX_PATCH = 20_000  # characters of one file's patch given to a reviewer
+REVIEW_EVENT = "COMMENT"  # the only review event the platform posts: never an approval or a change request
 
 
 @dataclass(frozen=True)
@@ -153,7 +180,58 @@ class GitHub:
             merged_by=(pr.get("merged_by") or {}).get("login"),
             merge_commit=pr.get("merge_commit_sha") if pr.get("merged") else None,
             url=str(pr.get("html_url") or ""),
+            head_sha=str((pr.get("head") or {}).get("sha") or ""),
+            title=str(pr.get("title") or ""),
         )
+
+    def pull_request_files(self, number: int, limit: int = 300) -> list[ChangedFile]:
+        """The files a pull request changes, with their patches."""
+        found: list[ChangedFile] = []
+        for page in range(1, 4):
+            batch = self.http.request(
+                "GET", f"/repos/{self.repo}/pulls/{int(number)}/files", params={"per_page": 100, "page": page}
+            )
+            for f in batch or ():
+                found.append(
+                    ChangedFile(
+                        path=str(f.get("filename") or ""),
+                        status=str(f.get("status") or ""),
+                        additions=int(f.get("additions") or 0),
+                        deletions=int(f.get("deletions") or 0),
+                        patch=str(f.get("patch") or "")[:MAX_PATCH],
+                    )
+                )
+            if not batch or len(batch) < 100 or len(found) >= limit:
+                break
+        return found[:limit]
+
+    def check_runs(self, ref: str) -> list[CheckRun]:
+        """The CI checks of a commit (GitHub check runs)."""
+        if not re.match(r"^[0-9a-f]{7,40}$", ref):
+            raise ConnectorError("invalid", "not a commit")
+        found = self.http.request("GET", f"/repos/{self.repo}/commits/{ref}/check-runs", params={"per_page": 100})
+        return [
+            CheckRun(
+                name=str(c.get("name") or ""),
+                status=str(c.get("status") or ""),
+                conclusion=str(c.get("conclusion") or ""),
+                summary=str((c.get("output") or {}).get("title") or (c.get("output") or {}).get("summary") or "")[:500],
+            )
+            for c in (found or {}).get("check_runs") or ()
+        ]
+
+    def review(self, number: int, commit: str, body: str, comments: list[dict[str, Any]]) -> dict[str, Any]:
+        """One pull request review with event COMMENT only, at `commit`, with inline comments on changed lines
+        ({path, line, body}); returns its link and ID."""
+        if not re.match(r"^[0-9a-f]{7,40}$", commit):
+            raise ConnectorError("invalid", "not a commit")
+        inline = [
+            {"path": c["path"], "line": int(c["line"]), "side": "RIGHT", "body": str(c["body"])[:5_000]}
+            for c in comments
+        ]
+        payload = {"commit_id": commit, "body": body[:60_000], "event": REVIEW_EVENT, "comments": inline}
+        done = self.http.request("POST", f"/repos/{self.repo}/pulls/{int(number)}/reviews", json=payload) or {}
+        return {"id": done.get("id"), "url": done.get("html_url", "")}
 
     def comment(self, number: int, body: str) -> str:
         """A comment on a pull request; returns its link."""

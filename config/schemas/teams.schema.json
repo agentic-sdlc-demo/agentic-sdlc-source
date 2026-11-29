@@ -285,6 +285,49 @@
               "additionalProperties": false,
               "minProperties": 1
             }
+          },
+          "reviews": {
+            "type": "object",
+            "description": "The security and quality reviews of the team's pull requests (FR-SDLC-007, FR-SDLC-011, FR-SDLC-012, DEC-0018).",
+            "properties": {
+              "security": {
+                "type": "object",
+                "properties": {
+                  "jira_min_severity": {
+                    "enum": [
+                      "blocker",
+                      "major",
+                      "minor",
+                      "info"
+                    ],
+                    "description": "Findings at or above this become a Jira task (default major)."
+                  }
+                },
+                "additionalProperties": false
+              },
+              "quality": {
+                "type": "object",
+                "properties": {
+                  "jira_min_severity": {
+                    "enum": [
+                      "blocker",
+                      "major",
+                      "minor",
+                      "info"
+                    ],
+                    "description": "Findings at or above this become a Jira task (default major)."
+                  },
+                  "max_minor_comments": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 50,
+                    "description": "Default 5."
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false
           }
         },
         "required": [

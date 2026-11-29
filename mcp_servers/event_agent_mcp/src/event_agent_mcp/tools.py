@@ -322,6 +322,8 @@ async def pull_request_comment(platform: "Platform", run: "Run", args: dict[str,
     return await _call(comment)
 
 
+from event_agent_mcp import reviews  # noqa: E402  (the review tools use the helpers above)
+
 CONTROL = {"type": "string", "pattern": CONTROL_ID.pattern, "description": "The feature's control ID."}
 REPO = {"type": "string", "minLength": 1, "maxLength": 200, "description": "One of the team's repositories."}
 REF = {"type": "string", "minLength": 1, "maxLength": 200, "description": "Branch or commit; default the main one."}
@@ -424,6 +426,63 @@ TOOLS: dict[str, Tool] = {
                 ("control_id", "repo", "number", "body"),
             ),
             pull_request_comment,
+            write=True,
+        ),
+        # The security and quality reviews (DEC-0018) --------------------------------------------------------------
+        Tool(
+            "pull_request_files",
+            "The files a pull request of the team's repositories changes, with their patches (repo `control` for the "
+            "control repository).",
+            _schema({"repo": REPO, "number": {"type": "integer", "minimum": 1}}, ("repo", "number")),
+            reviews.pull_request_files,
+        ),
+        Tool(
+            "pull_request_checks",
+            "A pull request's title, branches and head commit, and the CI check results of that commit.",
+            _schema({"repo": REPO, "number": {"type": "integer", "minimum": 1}}, ("repo", "number")),
+            reviews.pull_request_checks,
+        ),
+        Tool(
+            "jira_read_issue",
+            "Read one issue of the team's Jira projects, such as a story the pull request delivers.",
+            _schema({"key": {"type": "string", "pattern": reviews.KEY.pattern}}, ("key",)),
+            reviews.jira_read_issue,
+        ),
+        Tool(
+            "pull_request_review",
+            "Post this run's review of its pull request as the machine user: a body and inline comments on changed "
+            "lines. It only comments; it never approves or requests changes.",
+            _schema(
+                {
+                    "body": {"type": "string", "minLength": 1, "maxLength": 60_000},
+                    "comments": {
+                        "type": "array",
+                        "maxItems": reviews.MAX_COMMENTS,
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "path": {"type": "string", "minLength": 1, "maxLength": 500},
+                                "line": {"type": "integer", "minimum": 1},
+                                "body": {"type": "string", "minLength": 1, "maxLength": 5_000},
+                            },
+                            "required": ["path", "line", "body"],
+                            "additionalProperties": False,
+                        },
+                    },
+                    "event": {"enum": ["COMMENT"]},
+                },
+                ("body",),
+            ),
+            reviews.pull_request_review,
+            write=True,
+        ),
+        Tool(
+            "finding_task",
+            "Raise the findings at or above the team's severity as one Jira Task for this run's pull request and "
+            "analysis (updating the open one), recorded first on the feature's branch. Findings below the severity "
+            "raise nothing.",
+            _schema({"findings": reviews.FINDINGS, "review_url": {"type": "string", "maxLength": 500}}, ("findings",)),
+            reviews.finding_task,
             write=True,
         ),
     )
