@@ -12,14 +12,16 @@ x-satisfies: [/requirements/functional/FR-TRIG-004, /requirements/functional/FR-
 
 # Purpose
 
-Picks up the work once a person merges the design specification pull request: proposes an implementation plan, then implements it as a pull request with tests ([FR-SDLC-006](../requirements/functional/FR-SDLC-006.md)). It runs two separate review workflows on every pull request in a declared repository: security vulnerability analysis ([FR-SDLC-007](../requirements/functional/FR-SDLC-007.md)) and quality assurance analysis ([FR-SDLC-011](../requirements/functional/FR-SDLC-011.md)). It also explains failed CI runs ([FR-TRIG-004](../requirements/functional/FR-TRIG-004.md)).
+Picks up the work once a person merges a feature's pull request into main: implements each target repository's plan as a pull request with tests ([FR-SDLC-006](../requirements/functional/FR-SDLC-006.md), [DEC-0018](../decisions/DEC-0018.md)); the plan itself is drafted with the user in [user_agent](user-agent.md). It runs two separate review workflows on every pull request in a declared repository: security vulnerability analysis ([FR-SDLC-007](../requirements/functional/FR-SDLC-007.md)) and quality assurance analysis ([FR-SDLC-011](../requirements/functional/FR-SDLC-011.md)). It also explains failed CI runs ([FR-TRIG-004](../requirements/functional/FR-TRIG-004.md)).
 
 # Responsibilities
 
-- Take a repository or CI event (design specification merged, plan merged, pull request opened or updated, CI run finished or
-  failed) and its metadata as the run's input.
-- Implementation: propose `plan.md`, and after it is merged implement it with tests on a branch and open a pull
-  request; never merge, approve or push to a protected branch.
+- Take a repository or CI event (a feature merged, a pull request opened or updated, a CI run finished or failed)
+  and its metadata as the run's input, or the same event built by the event gateway from a team member's request
+  over A2A, with at most a target repository and the user's feedback added; never the user's chat.
+- Implementation: after the feature is merged, implement a target repository's plan with tests on
+  `agentic-sdlc/feature/<control-id>` and open its pull request into the default branch; with feedback, revise the
+  open one on the same branch; never merge, approve or push to a protected branch.
 - Security vulnerability analysis and quality assurance analysis: two workflows, each with its own trigger,
   skills and configuration, run in fresh contexts on each pull request; never on the run that wrote the code.
 - Act as the system identity, the event agents' Agent Runtime service account, and call tools only through
@@ -75,3 +77,11 @@ Picks up the work once a person merges the design specification pull request: pr
   the feature branch; `implement` builds an approved plan in the Code Workspace and opens the implementation pull
   request, or comments on the plan's pull request why it stopped. Skills `implementation-plan` and `implementation`.
   Shares `libs/sdlc_adk` with user_agent.
+- Phase 5b milestone 4 ([DEC-0018](../decisions/DEC-0018.md)): the `plan` workflow is removed (the plan is
+  user_agent's). `implement` needs the plan merged into main with the feature's pull request, reads the target at its
+  default branch (or, for a revision with `feedback`, at the open pull request's branch), and comments on the
+  feature's pull request when it stops. `security_review` and `quality_review` read the run's pull request (the
+  event's subject), its CI checks and, for a feature's pull request, the design, plan and stories; one fresh-context
+  reviewer (`review-security-code` or `review-quality-code`, on the review model) returns findings; findings on
+  changed lines become inline comments, minor quality comments are capped by the team's setting, the review is
+  posted with `pull_request_review` and the findings go to `finding_task`.

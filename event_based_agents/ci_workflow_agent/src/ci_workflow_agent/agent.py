@@ -1,4 +1,5 @@
-"""ci_workflow_agent's root: the plan and implement workflows (DEC-0015), with event_agent_mcp's tools.
+"""ci_workflow_agent's root: the implement, security_review and quality_review workflows (DEC-0018), with
+event_agent_mcp's tools.
 
 Every tool is an event_agent_mcp tool, allowed for the system identity and the run's subscription by the server; the
 agent holds no credential of its own beyond proving it is the runtime."""

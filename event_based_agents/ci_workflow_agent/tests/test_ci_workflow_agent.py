@@ -1,6 +1,7 @@
 """ci_workflow_agent's workflows end to end in ADK, with a scripted model and a faked event_agent_mcp (FR-SDLC-006,
-DEC-0015): a run follows its session's state, plans each target repository once with one fresh-context review, and
-implements an approved plan or says on its pull request why it stopped."""
+FR-SDLC-007, FR-SDLC-011, DEC-0018): a run follows its session's state, implements a merged plan or says on the
+feature's pull request why it stopped, revises an open implementation on feedback, and reviews a pull request with
+one fresh-context reviewer whose findings become a comment-only review and a Jira task."""
 
 import json
 from collections.abc import AsyncGenerator
@@ -21,6 +22,7 @@ from sdlc_adk import StepError
 
 pytestmark = pytest.mark.anyio
 ID = "F-20261126-refunds"
+BRANCH = f"agentic-sdlc/feature/{ID}"
 EVENT_TEXT = "SECRET-EVENT-PAYLOAD"
 
 
@@ -33,27 +35,22 @@ class Script(BaseLlm):
     """Answers by role, recognised from the system instruction."""
 
     model: str = "script"
-    review: list[dict] = []
     implementation: dict = {}
+    review: dict = {}
     seen: list[tuple[str, str]] = []
 
     def role(self, instruction: str) -> str:
-        if instruction.startswith("---") or "# Implementation plan" in instruction:
-            return "reviser" if "You now revise" in instruction else "planner"
-        if "# Implementation\n" in instruction:
-            return "implementer"
-        return "reviewer"
+        if "# Reviewer: security of a pull request" in instruction:
+            return "security"
+        if "# Reviewer: quality of a pull request" in instruction:
+            return "quality"
+        return "implementer"
 
     async def generate_content_async(self, llm_request: LlmRequest, stream: bool = False) -> AsyncGenerator:
         role = self.role(str(llm_request.config.system_instruction or ""))
         text = " ".join(p.text for c in llm_request.contents for p in c.parts or [] if p.text)
         self.seen.append((role, text))
-        answer = {
-            "planner": "```markdown\n# PAY-1: plan for org/payments\n\n## Changes\n```",
-            "reviser": "# PAY-1: plan for org/payments (revised)",
-            "reviewer": json.dumps({"findings": self.review}),
-            "implementer": json.dumps(self.implementation),
-        }[role]
+        answer = json.dumps(self.implementation if role == "implementer" else self.review)
         yield LlmResponse(content=types.Content(role="model", parts=[types.Part(text=answer)]))
 
 
@@ -65,39 +62,57 @@ class NoTools(BaseToolset):
 class FakeMcp:
     def __init__(self):
         self.calls: list[tuple[str, dict, dict]] = []
-        self.design_approved = True
-        self.plan_approved = False
+        self.merged = True
         self.targets = ["org/payments", "org/ledger"]
-        self.open_plans: list[str] = []
         self.open_impl = False
         self.refuse_impl = False
+        self.pr_state = "open"
+        self.head = BRANCH
 
     async def call(self, ctx: Any, name: str, arguments: dict | None = None) -> dict:
         arguments = arguments or {}
         self.calls.append((name, arguments, mcp_headers(ctx.state, None)))
         if name == "feature_status":
-            design = {"approved": self.design_approved, "content": "# Design", "pull_request": 5}
-            if not self.design_approved:
-                design["reason"] = "merged by a system account (sdlc-bot), not a person"
-            plan = {"approved": self.plan_approved, "content": "# Plan", "pull_request": 7}
+            plan = {"approved": True, "merged": self.merged, "content": "# Plan"}
+            if not self.merged:
+                plan["reason"] = "approved in chat; the feature's pull request into main is not merged yet"
             return {
-                "branch": f"feature/{ID}",
-                "artifacts": {"feature": {"approved": True, "content": "# Refunds"}, "design": design},
+                "branch": BRANCH,
+                "artifacts": {
+                    "feature": {"approved": True, "merged": self.merged, "content": "# Refunds", "pull_request": 12},
+                    "design": {"approved": True, "content": "# Design"},
+                },
                 "plans": {repo: dict(plan) for repo in self.targets},
                 "jira_keys": ["PAY-1", "PAY-2"],
-                "open_pull_requests": [{"kind": f"plan-{r.rsplit('/', 1)[-1]}"} for r in self.open_plans],
             }
-        if name == "plan_open_pull_request":
-            return {"pull_request": {"pull_request": len(self.calls), "url": "https://gh/pr/x"}}
         if name == "repo_pull_requests":
-            branch = f"sdlc/{ID}/payments" if self.open_impl else "other"
+            branch = BRANCH if self.open_impl else "other"
             return {"pull_requests": [{"number": 9, "branch": branch, "url": "https://gh/pr/9"}]}
         if name == "implementation_open_pull_request":
             if self.refuse_impl:
                 raise StepError("not_found", "push the change with workspace_run first")
-            return {"pull_request": {"pull_request": 11, "url": "https://gh/pr/11"}}
+            out = {"pull_request": {"number": 9, "url": "https://gh/pr/9"}}
+            return {**out, "already_open": True} if self.open_impl else {"pull_request": {"pull_request": 11}}
         if name == "pull_request_comment":
             return {"url": "https://gh/pr/c"}
+        if name == "pull_request_checks":
+            return {
+                "repo": arguments["repo"],
+                "number": arguments["number"],
+                "title": "[agentic-sdlc] Refunds",
+                "state": self.pr_state,
+                "head_branch": self.head,
+                "base_branch": "main",
+                "head_sha": "abc1234",
+                "review_settings": {"jira_min_severity": "major", "max_minor_comments": 1},
+                "checks": [{"name": "gitleaks", "status": "completed", "conclusion": "failure", "summary": "1 leak"}],
+            }
+        if name == "pull_request_files":
+            return {"files": [{"path": "refunds.py", "status": "added", "additions": 2, "patch": "+KEY = 'sk_live'"}]}
+        if name == "pull_request_review":
+            return {"review": {"id": 1, "url": "https://gh/pr/3#review-1"}}
+        if name == "finding_task":
+            return {"raised": True, "key": "PAY-60", "how": "created"}
         raise AssertionError(name)
 
     def named(self, name: str) -> list[dict]:
@@ -106,19 +121,20 @@ class FakeMcp:
 
 @pytest.fixture
 def world():
-    script, mcp = Script(review=[], implementation={}, seen=[]), FakeMcp()
+    script, mcp = Script(implementation={}, review={}, seen=[]), FakeMcp()
     kit = Kit(model=lambda: script, caller=mcp, toolset=lambda only=None: NoTools(), skill=skill)
     return script, mcp, InMemoryRunner(app=adk_app(build_root(kit)))
 
 
-async def run(runner, workflow: str, inputs: dict, message: dict | None = None) -> dict:
+async def run(runner, workflow: str, inputs: dict, message: dict | None = None, subject: str = "org/ctl#12") -> dict:
+    subscription = {"implement": "ci_implement"}.get(workflow, f"ci_{workflow}")
     state = {
         TEAM: "payments",
-        SUBSCRIPTION: f"ci_{workflow}",
-        RUN: f"d-1:ci_{workflow}",
+        SUBSCRIPTION: subscription,
+        RUN: f"d-1:{subscription}",
         WORKFLOW: workflow,
         INPUTS: inputs,
-        EVENT: {"event_source": "github", "delivery_id": "d-1", "subject": "org/ctl#5"},
+        EVENT: {"event_source": "github", "delivery_id": "d-1", "subject": subject},
     }
     session = await runner.session_service.create_session(
         app_name="ci_workflow_agent", user_id=SYSTEM_USER, state=state
@@ -135,108 +151,129 @@ async def run(runner, workflow: str, inputs: dict, message: dict | None = None) 
     return outputs[-1]
 
 
-async def test_a_merged_design_gets_one_reviewed_plan_per_target_repository(world):
+READY = {"status": "ready", "summary": "Adds refund(); PAY-1, PAY-2.", "departures": "Kept the old name."}
+
+
+async def test_a_merged_plan_is_implemented_and_opened(world):
     script, mcp, runner = world
-    mcp.open_plans = ["org/ledger"]  # its plan pull request is open already: not drafted again
-    result = await run(runner, "plan", {"control_id": ID})
-    assert result["status"] == "done" and [p["repo"] for p in result["plans"]] == ["org/payments"]
-    (opened,) = mcp.named("plan_open_pull_request")
-    assert opened["repo"] == "org/payments" and opened["content"].startswith("# PAY-1: plan for org/payments")
-    assert "found nothing serious" in opened["description"]
-    _, _, headers = mcp.calls[0]
-    assert headers["X-SDLC-Subscription"] == "ci_plan" and headers["X-SDLC-Event-Delivery"] == "d-1"
-    roles = [r for r, _ in script.seen]
-    assert roles == ["planner", "reviewer"]
-    planner = next(t for r, t in script.seen if r == "planner")
-    assert "# Design" in planner and "PAY-1" in planner and EVENT_TEXT not in planner  # the state, not the message
-    reviewer = next(t for r, t in script.seen if r == "reviewer")
-    assert "# Refunds" not in reviewer  # the reviewer sees the plan and the design only
-
-
-async def test_serious_review_findings_are_applied_before_the_pull_request(world):
-    script, mcp, runner = world
-    mcp.targets = ["org/payments"]
-    script.review = [
-        {"severity": "major", "location": "Tests", "problem": "No test for PAY-2.", "suggestion": "Add one."}
-    ]
-    result = await run(runner, "plan", {"control_id": ID})
-    (opened,) = mcp.named("plan_open_pull_request")
-    assert (
-        opened["content"] == "# PAY-1: plan for org/payments (revised)"
-        and "1 serious findings applied" in opened["description"]
-    )
-    assert result["status"] == "done"
-    reviser = next(t for r, t in script.seen if r == "reviser")
-    assert "No test for PAY-2." in reviser
-
-
-async def test_no_plan_from_a_design_a_person_did_not_merge(world):
-    script, mcp, runner = world
-    mcp.design_approved = False
-    result = await run(runner, "plan", {"control_id": ID})
-    assert result["code"] == "not_approved" and not mcp.named("plan_open_pull_request") and not script.seen
-    (comment,) = mcp.named("pull_request_comment")
-    assert comment["number"] == 5 and comment["repo"] == "control" and "system account" in comment["body"]
-
-
-async def test_the_run_follows_its_state_not_its_message(world):
-    _, mcp, runner = world
-    result = await run(
-        runner,
-        "plan",
-        {"control_id": ID},
-        message={"workflow": "implement", "inputs": {"control_id": "F-20990101-other"}},
-    )
-    assert result["status"] == "done"
-    assert all(args.get("control_id") == ID for _, args, _ in mcp.calls)
-
-
-async def test_an_approved_plan_is_implemented_and_opened(world):
-    script, mcp, runner = world
-    mcp.plan_approved = True
-    script.implementation = {
-        "status": "ready",
-        "title": "Refunds API",
-        "summary": "Adds refund(); PAY-1, PAY-2.",
-        "departures": "Kept the old name.",
-    }
+    script.implementation = READY
     result = await run(runner, "implement", {"control_id": ID, "repo": "payments"})
-    assert result == {
-        "status": "done",
-        "repo": "org/payments",
-        "pull_request": {"pull_request": 11, "url": "https://gh/pr/11"},
-    }
+    assert result["status"] == "done" and result["repo"] == "org/payments"
     (opened,) = mcp.named("implementation_open_pull_request")
-    assert opened["title"] == "Refunds API" and "Departures from the plan" in opened["description"]
+    assert opened == {"control_id": ID, "repo": "org/payments", "description": opened["description"]}
+    assert "Departures from the plan" in opened["description"]
     implementer = next(t for r, t in script.seen if r == "implementer")
-    assert "# Plan" in implementer and "Read it at ref: feature/" in implementer
+    assert "# Plan" in implementer and "default branch" in implementer and EVENT_TEXT not in implementer
+    _, _, headers = mcp.calls[0]
+    assert headers["X-SDLC-Subscription"] == "ci_implement" and headers["X-SDLC-Event-Delivery"] == "d-1"
 
 
-async def test_a_blocked_or_unpushed_implementation_says_why_on_the_plans_pull_request(world):
+async def test_feedback_revises_the_open_implementation_on_its_branch(world):
     script, mcp, runner = world
-    mcp.plan_approved = True
+    script.implementation = READY
+    mcp.open_impl = True
+    result = await run(runner, "implement", {"control_id": ID, "repo": "payments", "feedback": "Rename refund()."})
+    assert result["status"] == "revised"
+    implementer = next(t for r, t in script.seen if r == "implementer")
+    assert f"Read it at ref: {BRANCH}" in implementer and "Feedback: Rename refund()." in implementer
+
+
+async def test_a_blocked_or_unpushed_implementation_says_why_on_the_features_pull_request(world):
+    script, mcp, runner = world
     script.implementation = {"status": "blocked", "blocked_reason": "The plan names a module that does not exist."}
     result = await run(runner, "implement", {"control_id": ID, "repo": "payments"})
     assert result["status"] == "blocked" and not mcp.named("implementation_open_pull_request")
     (comment,) = mcp.named("pull_request_comment")
-    assert comment["number"] == 7 and "does not exist" in comment["body"]
+    assert comment["number"] == 12 and comment["repo"] == "control" and "does not exist" in comment["body"]
     mcp.refuse_impl, script.implementation = True, {"status": "ready", "summary": "x"}
     again = await run(runner, "implement", {"control_id": ID, "repo": "payments"})
     assert again["status"] == "blocked" and "workspace_run" in again["reason"]
 
 
-async def test_nothing_is_implemented_twice_or_without_an_approved_plan(world):
+async def test_nothing_is_implemented_twice_or_before_the_feature_is_merged(world):
     script, mcp, runner = world
+    mcp.merged = False
     result = await run(runner, "implement", {"control_id": ID, "repo": "payments"})
-    assert result["code"] == "not_approved"
-    mcp.plan_approved, mcp.open_impl = True, True
+    assert result["code"] == "not_approved" and "not merged" in result["reason"]
+    mcp.merged, mcp.open_impl = True, True
     result = await run(runner, "implement", {"control_id": ID, "repo": "payments"})
     assert result["code"] == "already_open" and not script.seen
     assert (await run(runner, "implement", {"control_id": ID, "repo": "elsewhere"}))["code"] == "not_found"
+    assert (await run(runner, "implement", {"control_id": ID}))["code"] == "invalid_run"
+
+
+async def test_the_run_follows_its_state_not_its_message(world):
+    script, mcp, runner = world
+    script.implementation = READY
+    result = await run(
+        runner,
+        "implement",
+        {"control_id": ID, "repo": "payments"},
+        message={"workflow": "security_review", "inputs": {"control_id": "F-20990101-other"}},
+    )
+    assert result["status"] == "done"
+    assert all(args.get("control_id") in (ID, None) for _, args, _ in mcp.calls)
+
+
+SECURITY = {
+    "summary": "A live key is committed.",
+    "findings": [
+        {"severity": "blocker", "location": "refunds.py:1", "problem": "A live key.", "fix": "Use Secret Manager."},
+        {"severity": "minor", "location": "README.md", "problem": "No note on rotation."},
+    ],
+}
+
+
+async def test_a_security_review_comments_inline_and_raises_the_jira_task(world):
+    script, mcp, runner = world
+    script.review = SECURITY
+    result = await run(runner, "security_review", {"control_id": ID}, subject="org/payments#3")
+    assert result["status"] == "done" and result["counts"]["blocker"] == 1 and result["jira"] == "PAY-60"
+    (review,) = mcp.named("pull_request_review")
+    assert review["comments"] == [
+        {"path": "refunds.py", "line": 1, "body": "**blocker**: A live key.\n\nFix: Use Secret Manager."}
+    ]
+    assert "1 blocker, 1 minor" in review["body"] and "README.md" in review["body"]
+    (task,) = mcp.named("finding_task")
+    assert len(task["findings"]) == 2 and task["review_url"].endswith("#review-1")
+    reviewer = next(t for r, t in script.seen if r == "security")
+    assert "+KEY = 'sk_live'" in reviewer and "gitleaks: failure - 1 leak" in reviewer and "# Design" in reviewer
+    assert "# Refunds" in reviewer and EVENT_TEXT not in reviewer
+    assert mcp.named("pull_request_files")[0] == {"repo": "org/payments", "number": 3}
+
+
+async def test_a_quality_review_caps_minor_comments_and_reviews_a_pull_request_of_no_feature(world):
+    script, mcp, runner = world
+    mcp.head = "fix/typo"
+    script.review = {
+        "findings": [
+            {"severity": "minor", "location": "refunds.py:1", "problem": "Name."},
+            {"severity": "minor", "location": "refunds.py:2", "problem": "Docstring."},
+            {"severity": "major", "location": "refunds.py", "problem": "No Jira key in the title."},
+        ]
+    }
+    result = await run(runner, "quality_review", {}, subject="org/payments#4")
+    assert result["counts"] == {"blocker": 0, "major": 1, "minor": 1, "info": 0}  # minors capped at the team's 1
+    assert not mcp.named("feature_status")  # no feature: no design or plan to read
+    (review,) = mcp.named("pull_request_review")
+    assert "Docstring." not in review["body"]
+
+
+async def test_a_closed_pull_request_is_not_reviewed(world):
+    script, mcp, runner = world
+    mcp.pr_state = "closed"
+    result = await run(runner, "security_review", {}, subject="org/payments#3")
+    assert result["code"] == "not_open" and not script.seen and not mcp.named("pull_request_review")
+    assert (await run(runner, "quality_review", {}, subject="not a pull request"))["code"] == "invalid_run"
 
 
 def test_headers_carry_the_run_and_nothing_without_one():
-    state = {TEAM: "payments", SUBSCRIPTION: "ci_plan", RUN: "d:ci_plan", EVENT: {"event_type": "pull_request.closed"}}
+    state = {
+        TEAM: "payments",
+        SUBSCRIPTION: "ci_implement",
+        RUN: "d:ci_implement",
+        EVENT: {"event_type": "pull_request.closed"},
+    }
     headers = mcp_headers(state, None)
     assert headers["X-SDLC-Surface"] == "event_agents" and headers["X-SDLC-Event-Type"] == "pull_request.closed"
     tokens = type("T", (), {"get": lambda self: "id-token"})()
@@ -248,7 +285,7 @@ def test_headers_carry_the_run_and_nothing_without_one():
 
 async def test_the_runtime_takes_only_runs_of_the_system_user():
     app = CiWorkflowApp.__new__(CiWorkflowApp)
-    good = {TEAM: "payments", SUBSCRIPTION: "ci_plan", RUN: "r", WORKFLOW: "plan"}
+    good = {TEAM: "payments", SUBSCRIPTION: "ci_implement", RUN: "r", WORKFLOW: "implement"}
     with pytest.raises(Refused, match="belong to the user system"):
         await app.async_create_session(user_id="ada", state=good)
     with pytest.raises(Refused, match="state may hold only"):

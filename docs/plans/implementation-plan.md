@@ -316,6 +316,11 @@ changing it during a run needs the user's explicit confirmation in chat.
   minor comments). event_agent_mcp's review tools post a comment-only review of the run's own pull request and raise
   one Jira Task per pull request and analysis with the system Jira account (`jira_cloud` machine user, secret
   `SYSTEM_TOKEN_JIRA_CLOUD`), recorded first on the feature's branch; a pull request of no feature raises no task.
+- 5b milestone 4 built (2026-11-29), tested with a scripted model and a faked event_agent_mcp: ci_workflow_agent's
+  `plan` workflow removed; `implement` needs the merged plan, revises the open pull request on `feedback`, and
+  comments on the feature's pull request when blocked; `security_review` and `quality_review` give one reviewer the
+  pull request's patches (up to 120,000 characters), CI checks and the feature's documents, post inline comments on
+  changed lines in a comment-only review, cap minor quality comments, and pass the findings to `finding_task`.
 - 5a milestones:
   1. Configuration (`subscriptions.yaml`, `system.yaml`, `workspace` on repositories, machine users) and the control
      repository logic moved into `libs/`.

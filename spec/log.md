@@ -1,5 +1,9 @@
 ## 2026-11-29
 
+* **Update**: phase 5b milestone 4 built ([DEC-0018](decisions/DEC-0018.md)): ci_workflow_agent's `implement`
+  after the feature's merge with feedback revisions, `security_review` and `quality_review`; skills
+  `review-security-code` and `review-quality-code`; the `plan` workflow removed. CI Workflow Agent and Skill Library
+  concepts updated.
 * **Update**: phase 5b milestone 3 built ([DEC-0018](decisions/DEC-0018.md)): subscription `requesters` and
   `inputs`, the security and quality review subscriptions, team `reviews` settings; event_agent_mcp's review tools;
   GitHub review calls and Jira updates. Event Agent MCP, Connectors, Configuration Registry concepts updated.

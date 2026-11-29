@@ -59,3 +59,7 @@ separate from workflow structure and from access rules.
   and a suggested change. user_agent's tests load each skill with ADK's skill loader.
 - `implementation-plan` and `implementation` ([DEC-0015](../decisions/DEC-0015.md)): ci_workflow_agent's plan per
   target repository and implementation through the Code Workspace.
+- `review-security-code` and `review-quality-code` ([DEC-0018](../decisions/DEC-0018.md)): ci_workflow_agent's
+  reviewers of one pull request (or a plan), returning a summary and findings with a severity (`blocker`, `major`,
+  `minor`, `info`), a `path:line` location, evidence and a fix; CI results are evidence, not repeated. The
+  `implementation-plan` skill is now used by user_agent only.

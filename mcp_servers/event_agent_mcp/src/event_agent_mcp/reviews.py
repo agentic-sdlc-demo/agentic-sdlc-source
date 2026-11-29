@@ -86,6 +86,9 @@ async def pull_request_checks(platform: "Platform", run: "Run", args: dict[str, 
             "head_branch": facts.head_branch,
             "base_branch": facts.base_branch,
             "head_sha": facts.head_sha,
+            "review_settings": _settings(run, ANALYSES[run.subscription.get("workflow")])
+            if run.subscription.get("workflow") in ANALYSES
+            else {},
             "checks": [
                 {"name": c.name, "status": c.status, "conclusion": c.conclusion, "summary": c.summary} for c in checks
             ],

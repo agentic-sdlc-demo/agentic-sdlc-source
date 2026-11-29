@@ -30,8 +30,11 @@ def skills():
     return {s.frontmatter.name: s for s in load_skills_from_dir(SKILLS)}
 
 
+CODE_REVIEWERS = {"review-security-code", "review-quality-code"}  # ci_workflow_agent's (DEC-0018)
+
+
 def test_every_skill_loads_and_is_named_after_its_folder(skills):
-    assert set(skills) == STAGES | REVIEWERS
+    assert set(skills) == STAGES | REVIEWERS | CODE_REVIEWERS
     for name in skills:
         assert (SKILLS / name / "SKILL.md").is_file()
 
@@ -72,3 +75,14 @@ def test_the_design_template_covers_what_fr_sdlc_003_asks_for(skills):
 def test_drafting_skills_never_write_to_jira_or_repositories_before_approval(skills):
     assert "Never create Jira issues" in skills["features-and-stories"].instructions
     assert "only after approval" in skills["design-specification"].instructions
+
+
+def test_code_reviewers_return_findings_the_review_workflows_read(skills):
+    for name in CODE_REVIEWERS:
+        skill = skills[name]
+        block = re.search(r"```json\n(.*?)\n```", skill.instructions, re.S)
+        data = json.loads(block.group(1))
+        assert set(data) == {"summary", "findings"}
+        assert set(data["findings"][0]) == {"severity", "location", "problem", "evidence", "fix"}
+        assert all(level in skill.instructions for level in ("`blocker`", "`major`", "`minor`", "`info`"))
+        assert "never the run that wrote it" in skill.instructions and "do not report it again" in skill.instructions

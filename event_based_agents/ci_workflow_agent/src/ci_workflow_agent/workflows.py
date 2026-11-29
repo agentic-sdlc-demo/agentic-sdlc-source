@@ -1,18 +1,23 @@
-"""ci_workflow_agent's workflows, one ADK graph started per event (FR-SDLC-006, DEC-0013, DEC-0015).
+"""ci_workflow_agent's workflows, one ADK graph started per run (FR-SDLC-006, FR-SDLC-007, FR-SDLC-011, DEC-0018).
 
 The event gateway creates the run's session (team, subscription, workflow, inputs, event) and sends the event as the
-message; the run follows the session's state, never the message's. No step waits for a person: approvals are the
-merges that started the run, checked again by event_agent_mcp before every write.
+message; the run follows the session's state, never the message's. A run is started by an event or by a team
+member's request through the gateway; either way it acts as the system identity and no step waits for a person:
+approvals are the merges, checked again by event_agent_mcp before every write. The user's chat never reaches a run;
+a request adds at most the target repository and the user's feedback.
 
-- `plan` (a design merged into its feature branch): for each target repository without a plan, a drafter writes
-  `plan-<repo>.md` from the design and the code, one fresh-context reviewer reads it, a reviser applies serious
-  findings, and the plan is opened as a pull request into the feature branch.
-- `implement` (a plan merged into its feature branch): an implementer writes the change with tests and builds it in
-  the Code Workspace; when it is ready the implementation pull request is opened into the target repository's
-  feature branch, and when it is blocked the reason is commented on the plan's pull request.
+- `implement` (a feature's pull request merged into main): for one target repository, an implementer writes the
+  plan's change with tests and builds it in the Code Workspace; when it is ready, the pull request
+  `[agentic-sdlc] <feature summary>` is opened from `agentic-sdlc/feature/<control-id>` into the repository's default
+  branch, and when it is blocked the reason is commented on the feature's pull request. With `feedback`, the run is a
+  revision of the open implementation pull request: it changes the same branch as the feedback asks.
+- `security_review` and `quality_review` (a pull request opened or updated): one fresh-context reviewer reads the
+  pull request's changes, its CI checks and, for a feature's pull request, the design, plan and stories; the findings
+  are posted as a review by the machine user (comments only) and those at or above the team's severity are raised as
+  one Jira task.
 
-Deterministic steps call event_agent_mcp directly (sdlc_adk.McpCaller); drafting agents get read-only tools, and the
-implementer also gets workspace_run. Every write is checked and recorded by the server."""
+Deterministic steps call event_agent_mcp directly (sdlc_adk.McpCaller); the implementer and the reviewers get
+read-only tools, and the implementer also gets workspace_run. Every write is checked and recorded by the server."""
 
 import json
 import re
@@ -26,14 +31,22 @@ from google.adk.workflow import START, FunctionNode, Workflow
 from pydantic import BaseModel, Field
 from sdlc_adk import StepError
 
-from ci_workflow_agent.identity import INPUTS, WORKFLOW
+from ci_workflow_agent.identity import EVENT, INPUTS, WORKFLOW
 
 READ_TOOLS = ["control_read_file", "repo_list", "repo_read_file"]
-SERIOUS = ("blocker", "major")
 FENCE = re.compile(r"^```[a-zA-Z]*\n(.*)\n```\s*$", re.S)
-PLAN_READS = {"repo_read_file": 15, "repo_list": 8}
 IMPLEMENT_READS = {"repo_read_file": 40, "repo_list": 15}
-PLAN_REVIEWER = "review-readiness"  # one fresh-context review before the pull request (DEC-0015)
+REVIEW_READS = {"repo_read_file": 20, "repo_list": 8}
+SEVERITIES = ("blocker", "major", "minor", "info")
+REVIEWS = {
+    "security_review": ("security", "review-security-code"),
+    "quality_review": ("quality", "review-quality-code"),
+}
+BRANCH_PREFIX = "agentic-sdlc/feature/"
+SUBJECT = re.compile(r"^(?P<repo>[A-Za-z0-9._-]+/[A-Za-z0-9._-]+)#(?P<number>[0-9]{1,9})$")
+LOCATION = re.compile(r"^(?P<path>[^:\s]+):(?P<line>[0-9]{1,7})$")
+MAX_PATCHES = 120_000  # characters of patches given to a reviewer
+DEFAULT_MINOR = 5
 
 
 @dataclass
@@ -77,6 +90,12 @@ def _inputs(ctx: Context) -> dict[str, str]:
     return value if isinstance(value, dict) else {}
 
 
+def _subject(ctx: Context) -> tuple[str, int] | None:
+    event = ctx.state.get(EVENT)
+    match = SUBJECT.match(str((event or {}).get("subject") or "")) if isinstance(event, dict) else None
+    return (match["repo"], int(match["number"])) if match else None
+
+
 def reading_budget(state_key: str, limits: dict[str, int]):
     """A before-tool callback refusing reads beyond `limits`; the count lives in the run's state."""
 
@@ -94,190 +113,18 @@ def reading_budget(state_key: str, limits: dict[str, int]):
     return check
 
 
-def findings_of(text: Any) -> list[dict[str, str]]:
-    try:
-        data = json.loads(_strip(text))
-        found = data.get("findings") if isinstance(data, dict) else None
-    except (ValueError, TypeError):
-        found = None
-    out = []
-    for f in found if isinstance(found, list) else []:
-        if isinstance(f, dict):
-            severity = f.get("severity") if f.get("severity") in ("blocker", "major", "nit") else "nit"
-            out.append({"severity": severity, **{k: str(f.get(k, "")) for k in ("location", "problem", "suggestion")}})
-    return out
-
-
-DRAFT_RULES = """
-
-You work inside an unattended workflow step: nobody can answer you. Work from the message and what you read with your
-tools (the feature branch is the ref to read); put what you could not settle under Open questions. Your reads are
-limited: read the files that matter, then write. Return only the Markdown document."""
-
-REVIEWER_RULES = """
-
-You review the document in the message, and nothing else. Return only the JSON your instructions describe."""
-
-
 def _start(kit: Kit) -> FunctionNode:
     async def route(ctx: Context, node_input: RunIn):
         workflow = ctx.state.get(WORKFLOW)
-        if workflow not in ("plan", "implement") or not _inputs(ctx).get("control_id"):
-            return _stop(ctx, "the run names no known workflow or feature", "invalid_run")
-        ctx.route = workflow
+        if workflow == "implement" and _inputs(ctx).get("control_id") and _inputs(ctx).get("repo"):
+            ctx.route = workflow
+        elif workflow in REVIEWS and _subject(ctx):
+            ctx.route = workflow
+        else:
+            return _stop(ctx, "the run names no known workflow, feature or pull request", "invalid_run")
         return _inputs(ctx)
 
     return _node(route, "route")
-
-
-# plan ------------------------------------------------------------------------------------------------------------
-
-
-def plan_nodes(kit: Kit, end: FunctionNode) -> tuple[FunctionNode, list]:
-    k = "ci:plan"
-    reads = f"{k}:reads"
-
-    async def status(ctx: Context, node_input: Any):
-        control_id = _inputs(ctx)["control_id"]
-        try:
-            found = await kit.caller.call(ctx, "feature_status", {"control_id": control_id, "include_content": True})
-        except StepError as exc:
-            return _stop(ctx, f"cannot read {control_id}: {exc.message or exc.code}", exc.code)
-        design = found["artifacts"]["design"]
-        if not design.get("approved"):
-            reason = design.get("reason") or "the design is not approved"
-            if design.get("pull_request"):
-                await _comment(kit, ctx, control_id, "control", design["pull_request"], f"No plan: {reason}.")
-            return _stop(ctx, reason, "not_approved")
-        opened = {p["kind"] for p in found.get("open_pull_requests") or [] if p.get("kind", "").startswith("plan-")}
-        queue = [
-            repo
-            for repo, plan in (found.get("plans") or {}).items()
-            if not plan.get("approved") and f"plan-{repo.rsplit('/', 1)[-1]}" not in opened
-        ]
-        ctx.state[f"{k}:queue"], ctx.state[f"{k}:results"] = queue, []
-        ctx.state[f"{k}:context"] = {
-            "control_id": control_id,
-            "branch": found.get("branch"),
-            "jira_keys": found.get("jira_keys") or [],
-            "feature": found["artifacts"]["feature"].get("content", ""),
-            "design": design.get("content", ""),
-        }
-        ctx.route = "next"
-        return {"queued": queue, "already_open": sorted(opened)}
-
-    async def next_(ctx: Context, node_input: Any):
-        queue = list(ctx.state.get(f"{k}:queue") or [])
-        if not queue:
-            ctx.route = "done"
-            return None
-        repo, ctx.state[f"{k}:queue"] = queue[0], queue[1:]
-        ctx.state[f"{k}:repo"], ctx.state[reads] = repo, {}
-        c = ctx.state[f"{k}:context"]
-        ctx.route = "draft"
-        return (
-            f"Repository: {repo}\nRead it at ref: {c['branch']}\nControl ID: {c['control_id']}\n"
-            f"Jira keys: {', '.join(c['jira_keys']) or '-'}\n\n# Feature\n\n{c['feature']}\n\n# Design\n\n{c['design']}"
-        )
-
-    drafter = LlmAgent(
-        name="plan_drafter",
-        model=kit.model(),
-        mode="single_turn",
-        instruction=kit.skill("implementation-plan") + DRAFT_RULES,
-        tools=[kit.toolset(READ_TOOLS)],
-        before_tool_callback=reading_budget(reads, PLAN_READS),
-    )
-
-    async def to_review(ctx: Context, node_input: Any):
-        ctx.state[f"{k}:plan"] = _strip(node_input)
-        design = ctx.state[f"{k}:context"]["design"]
-        return f"# Document to review\n\n{ctx.state[f'{k}:plan']}\n\n# What it must satisfy\n\n{design}"
-
-    reviewer = LlmAgent(
-        name="plan_reviewer",
-        model=kit.reviewer_model(),
-        mode="single_turn",
-        instruction=kit.skill(PLAN_REVIEWER) + REVIEWER_RULES,
-    )
-
-    async def check(ctx: Context, node_input: Any):
-        serious = [f for f in findings_of(node_input) if f["severity"] in SERIOUS]
-        ctx.state[f"{k}:findings"] = serious
-        if not serious:
-            ctx.route = "open"
-            return None
-        ctx.route = "revise"
-        listed = "\n".join(
-            f"- ({f['severity']}, {f['location']}): {f['problem']} -> {f['suggestion']}" for f in serious
-        )
-        return (
-            f"Revise the plan below. Apply these review findings:\n{listed}\n\n"
-            f"Return only the complete revised Markdown plan.\n\n# Plan\n\n{ctx.state[f'{k}:plan']}"
-        )
-
-    reviser = LlmAgent(
-        name="plan_reviser",
-        model=kit.model(),
-        mode="single_turn",
-        instruction=kit.skill("implementation-plan")
-        + "\n\nYou now revise an existing plan as the message asks. Keep everything else. Return only the Markdown.",
-    )
-
-    async def accept(ctx: Context, node_input: Any):
-        ctx.state[f"{k}:plan"] = _strip(node_input)
-        return None
-
-    async def open_(ctx: Context, node_input: Any):
-        c, repo = ctx.state[f"{k}:context"], ctx.state[f"{k}:repo"]
-        findings = ctx.state.get(f"{k}:findings") or []
-        notes = (
-            f"One fresh-context review ({PLAN_REVIEWER}); {len(findings)} serious findings applied."
-            if findings
-            else f"One fresh-context review ({PLAN_REVIEWER}) found nothing serious."
-        )
-        results = list(ctx.state.get(f"{k}:results") or [])
-        try:
-            done = await kit.caller.call(
-                ctx,
-                "plan_open_pull_request",
-                {
-                    "control_id": c["control_id"],
-                    "repo": repo,
-                    "content": ctx.state[f"{k}:plan"],
-                    "description": f"The implementation plan for {repo}. {notes}",
-                },
-            )
-            results.append(
-                {"repo": repo, **(done.get("pull_request") or {}), "already_open": bool(done.get("already_open"))}
-            )
-        except StepError as exc:
-            results.append({"repo": repo, "error": exc.code, "message": exc.message})
-        ctx.state[f"{k}:results"] = results
-        return None
-
-    async def done(ctx: Context, node_input: Any):
-        results = ctx.state.get(f"{k}:results") or []
-        failed = [r for r in results if r.get("error")]
-        return {"status": "failed" if failed else "done", "plans": results}
-
-    status_n, next_n, review_n, check_n = (
-        _node(status, "plan_status"),
-        _node(next_, "plan_next"),
-        _node(to_review, "plan_to_review"),
-        _node(check, "plan_check"),
-    )
-    accept_n, open_n, done_n = _node(accept, "plan_accept"), _node(open_, "plan_open"), _node(done, "plan_done")
-    edges = [
-        (status_n, {"next": next_n, "stop": end}),
-        (next_n, {"draft": drafter, "done": done_n}),
-        (drafter, review_n, reviewer, check_n),
-        (check_n, {"revise": reviser, "open": open_n}),
-        (reviser, accept_n, open_n),
-        (open_n, next_n),
-        (done_n, end),
-    ]
-    return status_n, edges
 
 
 async def _comment(kit: Kit, ctx: Context, control_id: str, repo: str, number: int, body: str) -> None:
@@ -293,8 +140,8 @@ async def _comment(kit: Kit, ctx: Context, control_id: str, repo: str, number: i
 
 IMPLEMENT_RULES = """
 
-You work inside an unattended workflow step: nobody can answer you. Read with your tools at the feature branch, build
-with workspace_run, and end with the JSON your instructions describe."""
+You work inside an unattended workflow step: nobody can answer you. Read with your tools at the ref the message
+names, build with workspace_run, and end with the JSON your instructions describe."""
 
 
 def implement_nodes(kit: Kit, end: FunctionNode) -> tuple[FunctionNode, list]:
@@ -303,37 +150,46 @@ def implement_nodes(kit: Kit, end: FunctionNode) -> tuple[FunctionNode, list]:
 
     async def status(ctx: Context, node_input: Any):
         inputs = _inputs(ctx)
-        control_id, short = inputs["control_id"], inputs.get("repo", "")
+        control_id, short, feedback = inputs["control_id"], inputs.get("repo", ""), inputs.get("feedback", "")
         try:
             found = await kit.caller.call(ctx, "feature_status", {"control_id": control_id, "include_content": True})
         except StepError as exc:
             return _stop(ctx, f"cannot read {control_id}: {exc.message or exc.code}", exc.code)
-        repo = next((r for r in found.get("plans") or {} if r.rsplit("/", 1)[-1].lower() == short.lower()), None)
+        wanted = short.lower()
+        repo = next((r for r in found.get("plans") or {} if wanted in (r.lower(), r.rsplit("/", 1)[-1].lower())), None)
         if repo is None:
             return _stop(ctx, f"{short} is not one of {control_id}'s target repositories", "not_found")
         plan = found["plans"][repo]
-        if not plan.get("approved"):
-            return _stop(ctx, plan.get("reason") or "the plan is not approved", "not_approved")
-        branch = f"sdlc/{control_id}/{repo.rsplit('/', 1)[-1]}"
+        if not plan.get("merged"):
+            return _stop(ctx, plan.get("reason") or "the feature's pull request is not merged", "not_approved")
+        branch = f"{BRANCH_PREFIX}{control_id}"
         try:
             open_prs = (await kit.caller.call(ctx, "repo_pull_requests", {"repo": repo})).get("pull_requests") or []
         except StepError as exc:
             return _stop(ctx, f"cannot list {repo}'s pull requests: {exc.message or exc.code}", exc.code)
         existing = next((p for p in open_prs if p.get("branch") == branch), None)
-        if existing:
+        if existing and not feedback:
             return _stop(ctx, f"the implementation pull request is open already: {existing.get('url')}", "already_open")
+        feature = found["artifacts"]["feature"]
         ctx.state[f"{k}:context"] = {
             "control_id": control_id,
             "repo": repo,
-            "plan_pull_request": plan.get("pull_request"),
-            "branch": found.get("branch"),
+            "feature_pull_request": feature.get("pull_request"),
+            "revision": bool(existing),
         }
         ctx.state[reads] = {}
         ctx.route = "go"
+        ref = branch if existing else "the repository's default branch (leave ref empty)"
+        revision = (
+            f"\n\n# Revision\n\nThe implementation pull request {existing.get('url')} is open on {branch}. Change it "
+            f"as this feedback asks; workspace_run builds on that branch.\n\nFeedback: {feedback}"
+            if existing
+            else (f"\n\nNotes from the requester: {feedback}" if feedback else "")
+        )
         return (
-            f"Repository: {repo}\nRead it at ref: {found.get('branch')}\nControl ID: {control_id}\n"
+            f"Repository: {repo}\nRead it at ref: {ref}\nControl ID: {control_id}\n"
             f"Jira keys: {', '.join(found.get('jira_keys') or []) or '-'}\n\n# Plan\n\n{plan.get('content', '')}\n\n"
-            f"# Design\n\n{found['artifacts']['design'].get('content', '')}"
+            f"# Design\n\n{found['artifacts']['design'].get('content', '')}{revision}"
         )
 
     implementer = LlmAgent(
@@ -360,21 +216,21 @@ def implement_nodes(kit: Kit, end: FunctionNode) -> tuple[FunctionNode, list]:
                 done = await kit.caller.call(
                     ctx,
                     "implementation_open_pull_request",
-                    {
-                        "control_id": c["control_id"],
-                        "repo": c["repo"],
-                        "title": str(report.get("title") or "")[:150] or f"{c['control_id']}: implementation",
-                        "description": description,
-                    },
+                    {"control_id": c["control_id"], "repo": c["repo"], "description": description},
                 )
-                return {"status": "done", "repo": c["repo"], "pull_request": done.get("pull_request")}
+                return {
+                    "status": "revised" if c["revision"] else "done",
+                    "repo": c["repo"],
+                    "pull_request": done.get("pull_request"),
+                    "summary": str(report.get("summary") or "")[:2_000],
+                }
             except StepError as exc:
                 reason = f"the implementation pull request could not be opened: {exc.message or exc.code}"
         else:
             reason = str(report.get("blocked_reason") or "the implementer gave no usable result")
-        if c.get("plan_pull_request"):
+        if c.get("feature_pull_request"):
             await _comment(
-                kit, ctx, c["control_id"], "control", c["plan_pull_request"], f"Implementation stopped: {reason}"
+                kit, ctx, c["control_id"], "control", c["feature_pull_request"], f"Implementation stopped: {reason}"
             )
         return {"status": "blocked", "repo": c["repo"], "reason": reason}
 
@@ -383,22 +239,190 @@ def implement_nodes(kit: Kit, end: FunctionNode) -> tuple[FunctionNode, list]:
     return status_n, edges
 
 
+# security_review and quality_review --------------------------------------------------------------------------------
+
+REVIEW_RULES = """
+
+You work inside an unattended workflow step: nobody can answer you. Review the pull request in the message; read
+other files of the repository with your tools only where the change needs them, at the head branch the message names.
+Return only the JSON your instructions describe."""
+
+
+def findings_of(text: Any) -> tuple[str, list[dict[str, str]]]:
+    """The reviewer's summary and findings, each with a known severity."""
+    try:
+        data = json.loads(_strip(text))
+    except (ValueError, TypeError):
+        data = {}
+    data = data if isinstance(data, dict) else {}
+    found = data.get("findings") if isinstance(data.get("findings"), list) else []
+    out = []
+    for f in found:
+        if isinstance(f, dict) and f.get("problem"):
+            severity = f.get("severity") if f.get("severity") in SEVERITIES else "info"
+            out.append(
+                {"severity": severity, **{k: str(f.get(k) or "") for k in ("location", "problem", "evidence", "fix")}}
+            )
+    out.sort(key=lambda f: SEVERITIES.index(f["severity"]))
+    return str(data.get("summary") or "")[:2_000], out
+
+
+def review_body(analysis: str, summary: str, findings: list[dict[str, str]], inline: set[int]) -> str:
+    counts = {s: sum(1 for f in findings if f["severity"] == s) for s in SEVERITIES}
+    head = ", ".join(f"{n} {s}" for s, n in counts.items() if n) or "no findings"
+    lines = [f"**{analysis.capitalize()} review**: {head}.", ""]
+    if summary:
+        lines += [summary, ""]
+    for i, f in enumerate(findings):
+        where = " (inline)" if i in inline else ""
+        lines.append(f"- **{f['severity']}** `{f['location'] or '-'}`{where}: {f['problem']}")
+        if f["fix"] and i not in inline:
+            lines.append(f"  Fix: {f['fix']}")
+    return "\n".join(lines).strip()
+
+
+def review_nodes(kit: Kit, end: FunctionNode, workflow: str) -> tuple[FunctionNode, list]:
+    analysis, skill_name = REVIEWS[workflow]
+    k = f"ci:{workflow}"
+    reads = f"{k}:reads"
+
+    async def gather(ctx: Context, node_input: Any):
+        repo, number = _subject(ctx)
+        try:
+            pr = await kit.caller.call(ctx, "pull_request_checks", {"repo": repo, "number": number})
+            files = (await kit.caller.call(ctx, "pull_request_files", {"repo": repo, "number": number}))["files"]
+        except StepError as exc:
+            return _stop(ctx, f"cannot read {repo}#{number}: {exc.message or exc.code}", exc.code)
+        if pr.get("state") != "open":
+            return _stop(ctx, f"{repo}#{number} is {pr.get('state') or 'not open'}: nothing to review", "not_open")
+        branch = str(pr.get("head_branch") or "")
+        control_id = _inputs(ctx).get("control_id") or (
+            branch[len(BRANCH_PREFIX) :] if branch.startswith(BRANCH_PREFIX) else ""
+        )
+        feature = ""
+        if control_id:
+            try:
+                found = await kit.caller.call(
+                    ctx, "feature_status", {"control_id": control_id, "include_content": True}
+                )
+                plan = next((p for r, p in (found.get("plans") or {}).items() if r.lower() == repo.lower()), {}).get(
+                    "content", ""
+                )
+                feature = (
+                    f"\n\n# Feature and stories ({', '.join(found.get('jira_keys') or []) or 'no Jira keys'})\n\n"
+                    f"{found['artifacts']['feature'].get('content', '')}\n\n"
+                    f"# Design\n\n{found['artifacts']['design'].get('content', '')}\n\n# Plan for {repo}\n\n{plan}"
+                )
+            except StepError:
+                feature = "\n\n(The feature's design and plan could not be read.)"
+        ctx.state[k] = {
+            "repo": repo,
+            "number": number,
+            "paths": [f["path"] for f in files],
+            "settings": pr.get("review_settings") or {},
+        }
+        ctx.state[reads] = {}
+        ctx.route = "go"
+        patches, used = [], 0
+        for f in files:
+            patch = f.get("patch") or ""
+            if used + len(patch) > MAX_PATCHES:
+                patch = "(patch left out: the review's limit is reached; read the file if it matters)"
+            used += len(patch)
+            patches.append(
+                f"## {f['path']} ({f['status']}, +{f.get('additions', 0)} -{f.get('deletions', 0)})\n\n{patch}"
+            )
+        checks = "\n".join(
+            f"- {c['name']}: {c.get('conclusion') or c.get('status')}"
+            + (f" - {c['summary']}" if c.get("summary") else "")
+            for c in pr.get("checks") or []
+        )
+        return (
+            f"Pull request: {repo}#{number}\nTitle: {pr.get('title', '')}\nHead branch: {branch}\n"
+            f"Base branch: {pr.get('base_branch', '')}\n\n# CI checks of the head commit\n\n{checks or '(none)'}\n\n"
+            f"# Changed files\n\n" + "\n\n".join(patches) + feature
+        )
+
+    reviewer = LlmAgent(
+        name=f"{analysis}_reviewer",
+        model=kit.reviewer_model(),
+        mode="single_turn",
+        instruction=kit.skill(skill_name) + REVIEW_RULES,
+        tools=[kit.toolset(["repo_list", "repo_read_file"])],
+        before_tool_callback=reading_budget(reads, REVIEW_READS),
+    )
+
+    async def post(ctx: Context, node_input: Any):
+        c = ctx.state[k]
+        summary, findings = findings_of(node_input)
+        if analysis == "quality":
+            cap = int(c["settings"].get("max_minor_comments", DEFAULT_MINOR))
+            minor = [i for i, f in enumerate(findings) if f["severity"] == "minor"]
+            findings = [f for i, f in enumerate(findings) if i not in set(minor[cap:])]
+        comments, inline = [], set()
+        for i, f in enumerate(findings):
+            match = LOCATION.match(f["location"])
+            if match and match["path"] in c["paths"] and len(comments) < 40:
+                body = f"**{f['severity']}**: {f['problem']}" + (f"\n\nFix: {f['fix']}" if f["fix"] else "")
+                comments.append({"path": match["path"], "line": int(match["line"]), "body": body})
+                inline.add(i)
+        try:
+            review = await kit.caller.call(
+                ctx,
+                "pull_request_review",
+                {"body": review_body(analysis, summary, findings, inline), "comments": comments},
+            )
+        except StepError as exc:
+            return {"status": "failed", "analysis": analysis, "reason": exc.message or exc.code}
+        url = (review.get("review") or {}).get("url", "")
+        task: dict[str, Any] = {}
+        if findings:
+            try:
+                task = await kit.caller.call(ctx, "finding_task", {"findings": findings, "review_url": url})
+            except StepError as exc:
+                task = {"raised": False, "reason": exc.message or exc.code}
+        return {
+            "status": "done",
+            "analysis": analysis,
+            "repo": c["repo"],
+            "number": c["number"],
+            "counts": {s: sum(1 for f in findings if f["severity"] == s) for s in SEVERITIES},
+            "review": url,
+            "jira": task.get("key") if task.get("raised") else None,
+            "jira_note": task.get("reason") if not task.get("raised") else None,
+        }
+
+    gather_n, post_n = _node(gather, f"{workflow}_gather"), _node(post, f"{workflow}_post")
+    edges = [(gather_n, {"go": reviewer, "stop": end}), (reviewer, post_n, end)]
+    return gather_n, edges
+
+
 def build_root(kit: Kit) -> Workflow:
     async def finish(ctx: Context, node_input: Any):
         return node_input
 
     end = _node(finish, "end")
     route = _start(kit)
-    plan_first, plan_edges = plan_nodes(kit, end)
     implement_first, implement_edges = implement_nodes(kit, end)
+    security_first, security_edges = review_nodes(kit, end, "security_review")
+    quality_first, quality_edges = review_nodes(kit, end, "quality_review")
     return Workflow(
         name="ci_workflow_agent",
-        description="Plans and implements approved designs, one run per event (DEC-0015).",
+        description="Implements merged features and reviews pull requests, one run per event or request (DEC-0018).",
         input_schema=RunIn,
         edges=[
             (START, route),
-            (route, {"plan": plan_first, "implement": implement_first, "stop": end}),
-            *plan_edges,
+            (
+                route,
+                {
+                    "implement": implement_first,
+                    "security_review": security_first,
+                    "quality_review": quality_first,
+                    "stop": end,
+                },
+            ),
             *implement_edges,
+            *security_edges,
+            *quality_edges,
         ],
     )
