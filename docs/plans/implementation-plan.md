@@ -335,7 +335,10 @@ changing it during a run needs the user's explicit confirmation in chat.
 - 5b milestone 7 prepared (2026-11-29): Terraform gives event_agent_mcp `SYSTEM_TOKEN_JIRA_CLOUD` from the existing
   `system-pat-jira` secret, adds the output `event_gateway_url`, and removes the `code-workspace-user` job, its service
   account and the `artifacts/user-runs/` grant; the Code Workspace's user mode is removed from the code. Planned on
-  development (1 to add, 2 to change, 8 to destroy before the new images); not applied.
+  development and applied (2026-11-29, with the images `1dae001bf532` of user_agent_mcp, event_agent_mcp, the Code
+  Workspace, the event gateway, the A2A router and sdlc_ui: 1 added, 6 changed, 8 destroyed); the user_agent engine
+  (with `SDLC_EVENTS_URL`) and the ci_workflow_agent engine redeployed. Next: the system Jira account in the dev
+  `system.yaml`, the configuration published, and the exit gate in DEC-0018.
 - 5a milestones:
   1. Configuration (`subscriptions.yaml`, `system.yaml`, `workspace` on repositories, machine users) and the control
      repository logic moved into `libs/`.

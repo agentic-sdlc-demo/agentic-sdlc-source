@@ -1,6 +1,6 @@
 ## 2026-11-29
 
-* **Update**: phase 5b milestone 7 prepared ([DEC-0018](decisions/DEC-0018.md)): event_agent_mcp gets
+* **Update**: phase 5b milestone 7 applied to development ([DEC-0018](decisions/DEC-0018.md)): event_agent_mcp gets
   `SYSTEM_TOKEN_JIRA_CLOUD`; the `code-workspace-user` job, its service account and user mode retired. Code Workspace
   and Workspace Runner concepts updated.
 * **Update**: phase 5b milestone 6 built ([DEC-0018](decisions/DEC-0018.md)): user_agent's request stages
