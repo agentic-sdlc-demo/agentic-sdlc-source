@@ -186,9 +186,17 @@ changing it during a run needs the user's explicit confirmation in chat.
   - **4a, the design flow in sdlc_ui.** Exit gate: the one above, from sdlc_ui, on a test Jira Cloud project and
     a test GitHub repository. Bitbucket and the Data Center editions are built against their APIs with tests and
     checked on real systems later.
-  - **4b, the A2A router and Gemini Enterprise.** Gemini Enterprise reaches user_agent only with the user's own
-    token, while DEC-0010 switched user tokens off. A decision record on running identity mode `oauth` for that
-    surface next to `caller_token` for sdlc_ui comes first.
+  - **4b, the A2A router and Gemini Enterprise.** [DEC-0017](../../spec/decisions/DEC-0017.md), accepted
+    2026-11-29: one public A2A router for every A2A surface, Gemini Enterprise first. It verifies the user's Google
+    token (issued to a client declared for the surface), then continues the user's user_agent session as a declared
+    caller, as sdlc_ui does; the token stops there. A session from a surface gets the intersection of user_agent's
+    and that surface's tool groups. Exit gate: in DEC-0017. Milestones:
+    1. Configuration: `a2a: true` surfaces and their clients; the origin surface from user_agent to user_agent_mcp
+       and the intersection of tool groups; the surface's name in sdlc_ui's chat list.
+    2. The A2A router: token check, sessions per A2A conversation, streaming, `input-required` for workflow
+       questions, A2A 1.0 with v0.3 for Gemini Enterprise.
+    3. Infrastructure, deployment to development, the Gemini Enterprise registration (the user's) and the exit
+       gate.
 
   Reviewer skills are adapted from EGM's reviewers (google/elephant-goldfish-model, Apache-2.0), with
   attribution.

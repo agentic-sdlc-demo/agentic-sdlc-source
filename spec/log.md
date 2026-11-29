@@ -1,3 +1,10 @@
+## 2026-11-29
+
+* **Update**: [DEC-0017](decisions/DEC-0017.md) accepted: FR-SURF-002, FR-SURF-003, FR-SURF-005 (no longer
+  parked) and FR-IDN-001 changed; phase 4b planned in three milestones.
+* **Create**: [DEC-0017](decisions/DEC-0017.md), proposed: phase 4b, one public A2A router for every A2A surface
+  (Gemini Enterprise first); it verifies the user's Google token and forwards the user as sdlc_ui does.
+
 ## 2026-11-28
 
 * **Update**: phase 5a milestone 10 live on development; the exit gate of [DEC-0016](decisions/DEC-0016.md)

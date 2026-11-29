@@ -6,7 +6,7 @@ tags: [requirement, surfaces]
 status: draft
 x-area: SURF
 x-priority: must
-x-implementation: parked
+x-implementation: planned
 ---
 
 # Statement
@@ -17,6 +17,9 @@ as Microsoft Copilot (through Copilot Studio), through the
 
 # Acceptance criteria
 
+- Each A2A surface is declared in `surfaces.yaml` with `a2a: true` and its tool groups, and its OAuth client IDs
+  per environment under `identity.clients` ([DEC-0017](../../decisions/DEC-0017.md)).
+- A session from a surface gets only the tools in both the `user_agent` surface's and that surface's tool groups.
 - Each third-party surface is declared in configuration with a name and its own OAuth client. A token
   issued to an undeclared client is refused.
 - The surface obtains the user's token by the OAuth 2.0 authorization-code flow against Google, so the
@@ -31,7 +34,8 @@ as Microsoft Copilot (through Copilot Studio), through the
 
 # Notes
 
-- Parked: Gemini Enterprise is the only AI surface for now; Microsoft Copilot and other third-party surfaces are enabled later.
+- Gemini Enterprise is the first A2A surface; Copilot Studio is declared once it is enabled, through the same router
+  ([DEC-0017](../../decisions/DEC-0017.md), 2026-11-29).
 - Coding harnesses use user_agent_mcp directly instead: [FR-SURF-006](FR-SURF-006.md).
 - Copilot Studio cannot call a connected agent that requires user sign-in from a main agent that uses
   generic OAuth 2.0 token passthrough; such Copilot agents must use another authentication setup.

@@ -20,6 +20,8 @@ The system shall authenticate users as Google accounts in the organisation's Clo
 - The platform accepts only Google-issued tokens that belong to an account of the organisation's Cloud Identity account and were issued to one of the platform's own OAuth clients.
 - A request without a valid token gets 401 on every endpoint except health checks and public metadata.
 - A user has the same stable user ID, the Google account ID, on every surface.
+- A2A surfaces' tokens are verified at the A2A router; behind it, and behind sdlc_ui, the user is forwarded between
+  declared services ([DEC-0010](../../decisions/DEC-0010.md), [DEC-0017](../../decisions/DEC-0017.md)).
 
 # Notes
 

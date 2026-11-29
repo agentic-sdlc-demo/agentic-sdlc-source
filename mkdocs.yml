@@ -251,6 +251,7 @@ nav:
       - "DEC-0014 Private Bitbucket knowledge sources: the git source declares how its read token signs in": decisions/DEC-0014.md
       - "DEC-0015 Phase 5a: a merged design starts ci_workflow_agent through a public, signature-verified event gateway; plans and implementation pull requests on the feature branches, built in the Code Workspace": decisions/DEC-0015.md
       - "DEC-0016 Plan and implement run in user_agent with the user; sdlc_ui simulates events for the event agents until webhooks are set up": decisions/DEC-0016.md
+      - "DEC-0017 Phase 4b: one public A2A router for every A2A surface; it verifies the user's Google token and forwards the user as sdlc_ui does": decisions/DEC-0017.md
   - Traceability: traceability.md
   - Change log: log.md
   - Docs:
