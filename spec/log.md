@@ -1,5 +1,8 @@
 ## 2026-11-29
 
+* **Update**: phase 5b milestone 2 built ([DEC-0018](decisions/DEC-0018.md)): user_agent commits the design and
+  the plans on the user's approval in chat and opens the feature's pull request (`finalize_feature`); its user
+  implementation stages are retired. User Agent concept updated.
 * **Update**: phase 5b milestone 1 built ([DEC-0018](decisions/DEC-0018.md)): one
   `agentic-sdlc/feature/<control-id>` branch per feature, approvals in chat, the feature's pull request into main;
   `ci_plan` removed and `ci_implement` started by the feature's merge; Control Repository, user_agent_mcp, Code

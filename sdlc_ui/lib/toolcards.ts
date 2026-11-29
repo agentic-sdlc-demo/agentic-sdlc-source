@@ -25,6 +25,9 @@ const WORKFLOWS: Record<string, string> = {
   design_specification: "Design specification",
   publish_feature: "Add to Jira",
   hand_off_design: "Hand off the design",
+  implementation_plan: "Implementation plan",
+  hand_off_plan: "Commit the plan",
+  finalize_feature: "Finalize the feature",
 };
 
 // error codes from user_agent_mcp and the connectors, in words
@@ -32,7 +35,7 @@ const ERRORS: Record<string, string> = {
   constraint_denied: "not one of your team's systems",
   team_run_required: "needs a chat for one of your teams",
   not_connected: "connect this system first (Connections page)",
-  not_approved: "not approved yet: the pull request on the control repository must be merged first",
+  not_approved: "not approved yet: approve it in chat, or have the feature's pull request merged",
   already_done: "already done",
   partly_done: "partly done earlier",
   downstream_not_found: "not found",
@@ -147,7 +150,7 @@ function workflow(name: string, args: Json, out: Json | null, running: boolean):
   add("Approved by", out?.approved_by);
   add("Epic", (out?.epic as Json | undefined)?.key ? `${str((out?.epic as Json).key)}${(out?.epic as Json).created ? " (created)" : ""}` : undefined);
   add("Feature branch", out?.branch);
-  if (out?.target_branches && typeof out.target_branches === "object") add("Target branches", Object.keys(out.target_branches as Json));
+  add("Target repositories", out?.target_repositories);
   if (Array.isArray(out?.reused) && (out?.reused as unknown[]).length) add("Reused open issues", out?.reused);
   add("Linked to", out?.jira_feature_linked);
   add("Target repositories", out?.repositories);
@@ -163,7 +166,8 @@ function workflow(name: string, args: Json, out: Json | null, running: boolean):
     const made = `${str((out?.feature as Json | undefined)?.key)} with ${plural(list(out?.stories).length, "story", "stories")}`;
     detail = `${made}${epic ? ` under ${epic}` : ""}${branch ? ` · ${branch}` : ""}`;
   }
-  if (outcome === "handed_off") detail = `handed off ${str(out?.control_id)}`;
+  if (outcome === "committed") detail = `committed to ${str(out?.branch) || str(out?.control_id)}`;
+  if (outcome === "approved") detail = `${str(out?.control_id)} approved${out?.approved_by ? ` by ${str(out.approved_by)}` : ""}`;
   if (outcome === "stopped") detail = `stopped: ${clip(str(out?.reason), 120)}`;
   return {
     label: WORKFLOWS[name],
@@ -235,23 +239,30 @@ function tool(name: string, args: Json, out: Json | null, running: boolean): Par
         label: "Opened the feature branch",
         detail: running ? str(args.summary) : `${str(o.branch)}${o.already_open ? " (already open)" : ""}`,
       };
-    case "feature_target_branches": {
-      const repos = (o.repositories ?? {}) as Record<string, unknown>;
+    case "feature_targets":
+      return { label: "Recorded the target repositories", detail: running ? "" : list(o.repositories).map(str).join(", ") };
+    case "control_publish":
+    case "plan_publish":
       return {
-        label: "Opened the feature branch on target repositories",
-        detail: running ? "" : Object.entries(repos).map(([r, how]) => `${r} (${str(how)})`).join(", "),
+        label: name === "plan_publish" ? "Committed the plan" : "Committed the design",
+        detail: running ? str(args.repo || args.control_id) : `${str(o.path)} on ${str(o.branch)}`,
       };
-    }
-    case "control_publish": {
+    case "feature_finalize": {
       const pr = o.pull_request as Json | undefined;
-      return { label: "Opened a pull request for approval", detail: running ? str(args.kind) : `${str(o.kind)} of ${str(o.control_id)} on the control repository`, ...(https(pr?.url) ? { link: { href: https(pr?.url) as string, label: "Open the pull request" } } : {}) };
+      return {
+        label: "Opened the feature's pull request",
+        detail: running ? str(args.control_id) : `${str(o.title) || str(o.control_id)} into ${str(pr?.base) || "main"}${o.already_open ? " (already open)" : ""}`,
+        ...(https(pr?.url) ? { link: { href: https(pr?.url) as string, label: "Open the pull request" } } : {}),
+      };
     }
     case "control_status": {
       const artifacts = (o.artifacts ?? {}) as Record<string, Json>;
       const facts = Object.entries(artifacts).map(([kind, a]) => [
         kind,
-        a.approved ? `approved${a.merged_by ? ` by ${str(a.merged_by)}` : ""}` : a.published ? "published, not approved" : "not published",
+        a.merged ? `merged${a.merged_by ? ` by ${str(a.merged_by)}` : ""}` : a.approved ? "approved in chat" : a.published ? "published, not approved" : "not published",
       ]) as [string, string][];
+      const featurePr = o.feature_pull_request as Json | undefined;
+      if (featurePr?.state) facts.push(["feature pull request", str(featurePr.state).replace(/_/g, " ")]);
       for (const w of list(o.writes)) facts.push([str(w.action).replace(/_/g, " "), str((w.results as Json | undefined)?.feature) || str(w.error)]);
       return { label: "Checked the control repository", detail: str(o.control_id || args.control_id || args.jira_key), facts };
     }

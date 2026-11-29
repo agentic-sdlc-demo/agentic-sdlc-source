@@ -37,14 +37,11 @@ class Script(BaseLlm):
     model: str = "script"
     calls: dict[str, tuple[str, dict]] = {}
     design_findings: list[list[dict]] = []  # per review round, review-design's findings
-    implementation: dict = {"status": "ready", "title": "Refunds API", "summary": "Adds refund().", "departures": ""}
     seen: list[tuple[str, list[str]]] = []
 
     def role(self, instruction: str) -> str:
         if instruction.startswith("You are user_agent"):
             return "chat"
-        if "The build tool here is workspace_build" in instruction:
-            return "implementer"
         if "You now revise" in instruction:
             return "reviser"
         if "Draft from the message" in instruction:
@@ -66,17 +63,6 @@ class Script(BaseLlm):
                 part = types.Part(function_call=types.FunctionCall(name=name, args=args))
             else:
                 part = types.Part(text="noted")
-        elif role == "implementer":
-            answered = any(p.function_response for c in llm_request.contents for p in c.parts or [])
-            if not answered:
-                changes = [{"path": "pkg/refunds.py", "content": f"round {len(self.seen)}"}]
-                call = types.FunctionCall(
-                    name="workspace_build",
-                    args={"control_id": "F-20261125-refunds", "repo": "org/payments", "changes": changes},
-                )
-                part = types.Part(function_call=call)
-            else:
-                part = types.Part(text=json.dumps(self.implementation))
         elif role == "drafter":
             part = types.Part(text="```markdown\n# Feature: Refunds\n\n## User stories\n```")
         elif role == "reviser":
@@ -95,26 +81,6 @@ class NoTools(BaseToolset):
         return []
 
 
-BUILDS: list[dict] = []
-
-
-async def workspace_build(control_id: str, repo: str, changes: list[dict]) -> dict:
-    """The Code Workspace, faked: passes every change."""
-    BUILDS.append({"control_id": control_id, "repo": repo, "changes": changes})
-    return {"ok": True, "built": True, "steps": [{"name": "test", "command": "pytest", "exit_code": 0, "seconds": 1}]}
-
-
-class BuildTools(BaseToolset):
-    def __init__(self, only):
-        super().__init__()
-        self.only = only or []
-
-    async def get_tools(self, readonly_context=None):
-        from google.adk.tools import FunctionTool
-
-        return [FunctionTool(workspace_build)] if "workspace_build" in self.only else []
-
-
 class FakeMcp:
     """user_agent_mcp as the workflows see it: records each call with the run's team."""
 
@@ -125,6 +91,7 @@ class FakeMcp:
         self.open = False
         self.jira_refuses = False
         self.plan_approved = False
+        self.feature_merged = False
         self.saved: dict[str, str] = {}
 
     async def call(self, ctx: Any, name: str, arguments: dict | None = None) -> dict:
@@ -136,24 +103,23 @@ class FakeMcp:
                 raise StepError("forbidden", "not a member of that team")
             return {"team": team, "teams": {team: {"repositories": [{"repo": "org/payments", "default": True}]}}}
         if name == "control_publish":
-            control_id = arguments.get("control_id") or "F-20261125-refunds"
-            pr = {"number": 1, "url": "https://gh/pr/1", "branch": "b"}
-            return {"control_id": control_id, "pull_request": pr, **({"already_open": True} if self.open else {})}
+            control_id = arguments["control_id"]
+            branch = f"agentic-sdlc/feature/{control_id}"
+            return {"control_id": control_id, "kind": "design", "branch": branch, "commit": "c2"}
         if name == "control_status":
-            approval = {"path": "p", "published": True, "approved": self.approved}
+            approval = {"path": "p", "published": True, "approved": self.approved, "merged": self.feature_merged}
             if self.approved:
-                approval |= {"merged_by": "grace", "commit": "c1"}
+                approval |= {"approved_in": "chat", "commit": "c1"}
             else:
-                approval["reason"] = "the pull request is not merged"
+                approval["reason"] = "design.md has no recorded approval"
             writes = [{"action": "create_feature", "results": {"feature": "PAY-1"}}] if self.jira_recorded else []
             plan = {"path": "pp", "published": True, "approved": self.plan_approved, "content": "# Plan"}
-            if not self.plan_approved:
-                plan["reason"] = "the pull request is not merged"
-            else:
-                plan["merged_by"] = "grace"
+            plan["merged"] = self.plan_approved and self.feature_merged
+            pr = {"state": "merged", "merged_by": "grace"} if self.feature_merged else {"state": "open", "number": 4}
             return {
                 "control_id": "F-20261125-refunds",
-                "branch": "feature/F-20261125-refunds",
+                "branch": "agentic-sdlc/feature/F-20261125-refunds",
+                "feature_pull_request": pr,
                 "plans": {"org/payments": plan},
                 "target_repositories": ["org/payments"],
                 "jira_keys": ["PAY-1", "PAY-2"],
@@ -168,9 +134,16 @@ class FakeMcp:
             return {"issues": [{"key": "PAY-5", "summary": "Payments 2027", "url": "https://x/PAY-5"}]}
         if name == "feature_open":
             control_id = arguments.get("control_id") or "F-20261126-refunds"
-            return {"control_id": control_id, "branch": f"feature/{control_id}"}
-        if name == "feature_target_branches":
-            return {"control_id": arguments["control_id"], "repositories": {"org/payments": "created"}}
+            return {"control_id": control_id, "branch": f"agentic-sdlc/feature/{control_id}"}
+        if name == "feature_targets":
+            return {"control_id": arguments["control_id"], "repositories": ["org/payments"]}
+        if name == "feature_finalize":
+            pr = {"pull_request": 4, "url": "https://gh/pr/4", "base": "main"}
+            return {
+                "control_id": arguments["control_id"],
+                "pull_request": pr,
+                **({"already_open": True} if self.open else {}),
+            }
         if name == "jira_get_issue":
             return {"key": "PAY-1", "status": "In Design", "stories": []}
         if name == "jira_create_feature":
@@ -187,8 +160,8 @@ class FakeMcp:
         if name == "jira_link_design":
             return {"feature": "PAY-1"}
         if name == "plan_publish":
-            pr = {"repo": arguments["repo"], "pull_request": 7, "url": "https://gh/pr/7"}
-            return {"control_id": arguments["control_id"], "repo": arguments["repo"], "pull_request": pr}
+            branch = f"agentic-sdlc/feature/{arguments['control_id']}"
+            return {"control_id": arguments["control_id"], "repo": arguments["repo"], "branch": branch}
         if name == "artifact_save":
             self.saved[arguments["name"]] = arguments["content"]
             return {"name": arguments["name"], "version": 1}
@@ -196,8 +169,6 @@ class FakeMcp:
             if arguments["name"] not in self.saved:
                 raise StepError("not_found", "no such artifact")
             return {"name": arguments["name"], "content": self.saved[arguments["name"]]}
-        if name == "implementation_publish":
-            return {"pull_request": {"pull_request": 11, "url": "https://gh/pr/11"}, "commit": "k1"}
         raise AssertionError(name)
 
     def names(self) -> list[str]:
@@ -207,8 +178,7 @@ class FakeMcp:
 @pytest.fixture
 def world():
     script, mcp = Script(calls={}, design_findings=[], seen=[]), FakeMcp()
-    BUILDS.clear()
-    kit = Kit(model=lambda: script, caller=mcp, toolset=lambda only=None: BuildTools(only), skill=skill)
+    kit = Kit(model=lambda: script, caller=mcp, toolset=lambda only=None: NoTools(), skill=skill)
     chat = LlmAgent(name="user_agent", model=script, instruction=INSTRUCTION, tools=build_workflows(kit))
     runner = InMemoryRunner(app=adk_app(chat))
     return script, mcp, runner
@@ -324,19 +294,23 @@ async def test_a_design_from_the_users_own_feature_checks_nothing(world):
     assert done["status"] == "drafted" and mcp.names() == ["team_systems"]
 
 
-async def test_handing_off_a_design_links_it_to_the_jira_feature_after_the_merge(world):
+async def test_a_design_is_committed_on_the_users_yes_and_linked_to_the_jira_feature(world):
     script, mcp, runner = world
     script.calls["hand it off"] = (
         "hand_off_design",
         {"team": "payments", "content": "# Design", "control_id": "F-20261125-refunds"},
     )
     session = await start(runner)
-    ((interrupt, _),) = (await turn(runner, session, text="hand it off"))["requests"]
-    mcp.approved = True
-    done = (await turn(runner, session, answer=(interrupt, "merged")))["results"]["hand_off_design"]
-    assert done["status"] == "handed_off" and done["jira_feature_linked"] == "PAY-1"
+    ((interrupt, request),) = (await turn(runner, session, text="hand it off"))["requests"]
+    assert request["payload"]["kind"] == "artifact_approval" and "control_publish" not in mcp.names()
+    done = (await turn(runner, session, answer=(interrupt, "yes")))["results"]["hand_off_design"]
+    assert done["status"] == "committed" and done["jira_feature_linked"] == "PAY-1"
+    assert done["branch"] == "agentic-sdlc/feature/F-20261125-refunds"
     publish = next(args for name, args, _ in mcp.calls if name == "control_publish")
     assert publish["kind"] == "design" and publish["control_id"] == "F-20261125-refunds"
+    ((interrupt, _),) = (await turn(runner, session, text="hand it off"))["requests"]
+    stopped = (await turn(runner, session, answer=(interrupt, "no")))["results"]["hand_off_design"]
+    assert stopped["code"] == "not_approved" and mcp.names().count("control_publish") == 1
 
 
 async def test_the_mcp_caller_sends_the_sessions_user_and_team_and_maps_refusals():
@@ -435,9 +409,9 @@ async def test_the_user_approves_the_feature_and_its_epic_then_branches_and_jira
 
     done = (await turn(runner, session, answer=(interrupt, {"approve": True, "epic": "PAY-5"})))["results"]
     result = done["publish_feature"]
-    assert result["status"] == "done" and result["branch"] == "feature/F-20261126-refunds"
-    assert result["epic"]["key"] == "PAY-5" and result["target_branches"] == {"org/payments": "created"}
-    assert mcp.names()[2:] == ["feature_open", "jira_create_feature", "feature_target_branches"]
+    assert result["status"] == "done" and result["branch"] == "agentic-sdlc/feature/F-20261126-refunds"
+    assert result["epic"]["key"] == "PAY-5" and result["target_repositories"] == ["org/payments"]
+    assert mcp.names()[2:] == ["feature_open", "jira_create_feature", "feature_targets"]
     created = next(args for name, args, _ in mcp.calls if name == "jira_create_feature")
     assert created["epic"] == {"key": "PAY-5"} and created["stories"][0]["story_points"] == 3
 
@@ -498,12 +472,12 @@ async def test_a_design_hand_off_needs_its_opened_feature(world):
     assert stopped["code"] == "no_feature" and "control_publish" not in mcp.names()
 
 
-# The implementation plan and the implementation with the user (DEC-0016) ----------------------------------------
+# The implementation plan with the user, and the feature's pull request (DEC-0018) ---------------------------------
 
 ID = "F-20261125-refunds"
 
 
-async def test_a_plan_is_drafted_only_from_a_merged_design_and_reviewed_by_the_readiness_reviewer(world):
+async def test_a_plan_is_drafted_only_from_an_approved_design_and_reviewed_by_the_readiness_reviewer(world):
     script, mcp, runner = world
     script.calls["plan it"] = ("implementation_plan", {"team": "payments", "control_id": ID})
     session = await start(runner)
@@ -516,12 +490,12 @@ async def test_a_plan_is_drafted_only_from_a_merged_design_and_reviewed_by_the_r
     assert "# Design: Refunds" in drafter[-1] and "PAY-2" in drafter[-1]
     reviewers = [texts for role, texts in script.seen if role.startswith("review")]
     assert len(reviewers) == 1  # one fresh-context reviewer (review-readiness)
-    mcp.plan_approved = True
+    mcp.plan_approved = mcp.feature_merged = True
     again = (await turn(runner, session, text="plan it"))["results"]["implementation_plan"]
     assert again["code"] == "already_done"
 
 
-async def test_handing_off_a_plan_waits_for_a_persons_merge(world):
+async def test_a_plan_is_committed_on_the_users_yes(world):
     script, mcp, runner = world
     script.calls["propose it"] = (
         "hand_off_plan",
@@ -529,50 +503,24 @@ async def test_handing_off_a_plan_waits_for_a_persons_merge(world):
     )
     session = await start(runner)
     ((interrupt, request),) = (await turn(runner, session, text="propose it"))["requests"]
-    assert request["payload"]["kind"] == "merge_wait"
+    assert request["payload"]["kind"] == "artifact_approval" and "org/payments" in request["message"]
+    assert "plan_publish" not in mcp.names()
+    done = (await turn(runner, session, answer=(interrupt, "yes")))["results"]["hand_off_plan"]
+    assert done["status"] == "committed" and done["branch"] == f"agentic-sdlc/feature/{ID}"
+    assert "finalize_feature" in done["next"] and mcp.names().count("plan_publish") == 1
+
+
+async def test_the_feature_pull_request_waits_for_a_persons_merge(world):
+    script, mcp, runner = world
+    script.calls["it is final"] = ("finalize_feature", {"team": "payments", "control_id": ID, "description": "Why."})
+    session = await start(runner)
+    ((interrupt, request),) = (await turn(runner, session, text="it is final"))["requests"]
+    assert request["payload"]["kind"] == "merge_wait" and request["payload"]["pull_request"]["pull_request"] == 4
+    finalize = next(args for name, args, _ in mcp.calls if name == "feature_finalize")
+    assert finalize == {"control_id": ID, "description": "Why."}
     ((interrupt, request),) = (await turn(runner, session, answer=(interrupt, "merged")))["requests"]
     assert "Not approved yet" in request["message"]  # not merged yet: back to waiting
-    mcp.plan_approved = True
-    done = (await turn(runner, session, answer=(interrupt, "merged")))["results"]["hand_off_plan"]
+    mcp.feature_merged = True
+    done = (await turn(runner, session, answer=(interrupt, "merged")))["results"]["finalize_feature"]
     assert done["status"] == "approved" and done["approved_by"] == "grace"
-    assert mcp.names().count("plan_publish") == 1
-
-
-async def test_an_approved_plan_is_built_shown_revised_kept_and_opened_as_the_user(world):
-    script, mcp, runner = world
-    script.calls["implement it"] = ("implementation", {"team": "payments", "control_id": ID, "repo": "payments"})
-    script.calls["open it"] = ("open_implementation", {"team": "payments", "control_id": ID, "repo": "org/payments"})
-    session = await start(runner)
-    refused = (await turn(runner, session, text="implement it"))["results"]["implementation"]
-    assert refused["code"] == "not_approved" and not BUILDS
-    mcp.plan_approved = True
-    ((interrupt, request),) = (await turn(runner, session, text="implement it"))["requests"]
-    shown = request["payload"]
-    assert shown["kind"] == "implementation_review" and shown["files"] == ["pkg/refunds.py"]
-    assert shown["build"]["ok"] is True and shown["title"] == "Refunds API"
-    implementer = next(texts for role, texts in script.seen if role == "implementer")
-    assert "# Plan" in implementer[-1] and "Read it at ref: feature/" in implementer[-1]
-    ((interrupt, _),) = (await turn(runner, session, answer=(interrupt, "add a test for partial refunds")))["requests"]
-    second = [texts for role, texts in script.seen if role == "implementer"][-1]
-    assert "add a test for partial refunds" in " ".join(second) and "The change so far" in " ".join(second)
-    kept = (await turn(runner, session, answer=(interrupt, "ok")))["results"]["implementation"]
-    assert kept["status"] == "built" and kept["artifact"] == f"implementation-{ID}-payments.json" and len(BUILDS) == 2
-    saved = json.loads(mcp.saved[kept["artifact"]])
-    assert saved["changes"] == BUILDS[-1]["changes"]  # the change last built is the one kept
-    opened = (await turn(runner, session, text="open it"))["results"]["open_implementation"]
-    assert opened["status"] == "opened" and opened["pull_request"]["pull_request"] == 11
-    publish = next(args for name, args, _ in mcp.calls if name == "implementation_publish")
-    assert publish["changes"] == BUILDS[-1]["changes"] and publish["title"] == "Refunds API"
-
-
-async def test_a_blocked_implementation_keeps_nothing(world):
-    script, mcp, runner = world
-    mcp.plan_approved = True
-    script.implementation = {"status": "blocked", "blocked_reason": "The plan names a module that does not exist."}
-    script.calls["implement it"] = ("implementation", {"team": "payments", "control_id": ID, "repo": "org/payments"})
-    session = await start(runner)
-    done = (await turn(runner, session, text="implement it"))["results"]["implementation"]
-    assert done["status"] == "blocked" and "does not exist" in done["reason"] and not mcp.saved
-    script.calls["open it"] = ("open_implementation", {"team": "payments", "control_id": ID, "repo": "org/payments"})
-    nothing = (await turn(runner, session, text="open it"))["results"]["open_implementation"]
-    assert nothing["code"] == "not_found" and "implementation_publish" not in mcp.names()
+    assert mcp.names().count("feature_finalize") == 1

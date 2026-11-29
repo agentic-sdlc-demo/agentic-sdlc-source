@@ -190,6 +190,15 @@ function Question({ args, respond, result }: { args: Args; respond: Respond; res
             Stay in {payload.from}
           </button>
         </div>
+      ) : payload.kind === "artifact_approval" ? (
+        <div className="actions">
+          <button type="button" className="primary" onClick={() => respond?.("yes")} disabled={!respond}>
+            Approve and commit
+          </button>
+          <button type="button" onClick={() => respond?.("no")} disabled={!respond}>
+            Not yet
+          </button>
+        </div>
       ) : payload.kind === "merge_wait" ? (
         <div className="actions">
           {link && (

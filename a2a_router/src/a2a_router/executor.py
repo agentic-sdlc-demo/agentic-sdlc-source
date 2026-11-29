@@ -40,7 +40,7 @@ HINTS = {
     "team_scope": "Reply yes or no.",
     "merge_wait": "Reply 'merged' once a person has merged it, or 'cancel'.",
     "feature_approval": "Reply 'yes' with the epic's key (or 'create' for the proposed epic), or 'no'.",
-    "implementation_review": "Reply 'ok' to keep the change, or say what to change.",
+    "artifact_approval": "Reply 'yes' to approve and commit it, or 'no'.",
 }
 
 
@@ -61,11 +61,6 @@ def question_text(call: dict[str, Any], sdlc_ui_url: str, session_id: str) -> st
         proposed = (payload.get("proposed_epic") or {}).get("summary")
         if proposed:
             lines.append(f"Proposed epic: {proposed}")
-    elif kind == "implementation_review":
-        files = ", ".join(payload.get("files") or [])
-        lines.append(f"{payload.get('title') or ''}: {payload.get('summary') or ''}".strip(": "))
-        if files:
-            lines.append(f"Files: {files}")
     if kind in HINTS:
         lines.append(HINTS[kind])
     text = "\n".join(lines)

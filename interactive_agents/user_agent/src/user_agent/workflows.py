@@ -127,11 +127,8 @@ class PublishFeatureIn(BaseModel):
 class HandOffIn(BaseModel):
     team: str
     content: str = Field(description="The design specification as reviewed (Markdown).")
-    control_id: str = Field("", description="The published feature it is for.")
-    feature: str = Field("", description="Or the feature's Markdown, when the feature is not published.")
-    summary: str = ""
+    control_id: str = Field("", description="The approved feature it is for.")
     jira_keys: list[str] = Field(default_factory=list)
-    description: str = ""
 
 
 class ReviewIn(BaseModel):
@@ -616,6 +613,29 @@ def merge_gate(kit: Kit, p: str, kind: str, found_of: Callable[[Context, dict], 
     return _node(wait, f"{p}_wait_for_merge"), _node(check, f"{p}_check_approval")
 
 
+def approval_gate(p: str, question: Callable[[dict], str]):
+    """ask -> decide: the user's approval in chat of an artifact before it is committed (DEC-0018). `ask` keeps the
+    workflow's input under `sdlc_wf:<p>:input`; a yes routes `approved`, anything else stops with nothing written."""
+    key = f"sdlc_wf:{p}:input"
+
+    async def ask(ctx: Context, node_input: Any):
+        data = node_input.model_dump() if isinstance(node_input, BaseModel) else dict(node_input)
+        ctx.state[key] = data
+        yield RequestInput(
+            message=question(data) + " On your yes I commit it as you; nothing goes to main until a person merges the "
+            "feature's pull request.",
+            payload={"kind": "artifact_approval", "control_id": data.get("control_id"), "repo": data.get("repo")},
+        )
+
+    async def decide(ctx: Context, node_input: Any):
+        if not _yes(node_input):
+            return _stop(ctx, "the user did not approve it; nothing was written", "not_approved")
+        ctx.route = "approved"
+        return ctx.state[key]
+
+    return _node(ask, f"{p}_ask_approval"), _node(decide, f"{p}_decide")
+
+
 def _choice(value: Any) -> dict[str, Any]:
     """The user's answer to the feature approval: {"approve": bool, "epic": key, "create_epic": bool}, from the card
     (an object) or from text ("yes", "no", "PAY-5", "create")."""
@@ -639,10 +659,10 @@ def _choice(value: Any) -> dict[str, Any]:
 
 
 def publish_feature(kit: Kit) -> Workflow:
-    """DEC-0013: the user approves the feature and its stories in chat and chooses the epic (an open one, or the
-    proposed one, created on their yes); then the feature branch opens on the control repository with the approval
-    recorded, the Jira issues are created under the epic (Epic, Feature, User Stories as sub-tasks, reusing open
-    ones), and the feature branch opens on the target repositories."""
+    """DEC-0013, DEC-0018: the user approves the feature and its stories in chat and chooses the epic (an open one,
+    or the proposed one, created on their yes); then the feature's branch `agentic-sdlc/feature/<control-id>` opens
+    on the control repository with the approval recorded, the Jira issues are created under the epic (Epic, Feature,
+    User Stories as sub-tasks, reusing open ones), and the target repositories are recorded on the branch."""
     p = "publish_feature"
     key = f"sdlc_wf:{p}:state"
 
@@ -758,10 +778,10 @@ def publish_feature(kit: Kit) -> Workflow:
         if state["input"].get("repositories"):
             args["repositories"] = state["input"]["repositories"]
         try:
-            out = await kit.caller.call(ctx, "feature_target_branches", args)
+            out = await kit.caller.call(ctx, "feature_targets", args)
         except StepError as exc:
             return {
-                **_stop(ctx, f"Jira is done; the target branches failed: {exc.message or exc.code}", exc.code),
+                **_stop(ctx, f"Jira is done; recording the targets failed: {exc.message or exc.code}", exc.code),
                 "control_id": state["control_id"],
             }
         ctx.route = "done"
@@ -769,8 +789,8 @@ def publish_feature(kit: Kit) -> Workflow:
         return {
             "status": "done",
             "control_id": state["control_id"],
-            "branch": state.get("branch") or f"feature/{state['control_id']}",
-            "target_branches": out.get("repositories") or {},
+            "branch": state.get("branch"),
+            "target_repositories": out.get("repositories") or [],
             **{k: made[k] for k in ("epic", "feature", "stories", "reused") if k in made},
         }
 
@@ -779,15 +799,14 @@ def publish_feature(kit: Kit) -> Workflow:
     open_n, create_n, branches_n = (
         _node(open_feature, f"{p}_open_feature_branch"),
         _node(create, f"{p}_create_in_jira"),
-        _node(branches, f"{p}_open_target_branches"),
+        _node(branches, f"{p}_record_targets"),
     )
     return Workflow(
         name="publish_feature",
         description="Only when the user wants the reviewed feature and its stories in Jira: shows the open epics and "
-        "asks the user to approve the feature and choose (or confirm creating) its epic; then opens the feature "
+        "asks the user to approve the feature and choose (or confirm creating) its epic; then opens the feature's "
         "branch on the team's control repository with the approval recorded, creates the Epic, Feature and User "
-        "Stories (sub-tasks) as the user, reusing open issues, and opens the feature branch on the target "
-        "repositories.",
+        "Stories (sub-tasks) as the user, reusing open issues, and records the target repositories.",
         input_schema=PublishFeatureIn,
         edges=[
             *with_scope(kit, p, PublishFeatureIn, epics_n, end),
@@ -802,72 +821,65 @@ def publish_feature(kit: Kit) -> Workflow:
 
 
 def hand_off_design(kit: Kit) -> Workflow:
+    """DEC-0018: the user approves the reviewed design in chat; it is committed to the feature's branch as the user
+    and linked to the Jira feature. No pull request: the feature's one pull request into main comes with the plans."""
     p = "hand_off_design"
-    key = f"sdlc_wf:{p}:published"
 
-    async def publish(ctx: Context, node_input: Any):
-        args = {
-            "kind": "design",
-            "content": node_input["content"],
-            "description": node_input.get("description") or "",
-            "jira_keys": node_input.get("jira_keys") or [],
-        }
-        if node_input.get("control_id"):
-            args["control_id"] = node_input["control_id"]
-        else:
+    def question(data: dict) -> str:
+        return f"Approve this design and commit it to {data.get('control_id')}'s branch?"
+
+    ask, decide = approval_gate(p, question)
+
+    async def check(ctx: Context, node_input: Any):
+        if not node_input.get("control_id"):
             return _stop(
                 ctx,
                 "a design is handed off on its feature's branch: approve and open the feature first (publish_feature)",
                 "no_feature",
             )
+        ctx.route = "go"
+        return node_input
+
+    async def publish(ctx: Context, node_input: Any):
+        args = {
+            "kind": "design",
+            "content": node_input["content"],
+            "control_id": node_input["control_id"],
+            "jira_keys": node_input.get("jira_keys") or [],
+        }
         try:
             out = await kit.caller.call(ctx, "control_publish", args)
+            status = await kit.caller.call(ctx, "control_status", {"control_id": node_input["control_id"]})
         except StepError as exc:
             return _stop(ctx, exc.message or exc.code, exc.code)
-        ctx.state[key] = {
-            "control_id": out["control_id"],
-            "pull_request": out["pull_request"],
-            "already_open": bool(out.get("already_open")),
-        }
-        ctx.route = "go"
-        return out
-
-    wait, check = merge_gate(kit, p, "design")
-
-    async def link(ctx: Context, node_input: Any):
-        published = ctx.state[key]
-        writes = ctx.state.get(f"{key}:writes") or []
         linked = None
-        if any(w.get("action") == "create_feature" for w in writes):
+        if any(w.get("action") == "create_feature" for w in status.get("writes") or ()):
             try:
-                linked = (await kit.caller.call(ctx, "jira_link_design", {"control_id": published["control_id"]}))[
-                    "feature"
-                ]
+                linked = (await kit.caller.call(ctx, "jira_link_design", {"control_id": out["control_id"]}))["feature"]
             except StepError as exc:
-                return _stop(ctx, f"approved, but the Jira link failed: {exc.message or exc.code}", exc.code)
+                return _stop(ctx, f"committed, but the Jira link failed: {exc.message or exc.code}", exc.code)
         ctx.route = "done"
         return {
-            "status": "handed_off",
-            "control_id": published["control_id"],
-            "approved_by": node_input.get("merged_by"),
+            "status": "committed",
+            "control_id": out["control_id"],
+            "branch": out.get("branch"),
             "jira_feature_linked": linked,
-            "next": "The merge on the control repository hands the design to ci_workflow_agent.",
+            "next": "Draft the implementation plan for each target repository (implementation_plan).",
         }
 
-    publish_n, end = _node(publish, f"{p}_publish"), _end(f"{p}_end")
-    link_n = _node(link, f"{p}_link_in_jira")
+    check_n, publish_n, end = _node(check, f"{p}_check"), _node(publish, f"{p}_publish"), _end(f"{p}_end")
     return Workflow(
         name="hand_off_design",
-        description="Only when the user asks to hand a reviewed design specification to implementation: opens a pull "
-        "request with it on the team's control repository, waits until a person has merged it (the approval and "
-        "hand-off), and links it to the Jira feature when there is one.",
+        description="Only when the user wants a reviewed design specification on the feature's branch: asks the user "
+        "to approve it, then commits it to the feature's branch on the team's control repository as the user and "
+        "links it to the Jira feature when there is one.",
         input_schema=HandOffIn,
         edges=[
-            *with_scope(kit, p, HandOffIn, publish_n, end),
-            (publish_n, {"go": wait, "stop": end}),
-            (wait, check),
-            (check, {"approved": link_n, "wait": wait, "stop": end}),
-            (link_n, {"done": end, "stop": end}),
+            *with_scope(kit, p, HandOffIn, check_n, end),
+            (check_n, {"go": ask, "stop": end}),
+            (ask, decide),
+            (decide, {"approved": publish_n, "stop": end}),
+            (publish_n, {"done": end, "stop": end}),
         ],
     )
 

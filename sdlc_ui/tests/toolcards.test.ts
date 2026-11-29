@@ -25,8 +25,8 @@ test("tools say what they touched and what came of it", () => {
   assert.equal(search.detail, "“openapi” · 1 issue");
   assert.equal(search.items?.[0].title, "TAS-1 · Docs");
   assert.equal(done("repo_read_file", { repo: "o/app", path: "a.ts" }, { repo: "o/app", path: "a.ts", content: "a\nb\nc" }).detail, "o/app/a.ts · 3 lines");
-  const status = done("control_status", { control_id: "F-1" }, { control_id: "F-1", artifacts: { feature: { approved: true, merged_by: "grace" }, design: { published: false } }, writes: [] });
-  assert.deepEqual(status.facts, [["feature", "approved by grace"], ["design", "not published"]]);
+  const status = done("control_status", { control_id: "F-1" }, { control_id: "F-1", artifacts: { feature: { approved: true, merged: true, merged_by: "grace" }, design: { approved: true, approved_in: "chat" } }, writes: [] });
+  assert.deepEqual(status.facts, [["feature", "merged by grace"], ["design", "approved in chat"]]);
 });
 
 test("a refused call says why in plain words", () => {
@@ -56,11 +56,25 @@ test("the publish card names the epic, the feature branch and what was reused", 
     epic: { key: "PAY-5", created: false },
     feature: { key: "PAY-1" },
     stories: ["PAY-2", "PAY-3"],
-    branch: "feature/F-20261126-refunds",
-    target_branches: { "org/payments": "created" },
+    branch: "agentic-sdlc/feature/F-20261126-refunds",
+    target_repositories: ["org/payments"],
     reused: ["PAY-3"],
   });
-  assert.equal(card.detail, "PAY-1 with 2 stories under PAY-5 · feature/F-20261126-refunds");
+  assert.equal(card.detail, "PAY-1 with 2 stories under PAY-5 · agentic-sdlc/feature/F-20261126-refunds");
   assert.ok(card.facts?.some(([k, v]) => k === "Reused open issues" && v === "PAY-3"));
-  assert.equal(done("feature_open", { summary: "Refunds" }, { branch: "feature/F-1", already_open: true }).detail, "feature/F-1 (already open)");
+  assert.ok(card.facts?.some(([k, v]) => k === "Target repositories" && v === "org/payments"));
+  const opened = done("feature_open", { summary: "Refunds" }, { branch: "agentic-sdlc/feature/F-1", already_open: true });
+  assert.equal(opened.detail, "agentic-sdlc/feature/F-1 (already open)");
+});
+
+test("the design and the plan are committed, and the feature's pull request opened", () => {
+  const design = done("control_publish", { kind: "design" }, { path: "features/F-1/design.md", branch: "agentic-sdlc/feature/F-1" });
+  assert.equal(design.label, "Committed the design");
+  assert.equal(design.detail, "features/F-1/design.md on agentic-sdlc/feature/F-1");
+  const pr = { pull_request: 4, url: "https://github.com/org/c/pull/4", base: "main" };
+  const finalized = done("feature_finalize", { control_id: "F-1" }, { title: "[agentic-sdlc] Refunds", pull_request: pr });
+  assert.equal(finalized.detail, "[agentic-sdlc] Refunds into main");
+  assert.equal(finalized.link?.href, "https://github.com/org/c/pull/4");
+  const committed = done("hand_off_plan", { team: "t" }, { status: "committed", branch: "agentic-sdlc/feature/F-1" });
+  assert.equal(committed.detail, "committed to agentic-sdlc/feature/F-1");
 });

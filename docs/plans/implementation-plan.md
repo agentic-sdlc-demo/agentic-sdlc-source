@@ -305,6 +305,11 @@ changing it during a run needs the user's explicit confirmation in chat.
   event_agent_mcp and the Code Workspace push only the feature's branch and open implementation pull requests into the
   target's default branch; `plan_open_pull_request` and `ci_plan` removed, `ci_implement` starts on the feature's merge
   into main.
+- 5b milestone 2 built (2026-11-29), tested with a scripted model and a faked user_agent_mcp: `hand_off_design` and
+  `hand_off_plan` ask for the user's approval in chat (an `artifact_approval` card, or text from Gemini Enterprise)
+  and commit to the feature's branch; `finalize_feature` opens the feature's `[agentic-sdlc]` pull request into main
+  and waits for a person's merge; `publish_feature` records the target repositories instead of opening branches on
+  them. The `implementation` and `open_implementation` stages are retired; sdlc_ui's cards follow.
 - 5a milestones:
   1. Configuration (`subscriptions.yaml`, `system.yaml`, `workspace` on repositories, machine users) and the control
      repository logic moved into `libs/`.

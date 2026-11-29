@@ -22,20 +22,20 @@ Elephant-Goldfish Model: it holds the whole conversation, and its documents are 
   team scope, and changing it needs the user's confirmation in chat
   ([FR-AGT-005](../requirements/functional/FR-AGT-005.md), [FR-KNOW-004](../requirements/functional/FR-KNOW-004.md)).
 - Features and user stories from an idea, ticket or bug record, kept as the user's own artifact; added to Jira as
-  the user only when the user asks and a person has merged them on the team's control repository
-  ([FR-SDLC-002](../requirements/functional/FR-SDLC-002.md), [DEC-0012](../decisions/DEC-0012.md)).
+  the user once the user approves them in chat, which opens the feature's branch on the team's control repository
+  ([FR-SDLC-002](../requirements/functional/FR-SDLC-002.md), [DEC-0018](../decisions/DEC-0018.md)).
 - A design specification from the user's own feature artifact or a published Jira feature
   ([FR-SDLC-003](../requirements/functional/FR-SDLC-003.md)).
 - Fresh-context review of each document, applying only the fixes the user chooses
   ([FR-SDLC-004](../requirements/functional/FR-SDLC-004.md)).
-- When the user hands a design on, a pull request with it on the team's control repository, with the user's own
-  connection; its merge is the approval and the hand-off ([FR-SDLC-005](../requirements/functional/FR-SDLC-005.md),
+- When the user approves a design in chat, the commit of it to the feature's branch on the team's control
+  repository, with the user's own connection ([FR-SDLC-005](../requirements/functional/FR-SDLC-005.md),
   [FR-SDLC-013](../requirements/functional/FR-SDLC-013.md)).
-- Once a design is merged, the implementation plan of each target repository, drafted with one fresh-context
-  reviewer and kept as the user's own until the user proposes it by pull request; then the implementation of a
-  merged plan, built and tested in the Code Workspace, shown to the user for more rounds, kept as the user's
-  artifact and opened by pull request into the target repository's feature branch, all as the user
-  ([FR-SDLC-006](../requirements/functional/FR-SDLC-006.md), [DEC-0016](../decisions/DEC-0016.md)).
+- The implementation plan of each target repository, drafted with one fresh-context reviewer, kept as the user's own
+  and committed to the feature's branch once the user approves it in chat; when the plan is final, the feature's one
+  pull request `[agentic-sdlc] <feature summary>` into main, whose merge by a person approves the feature
+  ([FR-SDLC-006](../requirements/functional/FR-SDLC-006.md), [DEC-0018](../decisions/DEC-0018.md)). The
+  implementation is ci_workflow_agent's; DEC-0016's `implementation` and `open_implementation` stages are retired.
 
 - Pass on the surface a session came from (`sdlc_surface` in its state, set by the A2A router) to user_agent_mcp, so
   the session gets only that surface's tools ([DEC-0017](../decisions/DEC-0017.md)).
@@ -99,9 +99,10 @@ Elephant-Goldfish Model: it holds the whole conversation, and its documents are 
     numbered. A round without blockers or majors repeats until two in a row; otherwise the user chooses which
     findings to apply (`adk_request_input`), a reviser applies them, and the next round starts; from round five the
     question says so ([FR-SDLC-004](../requirements/functional/FR-SDLC-004.md)).
-  - `publish_feature` and `hand_off_design`, only when the user asks: open the pull request on the team's control
-    repository, wait for the user to say it is merged, check the approval through user_agent_mcp (back to waiting
-    while it is not), then create the Jira issues or link the design to its Jira feature.
+  - `publish_feature`, `hand_off_design` and `hand_off_plan`, only when the user asks: the user's approval in chat
+    (a card), then the commit to the feature's branch, the Jira issues or the design's link to its Jira feature
+    ([DEC-0018](../decisions/DEC-0018.md)). `finalize_feature` opens the feature's pull request into main, waits for
+    the user to say it is merged and checks the merge through user_agent_mcp (back to waiting while it is not).
   - Every workflow first sets the run's team (`sdlc_team` in session state, sent as `X-SDLC-Team`): changing a
     chat's team needs the user's yes, and a team the user is not in is refused by user_agent_mcp and the previous
     scope restored ([FR-KNOW-004](../requirements/functional/FR-KNOW-004.md)).
@@ -111,6 +112,6 @@ Elephant-Goldfish Model: it holds the whole conversation, and its documents are 
     milestone 4.
 - `publish_feature` ([DEC-0013](../decisions/DEC-0013.md)): lists the project's open epics and asks the user, in one
   card, to approve the feature and its stories and choose its epic (or confirm the proposed one); then opens the
-  feature branch, creates the Jira hierarchy and opens the target branches. A retry with the control ID asks nothing
-  and reuses what exists. `hand_off_design` needs the opened feature; its pull request goes into the feature branch.
+  feature's branch, creates the Jira hierarchy and records the target repositories. A retry with the control ID asks
+  nothing and reuses what exists. `hand_off_design` needs the opened feature and commits the design to its branch.
   The features skill searches open Jira issues and names the epic, an open feature it extends and duplicate stories.
