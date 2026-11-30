@@ -349,6 +349,10 @@ changing it during a run needs the user's explicit confirmation in chat.
   Milestone 1 built (2026-11-30), tested with a faked Cloud Run API: `JobQueue` writes `events/jobs/<run>.json` and
   starts the job with `RUN_JOB`; `sdlc-event-gateway run-job` runs it to its end (non-zero on failure, so the job
   retries); `events/active/<team>/` counts runs in progress; a start that fails releases the claim.
+  Milestone 2 live on development (2026-11-30, event gateway `0eca46855ce9`): the job `sdlc-dev-event-runner` (the
+  gateway's image, `run-job`, the gateway's account, 30 minutes, 2 retries) and its starter grant; the Cloud Tasks
+  queue, its grant and `/run` removed (3 added, 1 changed, 4 destroyed). To check in the next exit-gate run: a
+  requested review starts an execution and reports through `run_status`.
 - 5a milestones:
   1. Configuration (`subscriptions.yaml`, `system.yaml`, `workspace` on repositories, machine users) and the control
      repository logic moved into `libs/`.
