@@ -360,7 +360,9 @@ changing it during a run needs the user's explicit confirmation in chat.
   findings, which the reviews record with the feature; feedback becomes optional. Milestones 1-2 built
   (2026-11-30): `pull_request_review` records `findings`; the implement workflow reads the latest per analysis at
   the team's severity and reports each as addressed or not; `revise_implementation` sends a `revision` token (a
-  new input of `ci_implement`, so the configuration must be published). Milestone 3: development.
+  new input of `ci_implement`, so the configuration must be published). Milestone 3 live on development
+  (2026-11-30): event_agent_mcp and the event gateway `2542354c92f9` (0 added, 3 changed), both engines redeployed.
+  To check: a revision with the findings as feedback, then one without feedback once the reviews have recorded theirs.
 - 5a milestones:
   1. Configuration (`subscriptions.yaml`, `system.yaml`, `workspace` on repositories, machine users) and the control
      repository logic moved into `libs/`.

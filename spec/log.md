@@ -1,8 +1,16 @@
 ## 2026-11-30
 
+* **Fix**: sdlc_ui's tool cards read MCP results from the `CallToolResult` ADK passes on (`structuredContent`, or the
+  JSON in the first text block); every MCP card had shown 0 results, concepts or entries (FR-AGT-005).
+* **Update**: workflow questions say what is decided, about which document, and what happens next: a `summary`
+  for sdlc_ui and a `message` with answer hints for text-only surfaces. Review findings are ordered by severity,
+  named by reviewer in words and grouped in sdlc_ui as must fix, should fix and minor; approvals show the
+  document; recorded answers read as sentences; `keep` keeps a document as it is (FR-HUM-001, FR-SDLC-004).
 * **Update**: [DEC-0020](decisions/DEC-0020.md) accepted (5-minute refresh, templates per team): FR-SKILL-001,
   FR-CFG-004, FR-CFG-002, FR-TEAM-002 and FR-KNOW-004 changed; FR-SKILL-002 (team context refresh) added; five
   milestones, not started.
+* **Update**: [DEC-0021](decisions/DEC-0021.md) milestone 3 live on development: event_agent_mcp, the event
+  gateway and both engines.
 * **Update**: [DEC-0021](decisions/DEC-0021.md) milestones 1-2 built: reviews record their findings; a revision
   addresses them with optional feedback and reports each; the `revision` input. Concepts updated.
 * **Update**: [DEC-0021](decisions/DEC-0021.md) accepted: FR-SDLC-006, FR-SDLC-007 and FR-SDLC-011 changed; three
