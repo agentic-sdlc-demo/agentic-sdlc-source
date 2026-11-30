@@ -339,6 +339,10 @@ changing it during a run needs the user's explicit confirmation in chat.
   Workspace, the event gateway, the A2A router and sdlc_ui: 1 added, 6 changed, 8 destroyed); the user_agent engine
   (with `SDLC_EVENTS_URL`) and the ci_workflow_agent engine redeployed. Next: the system Jira account in the dev
   `system.yaml`, the configuration published, and the exit gate in DEC-0018.
+- Fix (2026-11-30), live on development (user_agent_mcp and event_agent_mcp `ba3322d4049a`, both engines redeployed):
+  a design approved in chat is linked to Jira by its file on the feature's branch; a feature opened before DEC-0018 is
+  named as such and must be approved again; the plan, implementation and design skills follow the one feature
+  branch. Found in the first exit-gate run.
 - 5a milestones:
   1. Configuration (`subscriptions.yaml`, `system.yaml`, `workspace` on repositories, machine users) and the control
      repository logic moved into `libs/`.
