@@ -155,9 +155,7 @@ def implementation_plan(kit: Kit) -> Workflow:
 
 def hand_off_plan(kit: Kit) -> Workflow:
     p = "hand_off_plan"
-    ask, decide = approval_gate(
-        p, lambda data: f"Approve the plan for {data['repo']} and commit it to {data['control_id']}'s branch?"
-    )
+    ask, decide = approval_gate(p, "plan")
 
     async def publish(ctx: Context, node_input: Any):
         data = ctx.state[f"sdlc_wf:{p}:input"]

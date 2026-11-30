@@ -28,6 +28,15 @@ from pydantic import BaseModel, Field
 
 from user_agent.identity import TEAM_KEY
 from user_agent.mcp_client import StepError
+from user_agent.questions import (
+    SEVERITY_ORDER,
+    approval_question,
+    merge_question,
+    review_question,
+    reviewer_name,
+    team_scope_question,
+    title_of,
+)
 
 READ_TOOLS = [
     "knowledge_search",
@@ -201,12 +210,9 @@ def scope_nodes(kit: Kit, prefix: str, model: type[BaseModel]):
         return await enter(ctx, data["team"])
 
     async def confirm(ctx: Context, node_input: Any):
+        asked = team_scope_question(node_input["from"], node_input["to"])
         yield RequestInput(
-            message=(
-                f"This chat works in team {node_input['from']}'s scope. Switch it to {node_input['to']}? "
-                "Answer yes or no."
-            ),
-            payload={"kind": "team_scope", **node_input},
+            message=asked["message"], payload={"kind": "team_scope", "summary": asked["summary"], **node_input}
         )
 
     async def apply(ctx: Context, node_input: Any):
@@ -297,8 +303,9 @@ def review_workflow(kit: Kit, kind: str, drafting_skill: str, reviewers_of: tupl
         findings = []
         for name, text in sorted((node_input or {}).items()):
             findings += _findings(name.replace("_", "-"), text)
+        findings.sort(key=lambda f: SEVERITY_ORDER.get(f["severity"], len(SEVERITY_ORDER)))  # most serious first
         for i, f in enumerate(findings, 1):
-            f["id"] = f"F{i}"
+            f["id"], f["reviewer_name"] = f"F{i}", reviewer_name(f["reviewer"])
         serious = [f for f in findings if f["severity"] in SERIOUS]
         ctx.state[f"{k}:findings"] = findings
         ctx.state[f"{k}:clean"] = 0 if serious else ctx.state.get(f"{k}:clean", 0) + 1
@@ -310,17 +317,21 @@ def review_workflow(kit: Kit, kind: str, drafting_skill: str, reviewers_of: tupl
 
     async def ask(ctx: Context, node_input: Any):
         n = ctx.state[f"{k}:round"]
-        message = (
-            f"Review round {n}: {len(node_input['findings'])} findings. Reply with the IDs to apply (or 'all'), with "
-            "any changes of your own, or 'stop' to keep the document as it is."
+        asked = review_question(kind, title_of(ctx.state[f"{k}:doc"]), n, node_input["findings"], ASK_AT_ROUND)
+        yield RequestInput(
+            message=asked["message"],
+            payload={
+                "kind": "review_findings",
+                "summary": asked["summary"],
+                "document": asked["document"],
+                "counts": asked["counts"],
+                **node_input,
+            },
         )
-        if n >= ASK_AT_ROUND:
-            message = f"This is review round {n}. " + message
-        yield RequestInput(message=message, payload={"kind": "review_findings", **node_input})
 
     async def decide(ctx: Context, node_input: Any):
         answer = _answer(node_input).strip()
-        if answer.lower() in ("stop", "none", "done", "no", ""):
+        if answer.lower() in ("stop", "keep", "none", "done", "no", ""):
             ctx.route = "done"
             return None
         findings = ctx.state[f"{k}:findings"]
@@ -580,19 +591,10 @@ def merge_gate(kit: Kit, p: str, kind: str, found_of: Callable[[Context, dict], 
     async def wait(ctx: Context, node_input: Any):
         published = ctx.state[key]
         reason = node_input.get("reason") if isinstance(node_input, dict) else None
-        url = (published.get("pull_request") or {}).get("url") or "its pull request"
-        opened = (
-            f"A pull request for this was already open, so I did not open another: {url}"
-            if published.get("already_open")
-            else f"I opened {url} on your team's control repository"
+        asked = merge_question(published, reason)
+        yield RequestInput(
+            message=asked["message"], payload={"kind": "merge_wait", "summary": asked["summary"], **published}
         )
-        message = (
-            f"{opened} ({published['control_id']}). Once a person has merged it, reply 'merged'; reply 'cancel' to "
-            "stop here."
-        )
-        if reason:
-            message = f"Not approved yet: {reason}. " + message
-        yield RequestInput(message=message, payload={"kind": "merge_wait", **published})
 
     async def check(ctx: Context, node_input: Any):
         if _answer(node_input).strip().lower().startswith("cancel"):
@@ -614,7 +616,7 @@ def merge_gate(kit: Kit, p: str, kind: str, found_of: Callable[[Context, dict], 
     return _node(wait, f"{p}_wait_for_merge"), _node(check, f"{p}_check_approval")
 
 
-def approval_gate(p: str, question: Callable[[dict], str]):
+def approval_gate(p: str, doc_kind: str):
     """ask -> decide: the user's approval in chat of an artifact before it is committed (DEC-0018). `ask` keeps the
     workflow's input under `sdlc_wf:<p>:input`; a yes routes `approved`, anything else stops with nothing written."""
     key = f"sdlc_wf:{p}:input"
@@ -622,10 +624,16 @@ def approval_gate(p: str, question: Callable[[dict], str]):
     async def ask(ctx: Context, node_input: Any):
         data = node_input.model_dump() if isinstance(node_input, BaseModel) else dict(node_input)
         ctx.state[key] = data
+        asked = approval_question(doc_kind, data)
         yield RequestInput(
-            message=question(data) + " On your yes I commit it as you; nothing goes to main until a person merges the "
-            "feature's pull request.",
-            payload={"kind": "artifact_approval", "control_id": data.get("control_id"), "repo": data.get("repo")},
+            message=asked["message"],
+            payload={
+                "kind": "artifact_approval",
+                "summary": asked["summary"],
+                "document": asked["document"],
+                "control_id": data.get("control_id"),
+                "repo": data.get("repo"),
+            },
         )
 
     async def decide(ctx: Context, node_input: Any):
@@ -826,10 +834,7 @@ def hand_off_design(kit: Kit) -> Workflow:
     and linked to the Jira feature. No pull request: the feature's one pull request into main comes with the plans."""
     p = "hand_off_design"
 
-    def question(data: dict) -> str:
-        return f"Approve this design and commit it to {data.get('control_id')}'s branch?"
-
-    ask, decide = approval_gate(p, question)
+    ask, decide = approval_gate(p, "design")
 
     async def check(ctx: Context, node_input: Any):
         if not node_input.get("control_id"):

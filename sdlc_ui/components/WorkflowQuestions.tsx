@@ -7,10 +7,20 @@
 import { useHumanInTheLoop } from "@copilotkit/react-core/v2";
 import { useState } from "react";
 
-type Finding = { id: string; reviewer: string; severity: string; location: string; problem: string; suggestion: string };
+import {
+  applyLabel,
+  describeAnswer,
+  type Finding,
+  groupFindings,
+  initialChoice,
+  reviewAnswer,
+  reviewerLabel,
+} from "@/lib/questions";
 type Epic = { key: string; summary: string; url?: string };
 type Payload = {
   kind?: string;
+  summary?: string; // the question without typing hints (the message keeps them for text-only surfaces)
+  document?: { kind?: string; title?: string; preview?: string };
   feature?: { summary?: string; estimate?: string };
   stories?: { summary: string; story_points?: number | null }[];
   epics?: Epic[];
@@ -28,69 +38,110 @@ type Respond = ((answer: unknown) => Promise<void>) | undefined;
 
 const safeLink = (url?: string) => (url && /^https:\/\//.test(url) ? url : undefined);
 
-function Answered({ result }: { result?: string }) {
-  let text = result ?? "";
-  try {
-    const parsed = JSON.parse(text);
-    if (typeof parsed === "string") text = parsed;
-    else if (parsed && typeof parsed === "object" && "approve" in parsed) {
-      const a = parsed as { approve?: boolean; epic?: string; create_epic?: boolean };
-      text = a.approve ? `approved${a.epic ? `, epic ${a.epic}` : a.create_epic ? ", new epic" : ""}` : "not yet";
-    }
-  } catch {
-    /* plain text */
-  }
-  return <p className="answered">Answered: {text || "—"}</p>;
+function Answered({ payload, result }: { payload: Payload; result?: string }) {
+  return <p className="answered">{describeAnswer(payload.kind, result, payload.to)}</p>;
+}
+
+function FindingItem({ f, checked, toggle, disabled }: { f: Finding; checked: boolean; toggle: () => void; disabled: boolean }) {
+  return (
+    <li className={`finding severity-${f.severity}`}>
+      <label>
+        <input type="checkbox" checked={checked} onChange={toggle} disabled={disabled} aria-label={`Apply ${f.id}`} />
+        <span className="finding-body">
+          <span className="finding-head">
+            <strong>{f.id}</strong>
+            {f.location && f.location !== "-" && <span className="where">{f.location}</span>}
+            <small className="tool-meta">{reviewerLabel(f)}</small>
+          </span>
+          <span className="problem">{f.problem}</span>
+          {f.suggestion && f.suggestion !== "-" && (
+            <span className="suggestion">
+              <em>Suggested change:</em> {f.suggestion}
+            </span>
+          )}
+        </span>
+      </label>
+    </li>
+  );
 }
 
 function Findings({ payload, respond }: { payload: Payload; respond: Respond }) {
   const findings = payload.findings ?? [];
-  const [chosen, setChosen] = useState<Set<string>>(
-    () => new Set(findings.filter((f) => f.severity === "blocker" || f.severity === "major").map((f) => f.id)),
-  );
+  const [chosen, setChosen] = useState<Set<string>>(() => initialChoice(findings));
   const [note, setNote] = useState("");
-  const toggle = (id: string) =>
+  const set = (ids: string[], on: boolean) =>
     setChosen((s) => {
       const next = new Set(s);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
+      for (const id of ids) {
+        if (on) next.add(id);
+        else next.delete(id);
+      }
       return next;
     });
-  const apply = () => {
-    const ids = findings.filter((f) => chosen.has(f.id)).map((f) => f.id);
-    if (!ids.length && !note.trim()) return respond?.("stop");
-    return respond?.([ids.join(", "), note.trim()].filter(Boolean).join(" — "));
-  };
+  const count = findings.filter((f) => chosen.has(f.id)).length;
   return (
     <>
-      <ul className="findings">
-        {findings.map((f) => (
-          <li key={f.id} className={`severity-${f.severity}`}>
-            <label>
-              <input type="checkbox" checked={chosen.has(f.id)} onChange={() => toggle(f.id)} disabled={!respond} />
-              <span className="badge">{f.severity}</span> <strong>{f.id}</strong> {f.location} <small>({f.reviewer})</small>
-            </label>
-            <p>{f.problem}</p>
-            <p className="suggestion">{f.suggestion}</p>
-          </li>
-        ))}
-      </ul>
+      {payload.document?.title && (
+        <p className="question-doc">
+          {payload.document.kind}: <strong>{payload.document.title}</strong>
+          {payload.round ? <small className="tool-meta"> · round {payload.round}</small> : null}
+        </p>
+      )}
+      {groupFindings(findings).map((g) => {
+        const ids = g.findings.map((f) => f.id);
+        const all = ids.every((id) => chosen.has(id));
+        return (
+          <details key={g.severity} className={`finding-group severity-${g.severity}`} open={g.open}>
+            <summary>
+              <span className="badge">{g.label}</span> {g.findings.length}
+              <small className="tool-meta"> · {g.hint}</small>
+            </summary>
+            <button type="button" className="link-button" onClick={() => set(ids, !all)} disabled={!respond}>
+              {all ? "Untick all" : "Tick all"}
+            </button>
+            <ul className="findings">
+              {g.findings.map((f) => (
+                <FindingItem key={f.id} f={f} checked={chosen.has(f.id)} toggle={() => set([f.id], !chosen.has(f.id))} disabled={!respond} />
+              ))}
+            </ul>
+          </details>
+        );
+      })}
       <textarea
-        placeholder="Changes of your own (optional)"
+        placeholder="Anything else to change? Your own notes go to the reviser with the ticked findings (optional)"
         value={note}
         onChange={(e) => setNote(e.target.value)}
         disabled={!respond}
         rows={2}
       />
       <div className="actions">
-        <button type="button" className="primary" onClick={apply} disabled={!respond}>
-          Apply selected
+        <button
+          type="button"
+          className="primary"
+          onClick={() => respond?.(reviewAnswer(findings, chosen, note))}
+          disabled={!respond || (!count && !note.trim())}
+        >
+          {applyLabel(count, note)}
         </button>
-        <button type="button" onClick={() => respond?.("stop")} disabled={!respond}>
-          Keep it as it is
+        <button type="button" onClick={() => respond?.("keep")} disabled={!respond}>
+          Keep the document as it is
         </button>
       </div>
     </>
+  );
+}
+
+function Preview({ payload }: { payload: Payload }) {
+  const doc = payload.document;
+  if (!doc?.preview) return null;
+  return (
+    <details className="question-preview">
+      <summary>
+        Show the {doc.kind ?? "document"}
+        {doc.title ? `: ${doc.title}` : ""}
+      </summary>
+      <pre>{doc.preview}</pre>
+    </details>
   );
 }
 
@@ -174,9 +225,9 @@ function Question({ args, respond, result }: { args: Args; respond: Respond; res
   const link = safeLink(payload.pull_request?.url);
   return (
     <div className="question" role="group" aria-label="The workflow asks">
-      <p className="message">{args.message}</p>
+      <p className="message">{payload.summary || args.message}</p>
       {result !== undefined ? (
-        <Answered result={result} />
+        <Answered payload={payload} result={result} />
       ) : payload.kind === "feature_approval" ? (
         <FeatureApproval payload={payload} respond={respond} />
       ) : payload.kind === "review_findings" ? (
@@ -191,6 +242,8 @@ function Question({ args, respond, result }: { args: Args; respond: Respond; res
           </button>
         </div>
       ) : payload.kind === "artifact_approval" ? (
+        <>
+        <Preview payload={payload} />
         <div className="actions">
           <button type="button" className="primary" onClick={() => respond?.("yes")} disabled={!respond}>
             Approve and commit
@@ -199,6 +252,7 @@ function Question({ args, respond, result }: { args: Args; respond: Respond; res
             Not yet
           </button>
         </div>
+        </>
       ) : payload.kind === "merge_wait" ? (
         <div className="actions">
           {link && (
@@ -207,10 +261,10 @@ function Question({ args, respond, result }: { args: Args; respond: Respond; res
             </a>
           )}
           <button type="button" className="primary" onClick={() => respond?.("merged")} disabled={!respond}>
-            It is merged
+            It is merged, carry on
           </button>
           <button type="button" onClick={() => respond?.("cancel")} disabled={!respond}>
-            Cancel
+            Stop here
           </button>
         </div>
       ) : (

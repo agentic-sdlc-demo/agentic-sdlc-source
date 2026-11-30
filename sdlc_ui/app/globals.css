@@ -396,7 +396,7 @@ select {
 }
 .question .message {
   margin: 0 0 0.5rem;
-  font-weight: 600;
+  font-weight: 500;
 }
 .question .actions {
   display: flex;
@@ -414,31 +414,106 @@ select {
   margin: 0;
   opacity: 0.75;
 }
+.question .message {
+  line-height: 1.45;
+}
+.question-doc {
+  margin: 0 0 0.5rem;
+}
+.finding-group {
+  border-top: 1px solid var(--border, #d0d4da);
+  padding: 0.4rem 0;
+}
+.finding-group > summary {
+  cursor: pointer;
+  font-weight: 600;
+  padding: 0.15rem 0;
+}
+.finding-group .badge {
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  padding: 0 0.35rem;
+  border-radius: 0.25rem;
+  border: 1px solid currentColor;
+}
+.finding-group.severity-blocker > summary .badge {
+  color: #b42318;
+}
+.finding-group.severity-major > summary .badge {
+  color: #b54708;
+}
+.link-button {
+  background: none;
+  border: none;
+  padding: 0;
+  margin: 0.15rem 0 0.35rem;
+  color: var(--link, #1d4ed8);
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.85rem;
+}
 .findings {
   list-style: none;
   padding: 0;
   margin: 0;
   display: grid;
+  gap: 0.4rem;
+}
+.finding label {
+  display: flex;
   gap: 0.5rem;
+  align-items: flex-start;
+  padding: 0.45rem 0.55rem;
+  border: 1px solid var(--border, #d0d4da);
+  border-radius: 0.4rem;
+  cursor: pointer;
 }
-.findings p {
-  margin: 0.15rem 0 0 1.6rem;
+.finding.severity-blocker label {
+  border-left: 3px solid #b42318;
 }
-.findings .suggestion {
-  opacity: 0.8;
+.finding.severity-major label {
+  border-left: 3px solid #b54708;
 }
-.findings .badge {
-  font-size: 0.7rem;
-  text-transform: uppercase;
+.finding input[type="checkbox"] {
+  margin-top: 0.2rem;
+}
+.finding-body {
+  display: grid;
+  gap: 0.2rem;
+}
+.finding-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  align-items: baseline;
+}
+.finding-head .where {
+  font-size: 0.85rem;
   padding: 0 0.3rem;
   border-radius: 0.25rem;
-  border: 1px solid currentColor;
+  background: rgba(127, 127, 127, 0.12);
 }
-.findings .severity-blocker .badge {
-  color: #b42318;
+.finding .suggestion {
+  opacity: 0.85;
 }
-.findings .severity-major .badge {
-  color: #b54708;
+.finding .suggestion em {
+  font-style: normal;
+  font-weight: 600;
+}
+.question-preview {
+  margin: 0.25rem 0 0.5rem;
+}
+.question-preview > summary {
+  cursor: pointer;
+}
+.question-preview pre {
+  white-space: pre-wrap;
+  max-height: 24rem;
+  overflow: auto;
+  font-size: 0.85rem;
+  padding: 0.5rem;
+  border: 1px solid var(--border, #d0d4da);
+  border-radius: 0.4rem;
 }
 
 /* CopilotKit brings its own palette (light, or dark under a `.dark` class it decides on) and Tailwind Typography's

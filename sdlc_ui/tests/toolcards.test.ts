@@ -89,3 +89,46 @@ test("requested runs say what was asked and what came of it", () => {
   assert.equal(report.items?.[1].meta, "findings: 1 blocker · Jira PAY-60");
   assert.equal(report.items?.[1].link, "https://github.com/org/a/pull/3#r1");
 });
+
+// What ADK 2.x passes on for an MCP tool: the whole CallToolResult, not the tool's own JSON.
+const mcp = (payload: object, { structured = true, isError = false } = {}) =>
+  JSON.stringify({
+    content: [{ type: "text", text: JSON.stringify(payload) }],
+    ...(structured ? { structuredContent: payload } : {}),
+    isError,
+  });
+
+test("MCP results are unwrapped: search hits, graph nodes and folder entries are counted", () => {
+  const search = toolCard("knowledge_search", { query: "tasklist" }, "complete", mcp({
+    results: [{ path: "README.md", source_id: "tasklist-code", link: "https://github.com/o/r/blob/abc/README.md", text: "x" }],
+  }));
+  assert.equal(search.detail, "“tasklist” · 1 result from tasklist-code");
+  assert.equal(search.items?.[0].link, "https://github.com/o/r/blob/abc/README.md");
+
+  const graph = toolCard("knowledge_graph", { name: "tasklist" }, "complete", mcp({
+    seeds: ["a"], nodes: [{ id: "a", name: "Tasklist", kind: "concept" }, { id: "b", name: "App", kind: "concept" }], edges: [{ from: "a", to: "b", kind: "uses" }],
+  }));
+  assert.equal(graph.detail, "“tasklist” · 2 concepts, 1 link");
+
+  const folder = toolCard("repo_list", { repo: "o/app", path: "web" }, "complete", mcp({ repo: "o/app", path: "web", entries: [{ name: "src", type: "dir" }] }));
+  assert.equal(folder.detail, "o/app/web · 1 entry");
+});
+
+test("MCP results without structuredContent fall back to the text block", () => {
+  const card = toolCard("knowledge_search", { query: "q" }, "complete", mcp({ results: [{ path: "a.md" }, { path: "b.md" }] }, { structured: false }));
+  assert.equal(card.detail, "“q” · 2 results");
+});
+
+test("an MCP result given as an object, not a string, is unwrapped too", () => {
+  const card = toolCard("knowledge_search", { query: "q" }, "complete", JSON.parse(mcp({ results: [{ path: "a.md" }] })));
+  assert.equal(card.detail, "“q” · 1 result");
+});
+
+test("a refused MCP call shows as failed with its reason", () => {
+  const coded = toolCard("repo_list", { repo: "x/y" }, "complete", mcp({ error: "constraint_denied", message: "not yours" }, { structured: false, isError: true }));
+  assert.equal(coded.status, "failed");
+  assert.match(coded.detail, /not one of your team's systems/);
+  const plain = toolCard("knowledge_search", { query: "q" }, "complete", JSON.stringify({ content: [{ type: "text", text: "boom" }], isError: true }));
+  assert.equal(plain.status, "failed");
+  assert.equal(plain.detail, "“q” · 0 results · the tool failed (boom)");
+});

@@ -280,7 +280,9 @@ async def test_changing_the_chats_team_needs_confirmation(world):
     script.calls["go"] = FEATURES
     session = await start(runner, {TEAM_KEY: "platform"})
     ((interrupt, request),) = (await turn(runner, session, text="go"))["requests"]
-    assert request["payload"] == {"kind": "team_scope", "from": "platform", "to": "payments"}
+    asked = {k: request["payload"][k] for k in ("kind", "from", "to")}
+    assert asked == {"kind": "team_scope", "from": "platform", "to": "payments"}
+    assert "Switch the chat to payments?" in request["payload"]["summary"]
     stopped = (await turn(runner, session, answer=(interrupt, "no")))["results"]["features_and_stories"]
     assert stopped["status"] == "stopped" and (await state_of(runner, session))[TEAM_KEY] == "platform"
     assert mcp.calls == [] and not any(role == "drafter" for role, _ in script.seen)
@@ -544,7 +546,7 @@ async def test_the_feature_pull_request_waits_for_a_persons_merge(world):
     finalize = next(args for name, args, _ in mcp.calls if name == "feature_finalize")
     assert finalize == {"control_id": ID, "description": "Why."}
     ((interrupt, request),) = (await turn(runner, session, answer=(interrupt, "merged")))["requests"]
-    assert "Not approved yet" in request["message"]  # not merged yet: back to waiting
+    assert "It is not approved yet" in request["message"]  # not merged yet: back to waiting
     mcp.feature_merged = True
     done = (await turn(runner, session, answer=(interrupt, "merged")))["results"]["finalize_feature"]
     assert done["status"] == "approved" and done["approved_by"] == "grace"

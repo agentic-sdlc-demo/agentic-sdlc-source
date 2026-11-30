@@ -65,17 +65,36 @@ const ERRORS: Record<string, string> = {
   invalid_argument: "the request was malformed",
   not_found: "not found",
   failed: "the run stopped",
+  tool_failed: "the tool failed",
 };
+
+function parseJson(text: string): Json {
+  try {
+    const parsed = JSON.parse(text);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? (parsed as Json) : { value: parsed };
+  } catch {
+    return { value: text };
+  }
+}
+
+// An MCP tool's result reaches the UI as ADK passes it on: the whole CallToolResult,
+// {content: [{type: "text", text}], structuredContent?, isError?}. Its payload is structuredContent, or else the
+// JSON in the first text block; a refused call (isError) carries {error, message} there.
+function unwrapMcp(out: Json): Json {
+  if (!Array.isArray(out.content) && !("structuredContent" in out) && !("isError" in out)) return out;
+  const structured = out.structuredContent;
+  const text = (out.content as Json[] | undefined)?.find((c) => c && c.type === "text" && typeof c.text === "string")?.text as string | undefined;
+  const payload = structured && typeof structured === "object" && !Array.isArray(structured) ? (structured as Json) : text !== undefined ? parseJson(text) : {};
+  if (out.isError === true && typeof payload.error !== "string") {
+    return { error: "tool_failed", message: typeof payload.message === "string" ? payload.message : (text ?? "") };
+  }
+  return payload;
+}
 
 export function parseResult(result: unknown): Json | null {
   if (result === undefined || result === null || result === "") return null;
-  if (typeof result === "object") return result as Json;
-  try {
-    const parsed = JSON.parse(String(result));
-    return parsed && typeof parsed === "object" ? (parsed as Json) : { value: parsed };
-  } catch {
-    return { value: String(result) };
-  }
+  const out = typeof result === "object" ? (result as Json) : parseJson(String(result));
+  return Array.isArray(out) ? { value: out } : unwrapMcp(out);
 }
 
 const str = (v: unknown) => (typeof v === "string" ? v : v === undefined || v === null ? "" : JSON.stringify(v));
