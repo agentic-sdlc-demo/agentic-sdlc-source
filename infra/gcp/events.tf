@@ -13,38 +13,15 @@ locals {
 
   event_agent_mcp_on = var.event_agent_mcp_image != ""
   event_gateway_on   = var.event_gateway_image != "" && var.event_agent_engine != ""
-  code_workspace_on  = var.code_workspace_image != ""
+  # The event runner (DEC-0019): one execution per run, from the gateway's image; no Cloud Tasks.
+  event_runner_name = "${local.prefix}-event-runner"
+  event_runner_job  = "projects/${var.project_id}/locations/${var.region}/jobs/${local.event_runner_name}"
+  code_workspace_on = var.code_workspace_image != ""
 
   # One Code Workspace execution; a run (25 minutes at most) needs room for a few (DEC-0015).
   workspace_timeout_seconds = 900
   # The run's prefix of the artifact bucket the Code Workspace reads requests from and writes results to.
   workspace_prefix = "artifacts/system/runs/"
-}
-
-resource "google_project_service" "cloudtasks" {
-  service            = "cloudtasks.googleapis.com"
-  disable_on_destroy = false
-}
-
-# The hand-off from the webhook to the run: one task per run, retried a few times; the run itself is idempotent.
-resource "google_cloud_tasks_queue" "runs" {
-  name     = "${local.prefix}-runs"
-  location = var.region
-
-  rate_limits {
-    max_dispatches_per_second = 1
-    max_concurrent_dispatches = 5
-  }
-  retry_config {
-    max_attempts  = 3
-    min_backoff   = "60s"
-    max_backoff   = "600s"
-    max_doublings = 3
-  }
-  stackdriver_logging_config {
-    sampling_ratio = 1 # every task's attempts in Cloud Logging (turned on 2026-11-29, kept at the user's request)
-  }
-  depends_on = [google_project_service.cloudtasks]
 }
 
 # The system identity: the event agents' engine runs as it, calls Gemini and event_agent_mcp.
@@ -75,18 +52,14 @@ resource "google_storage_bucket_iam_member" "event_gateway_events" {
   condition {
     title       = "event-gateway-events"
     description = "Only the objects under events/"
-    expression  = "resource.name.startsWith(\"${local.artifact_objects}/events/\")"
+    expression = join(" || ", [
+      "resource.type == \"storage.googleapis.com/Bucket\"", # listing the runs in progress (DEC-0019)
+      "resource.name.startsWith(\"${local.artifact_objects}/events/\")",
+    ])
   }
 }
 
-# Tasks: the gateway enqueues, as itself, and the queue calls /run with an OIDC token of the same account.
-resource "google_cloud_tasks_queue_iam_member" "event_gateway_enqueuer" {
-  name     = google_cloud_tasks_queue.runs.id
-  location = var.region
-  role     = "roles/cloudtasks.enqueuer"
-  member   = "serviceAccount:${google_service_account.component["event_gateway"].email}"
-}
-
+# The gateway starts executions of the event runner, which runs as the gateway's own account (DEC-0019).
 resource "google_service_account_iam_member" "event_gateway_acts_as_itself" {
   service_account_id = google_service_account.component["event_gateway"].name
   role               = "roles/iam.serviceAccountUser"
@@ -319,7 +292,7 @@ resource "google_cloud_run_v2_service" "event_gateway" {
 
   template {
     service_account = google_service_account.component["event_gateway"].email
-    timeout         = "1800s" # /run follows the run (Cloud Tasks' dispatch deadline)
+    timeout         = "300s" # webhooks, simulations and requests are answered at once; runs are the job's
 
     scaling {
       min_instance_count = 0
@@ -348,12 +321,8 @@ resource "google_cloud_run_v2_service" "event_gateway" {
         value = google_storage_bucket.artifacts.name
       }
       env {
-        name  = "TASKS_QUEUE"
-        value = google_cloud_tasks_queue.runs.id
-      }
-      env {
-        name  = "TASKS_INVOKER"
-        value = google_service_account.component["event_gateway"].email
+        name  = "RUNNER_JOB"
+        value = local.event_runner_job
       }
       env {
         name  = "AGENT_URL"
@@ -392,12 +361,86 @@ resource "google_cloud_run_v2_service" "event_gateway" {
   ]
 }
 
-# Public: GitHub's webhooks carry no Google identity. The app refuses any delivery whose signature does not verify,
-# and /run accepts only the queue's OIDC token for the gateway's own account (DEC-0015).
+# Public: GitHub's webhooks carry no Google identity. The app refuses any delivery whose signature does not verify;
+# /simulate and /a2a need a declared caller's ID token. No endpoint starts a run (DEC-0019).
 resource "google_cloud_run_v2_service_iam_member" "event_gateway_public" {
   count    = local.event_gateway_on ? 1 : 0
   name     = google_cloud_run_v2_service.event_gateway[0].name
   location = var.region
   role     = "roles/run.invoker"
   member   = "allUsers"
+}
+
+# The event runner (DEC-0019): one execution per run, started only by the gateway with RUN_JOB as its only override.
+# It follows the run on the event agents' engine to its end; a failed run exits non-zero and is retried.
+resource "google_cloud_run_v2_job" "event_runner" {
+  count               = local.event_gateway_on ? 1 : 0
+  name                = local.event_runner_name
+  location            = var.region
+  deletion_protection = false
+
+  template {
+    task_count = 1
+    template {
+      service_account = google_service_account.component["event_gateway"].email
+      timeout         = "1800s" # a run's 25 minutes and its finishing steps
+      max_retries     = 2
+
+      containers {
+        image   = var.event_gateway_image
+        command = ["sdlc-event-gateway"] # the image has no entrypoint: name the program, then its command
+        args    = ["run-job"]
+        resources {
+          limits = { cpu = "1", memory = "512Mi" }
+        }
+        env {
+          name  = "SDLC_ENV"
+          value = var.env
+        }
+        env {
+          name  = "CONFIG_SOURCE"
+          value = "gs://${google_storage_bucket.config.name}"
+        }
+        env {
+          name  = "PUBLIC_URL"
+          value = local.event_gateway_url
+        }
+        env {
+          name  = "EVENTS_BUCKET"
+          value = google_storage_bucket.artifacts.name
+        }
+        env {
+          name  = "RUNNER_JOB"
+          value = local.event_runner_job # the reviews that follow an implementation start the same way
+        }
+        env {
+          name  = "AGENT_URL"
+          value = "https://${var.region}-aiplatform.googleapis.com/v1/${var.event_agent_engine}"
+        }
+        env {
+          name = "SYSTEM_TOKEN_GITHUB" # reads the pull request a follow-on review is for
+          value_source {
+            secret_key_ref {
+              secret  = google_secret_manager_secret.platform["system-pat-github"].secret_id
+              version = "latest"
+            }
+          }
+        }
+      }
+    }
+  }
+
+  depends_on = [
+    google_secret_manager_secret_iam_member.readers,
+    google_storage_bucket_iam_member.event_gateway_config,
+    google_storage_bucket_iam_member.event_gateway_events,
+  ]
+}
+
+resource "google_cloud_run_v2_job_iam_member" "event_runner_starter" {
+  count    = local.event_gateway_on ? 1 : 0
+  name     = google_cloud_run_v2_job.event_runner[0].name
+  location = var.region
+  role     = "roles/run.jobsExecutorWithOverrides"
+  member   = "serviceAccount:${google_service_account.component["event_gateway"].email}"
 }
