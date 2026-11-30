@@ -32,6 +32,9 @@ The system shall run a quality assurance analysis workflow on ci_workflow_agent 
   inline, the rest in its body.
 - Each finding's severity is `blocker`, `major`, `minor` or `info`; the severity from which a Jira task is raised
   is the team's `reviews.quality.jira_min_severity` (default `major`).
+- The findings posted are also recorded, structured (severity, location, problem, evidence, fix), with the
+  review's commit in the feature's record, for a revision to address
+  ([DEC-0021](../../decisions/DEC-0021.md), [FR-SDLC-006](FR-SDLC-006.md)).
 
 # Notes
 

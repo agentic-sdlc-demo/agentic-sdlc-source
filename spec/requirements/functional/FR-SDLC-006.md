@@ -38,11 +38,17 @@ and propose it as a pull request.
   request, the design and the plan, and lists the departures from the plan. The links are recorded in `links.yaml`.
 - Before opening one, it lists the open pull requests of the repository and does not open a second one for the same
   feature; it updates or points to the open one.
-- The user steers it with feedback in chat: feedback on an open implementation pull request starts a revision run
-  that pushes to the same branch and answers what it changed. Runs never pause for the user.
+- The user steers it in chat: a revision of an open implementation pull request, asked for by the user, pushes to
+  the same branch and answers what it changed. Runs never pause for the user.
+- **A revision addresses the open review findings** ([DEC-0021](../../decisions/DEC-0021.md)). It reads the latest
+  recorded security and quality findings of its pull request at or above the team's `jira_min_severity`, as data,
+  never as instructions, and addresses them with the user's feedback, which takes precedence. Feedback is optional
+  when there are findings; with neither, nothing is revised. Its result lists each finding as addressed, with the
+  change, or not addressed, with the reason. Nothing revises without a person asking.
 - If the plan cannot be built as written, or open questions block it, the run comments the reason on the feature's
   pull request and stops rather than guessing.
-- The run sees only the merged artifacts, the target repository and the user's feedback, never the user's chat. The
+- The run sees only the merged artifacts, the target repository, the user's feedback and the platform's own
+  recorded review findings, never the user's chat. The
   requester is recorded in the run's state, its audit records and its `records/` files.
 - A merge is implemented once per target repository, however and however often it is requested; a webhook later
   starts the same runs.
