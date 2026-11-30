@@ -1,5 +1,8 @@
 ## 2026-11-30
 
+* **Fix**: the Code Workspace job runner follows the job's execution instead of its start operation, which
+  event_agent_mcp may not read (403 after every successful run on development); event_agent_mcp may read executions
+  of the Code Workspace job only (FR-SDLC-006).
 * **Update**: [DEC-0019](decisions/DEC-0019.md) milestone 2 live on development: the event runner job; the Cloud
   Tasks queue removed.
 * **Update**: [DEC-0019](decisions/DEC-0019.md) milestone 1 built: the event runner job hand-off, `run-job`, the

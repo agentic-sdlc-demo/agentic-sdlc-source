@@ -85,7 +85,7 @@ class JobRunner:
     """Runs a Code Workspace Cloud Run job with REQUEST_PATH set, and waits for its execution to finish."""
 
     def __init__(self, job: str, timeout_seconds: int, client: httpx.AsyncClient | None = None, credentials=None):
-        self.job, self.timeout = job, timeout_seconds
+        self.job, self.timeout, self.poll_seconds = job, timeout_seconds, 10
         self.client = client or httpx.AsyncClient(timeout=30)
         self._credentials = credentials
 
@@ -100,11 +100,11 @@ class JobRunner:
             await asyncio.to_thread(self._credentials.refresh, google.auth.transport.requests.Request())
         return self._credentials.token
 
-    async def _request(self, method: str, url: str, **kwargs) -> dict[str, Any]:
+    async def _request(self, method: str, url: str, step: str, **kwargs) -> dict[str, Any]:
         headers = {"Authorization": f"Bearer {await self._token()}"}
         response = await self.client.request(method, url, headers=headers, **kwargs)
         if response.status_code >= 400:
-            raise WorkspaceFailed("workspace_failed", f"Cloud Run answered {response.status_code} starting the job")
+            raise WorkspaceFailed("workspace_failed", f"Cloud Run answered {response.status_code} {step}")
         return response.json()
 
     async def run(self, request_path: Path, relative: str) -> None:
@@ -115,14 +115,21 @@ class JobRunner:
                 "timeout": f"{self.timeout}s",
             }
         }
-        operation = await self._request("POST", f"{RUN_API}/{self.job}:run", json=body)
+        operation = await self._request("POST", f"{RUN_API}/{self.job}:run", "starting the job", json=body)
+        # The execution is followed, not the operation: reading an execution needs only a grant on the job, while
+        # operations are project resources (run.operations.get would mean reading every Cloud Run resource).
+        execution = (operation.get("metadata") or {}).get("name") or ""
+        if not execution.startswith(f"{self.job}/executions/"):
+            raise WorkspaceFailed("workspace_failed", "Cloud Run did not name the job's execution")
         deadline = time.monotonic() + self.timeout + 120
-        while not operation.get("done"):
+        while True:
+            state = await self._request("GET", f"{RUN_API}/{execution}", "reading the execution")
+            if state.get("completionTime"):
+                break
             if time.monotonic() > deadline:
                 raise WorkspaceFailed("workspace_failed", "the Code Workspace did not finish in time")
-            await asyncio.sleep(10)
-            operation = await self._request("GET", f"{RUN_API}/{operation['name']}")
-        if operation.get("error"):
+            await asyncio.sleep(self.poll_seconds)
+        if not state.get("succeededCount"):
             raise WorkspaceFailed("workspace_failed", "the Code Workspace execution failed to run")
 
 

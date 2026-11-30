@@ -281,6 +281,16 @@ resource "google_cloud_run_v2_job_iam_member" "code_workspace_runner" {
   member   = "serviceAccount:${google_service_account.component["event_agent_mcp"].email}"
 }
 
+# ...and follows the execution it started to its end: reading executions on this job only (operations are project
+# resources, so the start operation itself is not read).
+resource "google_cloud_run_v2_job_iam_member" "code_workspace_follower" {
+  count    = local.code_workspace_on ? 1 : 0
+  name     = google_cloud_run_v2_job.code_workspace[0].name
+  location = var.region
+  role     = "roles/run.viewer"
+  member   = "serviceAccount:${google_service_account.component["event_agent_mcp"].email}"
+}
+
 # event_gateway -----------------------------------------------------------------------------------------------------
 
 resource "google_cloud_run_v2_service" "event_gateway" {
