@@ -129,3 +129,6 @@ system identity here, with only the tools and system connections declared for it
   task (or an update of the open one), linked to the feature's stories and the pull request. A pull request of no
   feature is reviewed but raises no task. `plan_open_pull_request` is removed; implementations go from
   `agentic-sdlc/feature/<control-id>` into the target's default branch.
+- [DEC-0021](../decisions/DEC-0021.md) milestone 1: `pull_request_review` takes `findings` and records
+  them (each field cut to 1,000 characters) with the review's commit in the feature's `links.yaml`;
+  `feature_status` returns the team's review settings; `repo_pull_requests` gives each pull request's head commit.

@@ -35,7 +35,7 @@ def record_of(run: str) -> str:
 
 
 RESULT_KEYS = ("status", "code", "reason", "repo", "number", "analysis", "pull_request", "review", "counts", "jira",
-               "jira_note", "summary")  # fmt: skip
+               "jira_note", "summary", "findings")  # fmt: skip
 
 
 def result_of(output: Any) -> dict[str, Any]:

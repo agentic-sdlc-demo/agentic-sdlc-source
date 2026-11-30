@@ -6,8 +6,8 @@ named groups become the run's inputs.
 
 A run is named by the event's facts, not its delivery (DEC-0018): a pull request's repository, number and commit (the
 merge commit once merged, else the head commit), the subscription, and what a request added (the target repository,
-a hash of the feedback). A webhook, a simulation and a request for the same facts therefore name the same run, and it
-runs once.
+a hash of the feedback, a revision's token). A webhook, a simulation and a request for the same facts therefore
+name the same run, and it runs once.
 """
 
 import hashlib
@@ -86,6 +86,8 @@ def github_event(event_type: str, delivery_id: str, payload: Mapping[str, Any]) 
 def run_name(event: Event, subscription_id: str, inputs: Mapping[str, str]) -> str:
     """The run's ID, from the event's facts and what a request added: the same facts, the same run."""
     parts = [event.facts(), subscription_id, inputs.get("repo", ""), inputs.get("feedback", "")]
+    if inputs.get("revision"):  # added only when present, so the runs named before DEC-0021 keep their names
+        parts.append(inputs["revision"])
     digest = hashlib.sha256("|".join(parts).encode()).hexdigest()[:24]
     return f"{subscription_id}:{digest}"
 

@@ -3,6 +3,7 @@ FR-SDLC-004, FR-KNOW-004, DEC-0012): the chat agent starts a workflow, the workf
 `adk_request_input`, and the answer resumes it."""
 
 import json
+import re
 from collections.abc import AsyncGenerator
 from typing import Any
 
@@ -587,6 +588,8 @@ async def test_feedback_and_reviews_send_only_the_subject_and_the_users_words(wo
     revised = (await turn(runner, session, text="revise it"))["results"]["revise_implementation"]
     reviewed = (await turn(runner, session, text="review it"))["results"]["request_reviews"]
     assert revised["status"] == reviewed["status"] == "requested"
+    token = runs.sent[0].pop("revision")
+    assert re.match(r"^rv-[0-9a-f]{24}$", token)  # each revision a person asks for is its own run (DEC-0021)
     assert runs.sent == [
         {
             "skill": "implement",

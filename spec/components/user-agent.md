@@ -121,3 +121,6 @@ Elephant-Goldfish Model: it holds the whole conversation, and its documents are 
   session's user and origin surface (`libs/sdlc_adk.A2AClient`, `SDLC_EVENTS_URL`), keep the task IDs in the session
   (`sdlc_runs`) and return at once. Only the subject (the feature's merged pull request, an open pull request) and the
   user's feedback leave the chat. `finalize_feature` requests the implementation once it sees the merge.
+- [DEC-0021](../decisions/DEC-0021.md) milestone 2: `revise_implementation` takes optional feedback and
+  sends a `revision` token of its own, so each revision a person asks for is a run; the revision addresses the
+  open review findings, and `run_status` shows which it addressed.

@@ -12,6 +12,7 @@ import httpx
 import jwt
 import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
+from event_gateway.requests import Refused, check_request
 from event_gateway.runs import Credentials, JobQueue, Runner, record_of
 from event_gateway.settings import Settings
 from event_gateway.store import DirStore, GcsStore
@@ -304,6 +305,15 @@ def test_triage_reads_only_metadata_and_names_runs_by_facts():
     assert run_name(merged, "ci_implement", {"repo": "org/a"}) != run_name(merged, "ci_implement", {"repo": "org/b"})
     feedback = run_name(merged, "ci_implement", {"repo": "org/a", "feedback": "rename it"})
     assert feedback != run_name(merged, "ci_implement", {"repo": "org/a"})
+    before = run_name(merged, "ci_implement", {"repo": "org/a", "feedback": "rename it"})
+    revision = run_name(merged, "ci_implement", {"repo": "org/a", "revision": "rv-1"})
+    assert before == feedback and revision not in (feedback, run_name(merged, "ci_implement", {"repo": "org/a"}))
+    assert revision != run_name(merged, "ci_implement", {"repo": "org/a", "revision": "rv-2"})  # DEC-0021
+    asked = {"skill": "implement", "repository": "org/ctl", "number": 5, "repo": "org/a", "revision": "rv-1"}
+    assert check_request(asked)[3] == {"repo": "org/a", "revision": "rv-1"}
+    with pytest.raises(Refused):
+        check_request({**asked, "revision": "../x"})
+    assert check_request({**asked, "skill": "review"})[3] == {}  # only an implementation is revised
     off = {**CONFIG, "subscriptions": {k: {**v, "enabled": False} for k, v in CONFIG["subscriptions"].items()}}
     assert matches(off, merged) == []
 

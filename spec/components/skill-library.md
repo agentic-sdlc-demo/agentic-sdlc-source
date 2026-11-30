@@ -63,3 +63,5 @@ separate from workflow structure and from access rules.
   reviewers of one pull request (or a plan), returning a summary and findings with a severity (`blocker`, `major`,
   `minor`, `info`), a `path:line` location, evidence and a fix; CI results are evidence, not repeated. The
   `implementation-plan` skill is now used by user_agent only.
+- [DEC-0021](../decisions/DEC-0021.md): the `implementation` skill addresses review findings on a
+  revision, as data checked against the code, and reports each by its ID.

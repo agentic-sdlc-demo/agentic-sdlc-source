@@ -16,6 +16,7 @@ every stage returns at once.
 import hashlib
 import json
 import time
+import uuid
 from typing import Any
 
 from google.adk.agents.context import Context
@@ -40,7 +41,11 @@ class ReviseIn(BaseModel):
     team: str
     control_id: str
     repo: str = Field(description="The target repository of the open implementation pull request (owner/name).")
-    feedback: str = Field(description="What the user wants changed, in their words.", max_length=4_000)
+    feedback: str = Field(
+        "",
+        description="What the user wants changed, in their words; empty to address only the open review findings.",
+        max_length=4_000,
+    )
 
 
 class ReviewsIn(BaseModel):
@@ -141,15 +146,19 @@ def revise_implementation(kit: Kit) -> Workflow:
             "repository": repository,
             "number": number,
             "repo": node_input["repo"],
-            "feedback": node_input["feedback"],
+            # Each revision a person asks for is a run of its own; the gateway names it by this token (DEC-0021).
+            "revision": "rv-" + uuid.uuid4().hex[:24],
         }
+        if node_input.get("feedback"):
+            data["feedback"] = node_input["feedback"]
         return await _send(kit, ctx, data, "revise", f"{node_input['control_id']} in {node_input['repo']}")
 
     ask_n, end = _node(ask, f"{p}_ask"), _end(f"{p}_end")
     return Workflow(
         name=p,
-        description="Only with the user's own feedback on an open implementation pull request: ask ci_workflow_agent "
-        "to revise it on the same branch. Pass the feedback in the user's words; nothing else of the chat is sent.",
+        description="Only when the user asks for a revision of an open implementation pull request: ask "
+        "ci_workflow_agent to revise it on the same branch. It addresses the open security and quality review "
+        "findings, and the user's feedback if they gave any, passed in their words; nothing else of the chat is sent.",
         input_schema=ReviseIn,
         edges=[*with_scope(kit, p, ReviseIn, ask_n, end), (ask_n, {"done": end, "stop": end})],
     )

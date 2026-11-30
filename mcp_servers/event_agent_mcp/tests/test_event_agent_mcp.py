@@ -563,12 +563,16 @@ def test_a_review_reads_the_pull_request_and_comments_on_it_only(env):
         headers,
         body="One blocker.",
         comments=[{"path": "refunds.py", "line": 1, "body": "A live key in the code."}],
+        findings=[{"severity": "blocker", "location": "refunds.py:1", "problem": "A live key.", "fix": "x" * 3_000}],
     )
     assert not error, done
     (posted,) = target.reviews[3]
     assert posted["event"] == "COMMENT" and posted["commit_id"] == "abc1234" and "security review" in posted["body"]
     links = yaml.safe_load(ctrl.file(FEATURE, f"features/{ID}/links.yaml"))
     assert links["writes"][-1]["action"] == "security_review"
+    (kept,) = links["writes"][-1]["results"]["findings"]  # recorded for a revision (DEC-0021)
+    assert kept["problem"] == "A live key." and len(kept["fix"]) == 1_000 and "evidence" not in kept
+    assert links["writes"][-1]["results"]["commit"] == "abc1234"
 
 
 def test_findings_at_the_teams_severity_become_one_jira_task_recorded_first(env):

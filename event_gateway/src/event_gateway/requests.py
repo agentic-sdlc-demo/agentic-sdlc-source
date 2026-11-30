@@ -5,7 +5,8 @@ a merged feature or to review a pull request.
   forwarding the user (DEC-0010). The session's origin surface (`X-SDLC-Origin-Surface`) is audited, and refused when
   it is not a declared user surface. Anything else gets 401 or 403 before the SDK sees the request.
 - **What.** The message's data part: `{"skill": "implement" | "review", "repository": "<owner>/<repo>",
-  "number": <pull request>, "repo": "<target>" (implement only), "feedback": "..." (implement only)}`. The user must
+  "number": <pull request>, "repo": "<target>", "feedback": "...", "revision": "<token>" (the last three
+  implement only; `revision` asks for a revision that addresses the open review findings, DEC-0021)}`. The user must
   be a member of a team the system identity acts for whose repository it is. The gateway reads the pull request from
   GitHub itself: `implement` needs the feature's pull request merged, `review` an open one.
 - **Then, as a webhook.** The event is built from those facts and triaged; each matching subscription that lists the
@@ -296,6 +297,9 @@ class RequestExecutor(AgentExecutor):
         raise Refused("not_supported", "a requested run cannot be cancelled here")
 
 
+REVISION = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+
+
 def check_request(data: Mapping[str, Any]) -> tuple[str, str, int, dict[str, str]]:
     """(skill, repository, number, inputs) of a request, or Refused."""
     skill = str(data.get("skill") or "")
@@ -318,4 +322,9 @@ def check_request(data: Mapping[str, Any]) -> tuple[str, str, int, dict[str, str
             if len(feedback) > MAX_FEEDBACK:
                 raise Refused("invalid_request", f"feedback is at most {MAX_FEEDBACK} characters")
             inputs["feedback"] = feedback
+        if data.get("revision"):
+            revision = str(data["revision"])
+            if not REVISION.match(revision):
+                raise Refused("invalid_request", "revision is the request's token (letters, digits, - and _)")
+            inputs["revision"] = revision
     return skill, repository, number, inputs

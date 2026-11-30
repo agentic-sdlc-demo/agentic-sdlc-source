@@ -144,6 +144,7 @@ async def feature_status(platform: "Platform", run: "Run", args: dict[str, Any])
             "target_repositories": targets,
             "jira_keys": _jira_keys(links),
             "writes": links.get("writes") or [],
+            "review_settings": {a: reviews._settings(run, a) for a in ("security", "quality")},
             "open_pull_requests": [p for p in control.open_pull_requests() if p.get("control_id") == control_id],
         }
 
@@ -184,7 +185,15 @@ async def repo_pull_requests(platform: "Platform", run: "Run", args: dict[str, A
     return {
         "repo": entry["repo"],
         "pull_requests": [
-            {"number": p.number, "title": p.title, "url": p.url, "branch": p.branch, "author": p.author} for p in found
+            {
+                "number": p.number,
+                "title": p.title,
+                "url": p.url,
+                "branch": p.branch,
+                "author": p.author,
+                "head_sha": p.head_sha,
+            }
+            for p in found
         ],
     }
 
@@ -451,7 +460,8 @@ TOOLS: dict[str, Tool] = {
         Tool(
             "pull_request_review",
             "Post this run's review of its pull request as the machine user: a body and inline comments on changed "
-            "lines. It only comments; it never approves or requests changes.",
+            "lines, with the findings it reports, which are recorded with the feature for a revision to address. It "
+            "only comments; it never approves or requests changes.",
             _schema(
                 {
                     "body": {"type": "string", "minLength": 1, "maxLength": 60_000},
@@ -470,6 +480,7 @@ TOOLS: dict[str, Tool] = {
                         },
                     },
                     "event": {"enum": ["COMMENT"]},
+                    "findings": reviews.FINDINGS,
                 },
                 ("body",),
             ),

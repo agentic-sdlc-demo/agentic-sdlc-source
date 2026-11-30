@@ -28,6 +28,7 @@ ANALYSES = {"security_review": "security", "quality_review": "quality"}
 SUBJECT = re.compile(r"^(?P<repo>[A-Za-z0-9._-]+/[A-Za-z0-9._-]+)#(?P<number>[0-9]{1,9})$")
 KEY = re.compile(r"^[A-Z][A-Z0-9_]{0,19}-[0-9]{1,9}$")
 MAX_FINDINGS, MAX_COMMENTS = 60, 40
+RECORDED_FIELD = 1_000  # characters of each finding's field kept in links.yaml
 
 
 def _subject(run: "Run") -> tuple[str, int]:
@@ -159,6 +160,7 @@ async def pull_request_review(platform: "Platform", run: "Run", args: dict[str, 
     for c in comments:
         if not (isinstance(c, dict) and isinstance(c.get("path"), str) and isinstance(c.get("line"), int)):
             raise ToolError("invalid_argument", "each comment has a path, a line and a body")
+    findings = _findings(args.get("findings") or [])
     analysis = _analysis(run)
     repo, number = _subject(run)
     client, _ = _repository(platform, run, repo)
@@ -176,7 +178,10 @@ async def pull_request_review(platform: "Platform", run: "Run", args: dict[str, 
     control_id = await _call(lambda: branch_parts(client.pull_request(number).head_branch).get("control_id"))
     if control_id:
         control = _control(platform, run)
-        entry = {"action": f"{analysis}_review", "system": "repositories", "run_id": run.run_id, "results": out}
+        # The findings, structured, for a revision of the pull request to address (DEC-0021).
+        kept = [{k: v[:RECORDED_FIELD] for k, v in f.items() if v} for f in findings]
+        results = out | {"findings": kept}
+        entry = {"action": f"{analysis}_review", "system": "repositories", "run_id": run.run_id, "results": results}
         await _call(lambda: control.record(control_id, entry))
     return out
 

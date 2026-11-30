@@ -85,3 +85,9 @@ Picks up the work once a person merges a feature's pull request into main: imple
   reviewer (`review-security-code` or `review-quality-code`, on the review model) returns findings; findings on
   changed lines become inline comments, minor quality comments are capped by the team's setting, the review is
   posted with `pull_request_review` and the findings go to `finding_task`.
+- [DEC-0021](../decisions/DEC-0021.md) milestones 1-2: the review step passes its findings to
+  `pull_request_review`, which records them with the feature. A revision (feedback or a `revision` token) of an
+  open implementation pull request reads the latest recorded review of each analysis of that pull request, keeps
+  the findings at or above the team's `jira_min_severity` and gives them to the implementer, as data, under
+  *Review findings*; its result lists each as addressed or not. With no feedback and no findings it stops
+  (`nothing_to_revise`).

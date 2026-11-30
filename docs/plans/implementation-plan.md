@@ -353,6 +353,14 @@ changing it during a run needs the user's explicit confirmation in chat.
   gateway's image, `run-job`, the gateway's account, 30 minutes, 2 retries) and its starter grant; the Cloud Tasks
   queue, its grant and `/run` removed (3 added, 1 changed, 4 destroyed). To check in the next exit-gate run: a
   requested review starts an execution and reports through `run_status`.
+- Fix (2026-11-30), live on development (event_agent_mcp `fae759d11b1f`): the Code Workspace runner follows the
+  job's execution, readable with `roles/run.viewer` on that job only; it polled the start operation, which needs a
+  project-wide read, and reported each successful run as failed. Found when app-source#6 was implemented.
+- [DEC-0021](../../spec/decisions/DEC-0021.md), accepted 2026-11-30: a revision addresses the agents' open review
+  findings, which the reviews record with the feature; feedback becomes optional. Milestones 1-2 built
+  (2026-11-30): `pull_request_review` records `findings`; the implement workflow reads the latest per analysis at
+  the team's severity and reports each as addressed or not; `revise_implementation` sends a `revision` token (a
+  new input of `ci_implement`, so the configuration must be published). Milestone 3: development.
 - 5a milestones:
   1. Configuration (`subscriptions.yaml`, `system.yaml`, `workspace` on repositories, machine users) and the control
      repository logic moved into `libs/`.

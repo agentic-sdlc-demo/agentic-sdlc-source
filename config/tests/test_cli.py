@@ -420,7 +420,7 @@ def test_the_system_identity_and_subscriptions_compile(config_dir, capsys):
         "jira_cloud": "sdlc-bot@example.com",
     }
     implement = config["subscriptions"]["ci_implement"]
-    assert implement["requesters"] == ["user_agent"] and implement["inputs"] == ["repo", "feedback"]
+    assert implement["requesters"] == ["user_agent"] and implement["inputs"] == ["repo", "feedback", "revision"]
     review = config["subscriptions"]["ci_security_review"]
     assert review["event"]["action"] == ["opened", "synchronize", "reopened"]
     assert review["filters"]["repository"] == "any"

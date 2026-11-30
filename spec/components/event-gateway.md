@@ -97,3 +97,5 @@ notes on a tag, triage a new defect. This component turns schedules and events i
   to an execution of the event runner, a Cloud Run job from the gateway's image (`run-job`), which follows it to its
   end and is retried by the job; `/run` is removed. At most `MAX_RUNS_PER_TEAM` runs of a team are in progress; a run
   that could not start is not claimed.
+- [DEC-0021](../decisions/DEC-0021.md): a request may add `revision` (a token) to an implementation; it
+  names the run with the other facts. A run's result keeps the revision's `findings`.

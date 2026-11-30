@@ -92,6 +92,7 @@ class OpenPullRequest:
     url: str
     branch: str
     author: str | None = None
+    head_sha: str = ""  # GitHub only; empty where the provider's listing does not say
 
 
 class Repository(Protocol):
@@ -327,6 +328,7 @@ class GitHub:
                 p.get("html_url", ""),
                 (p.get("head") or {}).get("ref", ""),
                 (p.get("user") or {}).get("login"),
+                (p.get("head") or {}).get("sha", ""),
             )
             for p in found
         ]

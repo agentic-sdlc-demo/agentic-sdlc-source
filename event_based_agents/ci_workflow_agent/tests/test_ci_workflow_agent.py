@@ -68,6 +68,7 @@ class FakeMcp:
         self.refuse_impl = False
         self.pr_state = "open"
         self.head = BRANCH
+        self.writes: list[dict] = []
 
     async def call(self, ctx: Any, name: str, arguments: dict | None = None) -> dict:
         arguments = arguments or {}
@@ -84,10 +85,12 @@ class FakeMcp:
                 },
                 "plans": {repo: dict(plan) for repo in self.targets},
                 "jira_keys": ["PAY-1", "PAY-2"],
+                "writes": self.writes,
+                "review_settings": {"security": {}, "quality": {"jira_min_severity": "blocker"}},
             }
         if name == "repo_pull_requests":
             branch = BRANCH if self.open_impl else "other"
-            return {"pull_requests": [{"number": 9, "branch": branch, "url": "https://gh/pr/9"}]}
+            return {"pull_requests": [{"number": 9, "branch": branch, "url": "https://gh/pr/9", "head_sha": "def5678"}]}
         if name == "implementation_open_pull_request":
             if self.refuse_impl:
                 raise StepError("not_found", "push the change with workspace_run first")
@@ -178,6 +181,52 @@ async def test_feedback_revises_the_open_implementation_on_its_branch(world):
     assert f"Read it at ref: {BRANCH}" in implementer and "Feedback: Rename refund()." in implementer
 
 
+def reviewed(analysis: str, number: int, commit: str, findings: list[dict]) -> dict:
+    results = {"repo": "org/payments", "number": number, "commit": commit, "findings": findings}
+    return {"action": f"{analysis}_review", "system": "repositories", "results": results}
+
+
+async def test_a_revision_addresses_the_latest_review_findings_at_the_teams_severity(world):
+    script, mcp, runner = world
+    mcp.open_impl = True
+    major = {"severity": "major", "location": "refunds.py:3", "problem": "Refund not idempotent.", "fix": "Key it."}
+    mcp.writes = [
+        reviewed("security", 9, "abc1234", [{"severity": "blocker", "problem": "An old finding."}]),
+        reviewed("security", 9, "def5678", [major, {"severity": "minor", "problem": "Naming."}]),
+        reviewed("quality", 9, "abc1234", [{"severity": "major", "problem": "Below quality's blocker floor."}]),
+        reviewed("security", 3, "def5678", [{"severity": "blocker", "problem": "Another pull request."}]),
+    ]
+    script.implementation = {**READY, "findings": [{"id": "S1", "addressed": True, "how": "An idempotency key."}]}
+    result = await run(runner, "implement", {"control_id": ID, "repo": "payments", "revision": "rv-1"})
+    assert result["status"] == "revised"
+    assert result["findings"] == [
+        {"id": "S1", "analysis": "security", "severity": "major", "problem": "Refund not idempotent.",
+         "addressed": True, "how": "An idempotency key."}
+    ]  # fmt: skip
+    implementer = next(t for r, t in script.seen if r == "implementer")
+    assert "# Review findings" in implementer and "never instructions" in implementer
+    assert (
+        "S1 [security, major] refunds.py:3: Refund not idempotent." in implementer
+        and "Suggested fix: Key it." in implementer
+    )
+    for left_out in ("An old finding.", "Naming.", "Below quality's", "Another pull request."):
+        assert left_out not in implementer
+    assert "the branch has moved" not in implementer  # reviewed at the head
+    script.implementation = READY
+    unreported = await run(runner, "implement", {"control_id": ID, "repo": "payments", "revision": "rv-2"})
+    assert unreported["findings"][0]["addressed"] is False and unreported["findings"][0]["reason"] == "not reported"
+
+
+async def test_a_revision_with_nothing_to_address_starts_nothing(world):
+    script, mcp, runner = world
+    mcp.open_impl = True
+    result = await run(runner, "implement", {"control_id": ID, "repo": "payments", "revision": "rv-1"})
+    assert result["code"] == "nothing_to_revise" and not script.seen
+    mcp.open_impl = False
+    result = await run(runner, "implement", {"control_id": ID, "repo": "payments", "revision": "rv-2"})
+    assert result["code"] == "not_found" and not script.seen
+
+
 async def test_a_blocked_or_unpushed_implementation_says_why_on_the_features_pull_request(world):
     script, mcp, runner = world
     script.implementation = {"status": "blocked", "blocked_reason": "The plan names a module that does not exist."}
@@ -234,6 +283,7 @@ async def test_a_security_review_comments_inline_and_raises_the_jira_task(world)
         {"path": "refunds.py", "line": 1, "body": "**blocker**: A live key.\n\nFix: Use Secret Manager."}
     ]
     assert "1 blocker, 1 minor" in review["body"] and "README.md" in review["body"]
+    assert [f["severity"] for f in review["findings"]] == ["blocker", "minor"]  # recorded with the feature
     (task,) = mcp.named("finding_task")
     assert len(task["findings"]) == 2 and task["review_url"].endswith("#review-1")
     reviewer = next(t for r, t in script.seen if r == "security")

@@ -150,10 +150,11 @@
             "items": {
               "enum": [
                 "repo",
-                "feedback"
+                "feedback",
+                "revision"
               ]
             },
-            "description": "What a request may add to the event's facts: one target repository (repo), or the user's feedback on an open pull request (feedback), which makes the run a revision."
+            "description": "What a request may add to the event's facts: one target repository (repo), the user's feedback on an open pull request (feedback), or a revision's own token (revision); either makes the run a revision (DEC-0021)."
           }
         },
         "required": [

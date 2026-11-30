@@ -5,7 +5,8 @@
 # `writes` are the only write tools the run may call, all without approval: people approve by merging.
 # `requesters` are the surfaces whose callers may also request the run over A2A at the event gateway for a member of
 # the team; the gateway reads the same facts from the provider and runs it like the webhook (DEC-0018). `inputs`
-# are what such a request may add: one target repository, or the user's feedback for a revision.
+# are what such a request may add: one target repository, the user's feedback for a revision, or `revision`, the
+# request's own token, which makes it a revision of the open implementation pull request (DEC-0021).
 subscriptions:
   ci_implement:
     description: >-
@@ -20,7 +21,7 @@ subscriptions:
       base_branch: ^main$
       head_branch: ^agentic-sdlc/feature/(?P<control_id>F-[0-9]{8}-[a-z0-9-]+)$
     requesters: [user_agent]
-    inputs: [repo, feedback]
+    inputs: [repo, feedback, revision]
     writes: [implementation_open_pull_request, pull_request_comment, workspace_run]
     limits: {minutes: 25, workspace_runs: 5, file_reads: 60}
   ci_security_review:

@@ -3,6 +3,8 @@
 * **Update**: [DEC-0020](decisions/DEC-0020.md) accepted (5-minute refresh, templates per team): FR-SKILL-001,
   FR-CFG-004, FR-CFG-002, FR-TEAM-002 and FR-KNOW-004 changed; FR-SKILL-002 (team context refresh) added; five
   milestones, not started.
+* **Update**: [DEC-0021](decisions/DEC-0021.md) milestones 1-2 built: reviews record their findings; a revision
+  addresses them with optional feedback and reports each; the `revision` input. Concepts updated.
 * **Update**: [DEC-0021](decisions/DEC-0021.md) accepted: FR-SDLC-006, FR-SDLC-007 and FR-SDLC-011 changed; three
   milestones.
 * **Create**: [DEC-0021](decisions/DEC-0021.md), proposed: a revision of an implementation addresses the agents'
