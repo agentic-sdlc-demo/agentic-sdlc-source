@@ -343,6 +343,9 @@ changing it during a run needs the user's explicit confirmation in chat.
   a design approved in chat is linked to Jira by its file on the feature's branch; a feature opened before DEC-0018 is
   named as such and must be approved again; the plan, implementation and design skills follow the one feature
   branch. Found in the first exit-gate run.
+- [DEC-0019](../../spec/decisions/DEC-0019.md), accepted 2026-11-30: Cloud Tasks may not be used for now; each run
+  is handed to an execution of the event runner, a Cloud Run job from the gateway's image, retried by the job; the
+  queue and `/run` are removed; at most 5 runs in progress per team. Two milestones: the gateway, then development.
 - 5a milestones:
   1. Configuration (`subscriptions.yaml`, `system.yaml`, `workspace` on repositories, machine users) and the control
      repository logic moved into `libs/`.

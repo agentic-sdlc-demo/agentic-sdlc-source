@@ -1,3 +1,9 @@
+## 2026-11-30
+
+* **Update**: [DEC-0019](decisions/DEC-0019.md) accepted: FR-TRIG-001 changed; two milestones.
+* **Create**: [DEC-0019](decisions/DEC-0019.md), proposed: runs of the event agents start as Cloud Run job
+  executions instead of Cloud Tasks, which may not be used for now.
+
 ## 2026-11-29
 
 * **Update**: [DEC-0018](decisions/DEC-0018.md) fix: a design approved in chat is linked to Jira by its file on the

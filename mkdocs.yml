@@ -253,6 +253,7 @@ nav:
       - "DEC-0016 Plan and implement run in user_agent with the user; sdlc_ui simulates events for the event agents until webhooks are set up": decisions/DEC-0016.md
       - "DEC-0017 Phase 4b: one public A2A router for every A2A surface; it verifies the user's Google token and forwards the user as sdlc_ui does": decisions/DEC-0017.md
       - "DEC-0018 Phase 5b: one agentic-sdlc feature branch per feature, approved in chat and merged to main once the plan is final; the plan in user_agent, the implementation and the reviews on ci_workflow_agent, requested over A2A": decisions/DEC-0018.md
+      - "DEC-0019 Runs of the event agents start as Cloud Run job executions, not Cloud Tasks": decisions/DEC-0019.md
   - Traceability: traceability.md
   - Change log: log.md
   - Docs:

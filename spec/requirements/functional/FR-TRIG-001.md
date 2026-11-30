@@ -23,11 +23,14 @@ The system shall start runs from events in downstream systems that match the tri
 - A started run acts as the system identity and carries the event metadata ([FR-IDN-004](FR-IDN-004.md)).
 - Received, matched, ignored and rejected events are audited.
 - Subscriptions are declared in `subscriptions.yaml`: the workflow, the event (provider and type), filters on its
-  metadata, the writes allowed without approval and the run limits. A matched delivery is handed to a Cloud Tasks
-  queue and answered at once; the task starts the run on the event agents' Agent Runtime with a session ID derived
-  from the delivery ID, so a retried task resumes the same run ([DEC-0015](../../decisions/DEC-0015.md)).
+  metadata, the writes allowed without approval and the run limits. A matched delivery is answered at once; each of
+  its runs is handed to an execution of the event runner, a Cloud Run job, which streams the run on the event agents'
+  Agent Runtime to its end and is retried by the job; the run's session is kept, so a retry resumes the same run
+  ([DEC-0015](../../decisions/DEC-0015.md), [DEC-0019](../../decisions/DEC-0019.md): no Cloud Tasks for now). At
+  most a set number of runs per team are in progress at once.
 - The webhook endpoint is public; a delivery whose signature does not verify is refused and audited before its body
-  is processed further. The endpoint that starts runs accepts only the queue's token ([DEC-0015](../../decisions/DEC-0015.md)).
+  is processed further. Only the gateway's own service account may start the event runner
+  ([DEC-0019](../../decisions/DEC-0019.md)).
 - Where an environment allows it, a team member may send a simulated event from sdlc_ui; it goes through the same
   triage, deduplication and hand-off as a verified webhook ([FR-TRIG-006](FR-TRIG-006.md), [DEC-0016](../../decisions/DEC-0016.md)).
 - A subscription that lists `requesters` can also be requested over A2A at the gateway's `/a2a`, by a declared
