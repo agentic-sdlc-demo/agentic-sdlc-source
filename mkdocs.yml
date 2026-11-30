@@ -159,6 +159,7 @@ nav:
               - "FR-AGT-005 Ad-hoc knowledge search and brainstorm chat": requirements/functional/FR-AGT-005.md
           - Skills:
               - "FR-SKILL-001 Skill packages": requirements/functional/FR-SKILL-001.md
+              - "FR-SKILL-002 Team context refresh": requirements/functional/FR-SKILL-002.md
           - Connections:
               - "FR-CONN-001 Per-user connections": requirements/functional/FR-CONN-001.md
               - "FR-CONN-002 Reconnect instead of fail": requirements/functional/FR-CONN-002.md
@@ -254,6 +255,7 @@ nav:
       - "DEC-0017 Phase 4b: one public A2A router for every A2A surface; it verifies the user's Google token and forwards the user as sdlc_ui does": decisions/DEC-0017.md
       - "DEC-0018 Phase 5b: one agentic-sdlc feature branch per feature, approved in chat and merged to main once the plan is final; the plan in user_agent, the implementation and the reviews on ci_workflow_agent, requested over A2A": decisions/DEC-0018.md
       - "DEC-0019 Runs of the event agents start as Cloud Run job executions, not Cloud Tasks": decisions/DEC-0019.md
+      - "DEC-0020 Team context: an instructions addendum, global skill extensions and document templates per team, in config/": decisions/DEC-0020.md
   - Traceability: traceability.md
   - Change log: log.md
   - Docs:

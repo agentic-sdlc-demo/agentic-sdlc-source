@@ -7,7 +7,7 @@ status: draft
 x-layer: execution
 x-folder: interactive_agents/user_agent/
 x-depends-on: [/components/agent-runtime, /components/workflow-engine, /components/human-tasks, /components/skill-library, /components/user-agent-mcp]
-x-satisfies: [/requirements/functional/FR-AGT-005, /requirements/functional/FR-SDLC-001, /requirements/functional/FR-SDLC-002, /requirements/functional/FR-SDLC-003, /requirements/functional/FR-SDLC-004, /requirements/functional/FR-SDLC-005, /requirements/non-functional/NFR-ARCH-005, /requirements/non-functional/NFR-ARCH-006, /requirements/non-functional/NFR-HOST-001, /requirements/functional/FR-KNOW-004, /requirements/functional/FR-SDLC-013, /requirements/functional/FR-SDLC-006]
+x-satisfies: [/requirements/functional/FR-AGT-005, /requirements/functional/FR-SDLC-001, /requirements/functional/FR-SDLC-002, /requirements/functional/FR-SDLC-003, /requirements/functional/FR-SDLC-004, /requirements/functional/FR-SDLC-005, /requirements/non-functional/NFR-ARCH-005, /requirements/non-functional/NFR-ARCH-006, /requirements/non-functional/NFR-HOST-001, /requirements/functional/FR-KNOW-004, /requirements/functional/FR-SDLC-013, /requirements/functional/FR-SDLC-006, /requirements/functional/FR-SKILL-002]
 ---
 
 # Purpose
@@ -78,6 +78,7 @@ Elephant-Goldfish Model: it holds the whole conversation, and its documents are 
 - [NFR-HOST-001: Hosted on Google Cloud](../requirements/non-functional/NFR-HOST-001.md)
 - [FR-KNOW-004: Knowledge scope: broad in chat, team in workflows](../requirements/functional/FR-KNOW-004.md)
 - [FR-SDLC-013: Team control repository](../requirements/functional/FR-SDLC-013.md)
+- [FR-SKILL-002: Team context refresh](../requirements/functional/FR-SKILL-002.md)
 
 # Realisation
 

@@ -11,7 +11,7 @@
 * [Triggers](functional/index.md#triggers) - 6
 * [Human tasks](functional/index.md#human-tasks) - 5
 * [Agent steps](functional/index.md#agent-steps) - 5
-* [Skills](functional/index.md#skills) - 1
+* [Skills](functional/index.md#skills) - 2
 * [Connections](functional/index.md#connections) - 5
 * [Knowledge](functional/index.md#knowledge) - 4
 * [Artifacts](functional/index.md#artifacts) - 3

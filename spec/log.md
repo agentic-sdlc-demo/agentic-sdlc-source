@@ -1,5 +1,11 @@
 ## 2026-11-30
 
+* **Update**: [DEC-0020](decisions/DEC-0020.md) accepted (5-minute refresh, templates per team): FR-SKILL-001,
+  FR-CFG-004, FR-CFG-002, FR-TEAM-002 and FR-KNOW-004 changed; FR-SKILL-002 (team context refresh) added; five
+  milestones, not started.
+* **Create**: [DEC-0020](decisions/DEC-0020.md), proposed: per-team instructions addendum, global skill
+  extensions and feature, design and plan templates in `config/env/<env>/teams/<team>/`, served by the MCP servers
+  and refreshed when a chat's team scope is set, changed or cleared; payments sample in `config/env/example/`.
 * **Fix**: the Code Workspace job runner follows the job's execution instead of its start operation, which
   event_agent_mcp may not read (403 after every successful run on development); event_agent_mcp may read executions
   of the Code Workspace job only (FR-SDLC-006).

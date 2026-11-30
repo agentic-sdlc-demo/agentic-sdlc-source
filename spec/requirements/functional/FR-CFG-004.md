@@ -20,4 +20,8 @@ validated against a published schema.
   surfaces, knowledge sources, connection providers and trigger subscriptions.
 - Each kind has a JSON Schema in `config/`; a file that does not match its schema, or names something that does
   not exist, fails validation.
+- A team's context folder (`teams/<team>/`: `instructions.md`, `skills/<global skill>.md`,
+  `templates/<feature|design|plan>.md`) is checked: each skill file names a global skill, each template keeps the
+  headings its skill's rules need, and every file is UTF-8 text within the size limits
+  ([DEC-0020](../../decisions/DEC-0020.md)).
 - Validation runs locally with one command from `config/` and in CI on every change.

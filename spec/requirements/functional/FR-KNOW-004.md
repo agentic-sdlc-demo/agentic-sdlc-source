@@ -19,4 +19,7 @@ The system shall search all knowledge the user may read in ad-hoc chat, limit a 
 - When a predefined workflow starts, its team scope is set to the team the run is for (chosen or confirmed by the user) and kept for the whole run, including after resuming.
 - A change of team scope during a run, asked for by the user or proposed by the agent, takes effect only after the user explicitly confirms it in chat; the new team must be one of the user's teams.
 - Every scope change is recorded on the run and audited with the old and new team.
+- In chat, the user can set the team scope or return to broad scope (all sources the user may read), each after
+  confirming it in chat; neither is possible while a workflow waits for an answer
+  ([DEC-0020](../../decisions/DEC-0020.md), planned).
 - user_agent_mcp builds the filter attribute from the scope held for the session; a tool argument cannot widen it.

@@ -17,3 +17,5 @@ The system shall show, for two configuration versions, which users and teams gai
 
 - The diff runs in CI on every configuration change and is shown to the reviewer.
 - The diff can be produced locally for any two versions.
+- The diff lists, per team, the instructions, skill additions and templates that changed
+  ([DEC-0020](../../decisions/DEC-0020.md)).

@@ -64,6 +64,7 @@ tags: [meta, generated]
 | [FR-AGT-004](requirements/functional/FR-AGT-004.md) Event agent MCP server | must | planned | [event_agent_mcp](components/event-agent-mcp.md) |
 | [FR-AGT-005](requirements/functional/FR-AGT-005.md) Ad-hoc knowledge search and brainstorm chat | must | planned | [A2A Router](components/a2a-router.md), [Agent Runtime](components/agent-runtime.md), [Gemini Enterprise Agent](components/gemini-enterprise-agent.md), [Knowledge Search](components/knowledge-search.md), [sdlc_ui](components/sdlc-ui.md), [user_agent_mcp](components/user-agent-mcp.md), [user_agent](components/user-agent.md) |
 | [FR-SKILL-001](requirements/functional/FR-SKILL-001.md) Skill packages | must | planned | [Access Policy](components/access-policy.md), [Skill Library](components/skill-library.md) |
+| [FR-SKILL-002](requirements/functional/FR-SKILL-002.md) Team context refresh | must | planned | [user_agent](components/user-agent.md) |
 | [FR-CONN-001](requirements/functional/FR-CONN-001.md) Per-user connections | must | planned | [Connectors](components/connectors.md), [sdlc_ui](components/sdlc-ui.md), [Secrets](components/secrets.md), [user_agent_mcp](components/user-agent-mcp.md) |
 | [FR-CONN-002](requirements/functional/FR-CONN-002.md) Reconnect instead of fail | should | planned | [Connectors](components/connectors.md), [Human Tasks](components/human-tasks.md), [Workflow Engine](components/workflow-engine.md) |
 | [FR-CONN-003](requirements/functional/FR-CONN-003.md) Downstream systems | must | planned | [Connectors](components/connectors.md) |
