@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 LOCAL = "local"
-QUEUE = re.compile(r"^projects/[^/]+/locations/[^/]+/queues/[^/]+$")
+JOB = re.compile(r"^projects/[^/]+/locations/[^/]+/jobs/[^/]+$")
 
 
 def token_variable(provider: str) -> str:
@@ -29,21 +29,17 @@ class Settings:
     # Deliveries and runs: a bucket (create-if-absent objects under events/), or a folder in the local environment.
     events_bucket: str = ""
     events_dir: Path | None = None
-    # Hand-off (DEC-0015): `queue` creates a Cloud Task calling `<public_url>/run` with an OIDC token of
-    # tasks_invoker; `inline` starts the run in this process (local environment only).
-    tasks_mode: str = "queue"
-    tasks_queue: str = ""
-    tasks_invoker: str = ""
+    # Hand-off (DEC-0019): `job` starts an execution of the event runner job `runner_job` per run; `inline` runs it in
+    # this process (local environment only). Cloud Tasks are not used.
+    tasks_mode: str = "job"
+    runner_job: str = ""
+    max_runs_per_team: int = 5
     # The event agents' Agent Runtime engine: https://<region>-aiplatform.googleapis.com/v1/projects/.../reasoningEngines/<id>
     agent_url: str = ""
     agent_auth: str = "google"  # or none, in the local environment only
     config_refresh_seconds: float = 30.0
     max_body_bytes: int = 1_000_000
     secrets: Mapping[str, str] = field(default_factory=dict, repr=False)
-
-    @property
-    def run_url(self) -> str:
-        return f"{self.public_url}/run"
 
     def system_token(self, provider: str) -> str | None:
         return self.secrets.get(token_variable(provider)) or None
@@ -61,11 +57,11 @@ class Settings:
             raise SystemExit(f"{', '.join(missing)} must be set (fail closed)")
         if not e.get("EVENTS_BUCKET") and not (e.get("EVENTS_DIR") and env == LOCAL):
             raise SystemExit("EVENTS_BUCKET must be set (EVENTS_DIR in the local environment only; fail closed)")
-        mode = e.get("TASKS_MODE", "queue")
-        if mode == "queue" and (not QUEUE.match(e.get("TASKS_QUEUE", "")) or "@" not in e.get("TASKS_INVOKER", "")):
-            raise SystemExit("TASKS_QUEUE (projects/<p>/locations/<r>/queues/<q>) and TASKS_INVOKER must be set")
-        if mode not in ("queue", "inline") or (mode == "inline" and env != LOCAL):
-            raise SystemExit("TASKS_MODE must be queue, or inline in the local environment (fail closed)")
+        mode = e.get("TASKS_MODE", "job")
+        if mode == "job" and not JOB.match(e.get("RUNNER_JOB", "")):
+            raise SystemExit("RUNNER_JOB (projects/<p>/locations/<r>/jobs/<name>) must be set")
+        if mode not in ("job", "inline") or (mode == "inline" and env != LOCAL):
+            raise SystemExit("TASKS_MODE must be job, or inline in the local environment (fail closed)")
         auth = e.get("AGENT_AUTH", "google")
         if auth not in ("google", "none") or (auth == "none" and env != LOCAL):
             raise SystemExit("AGENT_AUTH must be google, or none in the local environment (fail closed)")
@@ -76,8 +72,8 @@ class Settings:
             events_bucket=e.get("EVENTS_BUCKET", ""),
             events_dir=Path(e["EVENTS_DIR"]) if e.get("EVENTS_DIR") and not e.get("EVENTS_BUCKET") else None,
             tasks_mode=mode,
-            tasks_queue=e.get("TASKS_QUEUE", ""),
-            tasks_invoker=e.get("TASKS_INVOKER", ""),
+            runner_job=e.get("RUNNER_JOB", ""),
+            max_runs_per_team=int(e.get("MAX_RUNS_PER_TEAM", "5")),
             agent_url=e["AGENT_URL"].rstrip("/"),
             agent_auth=auth,
             config_refresh_seconds=float(e.get("CONFIG_REFRESH_SECONDS", "30")),

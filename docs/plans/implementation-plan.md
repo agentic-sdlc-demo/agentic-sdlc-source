@@ -346,6 +346,9 @@ changing it during a run needs the user's explicit confirmation in chat.
 - [DEC-0019](../../spec/decisions/DEC-0019.md), accepted 2026-11-30: Cloud Tasks may not be used for now; each run
   is handed to an execution of the event runner, a Cloud Run job from the gateway's image, retried by the job; the
   queue and `/run` are removed; at most 5 runs in progress per team. Two milestones: the gateway, then development.
+  Milestone 1 built (2026-11-30), tested with a faked Cloud Run API: `JobQueue` writes `events/jobs/<run>.json` and
+  starts the job with `RUN_JOB`; `sdlc-event-gateway run-job` runs it to its end (non-zero on failure, so the job
+  retries); `events/active/<team>/` counts runs in progress; a start that fails releases the claim.
 - 5a milestones:
   1. Configuration (`subscriptions.yaml`, `system.yaml`, `workspace` on repositories, machine users) and the control
      repository logic moved into `libs/`.

@@ -8,9 +8,10 @@ FR-IDN-004, NFR-OBS-003, DEC-0015).
 - `GET /simulate` and `POST /simulate` (FR-TRIG-006, DEC-0016): sdlc_ui only, for a member of a team the
   environment allows to simulate. The pull request's facts are read from the provider, and the event then takes the
   same path as a verified webhook, marked `simulated` with the user who sent it (simulate.py).
-- `POST /run`: only the queue's OIDC token for the gateway's own service account. Starts the run on the event
-  agents' Agent Runtime and follows it to its end (runs.py). When an implementation run opened or revised a pull
-  request, the reviews of its new commit follow, as the webhook will start them (DEC-0018).
+- Runs are handed to executions of the event runner, a Cloud Run job from this image (`sdlc-event-gateway run-job`,
+  DEC-0019; Cloud Tasks are not used). An execution starts the run on the event agents' Agent Runtime and follows it
+  to its end (runs.py). When an implementation run opened or revised a pull request, the reviews of its new commit
+  follow, as the webhook will start them (DEC-0018). At most `MAX_RUNS_PER_TEAM` runs of a team are in progress.
 - `/a2a` (DEC-0018): A2A 1.0 JSON-RPC for runs a declared requester (user_agent) asks for one of its users: the
   implementation of a merged feature, or the reviews of an open pull request (requests.py). The agent card is at
   `/a2a/.well-known/agent-card.json`.
@@ -24,6 +25,7 @@ secrets never are.
 """
 
 import asyncio
+import re
 import time
 from typing import Any
 
@@ -32,7 +34,7 @@ from a2a.server.routes import create_agent_card_routes, create_jsonrpc_routes
 from sdlc_config_store import ConfigStore, ConfigUnavailable, source_from_url
 from sdlc_connectors import ConnectorError, Credential, repository
 from sdlc_directory import memberships
-from sdlc_identity import GoogleTokens, Identity, Rejected
+from sdlc_identity import GoogleTokens, Identity
 from sdlc_logging import audit
 from sdlc_service import health_routes
 from starlette.applications import Starlette
@@ -42,7 +44,7 @@ from starlette.responses import JSONResponse
 from starlette.routing import Route
 
 from event_gateway import requests as a2a
-from event_gateway.runs import CloudTasksQueue, Credentials, InlineQueue, Queue, Runner, task_id
+from event_gateway.runs import Credentials, InlineQueue, JobQueue, Queue, Runner, task_id
 from event_gateway.settings import Settings
 from event_gateway.simulate import Refused, build_event, options, simulating_user, why_not
 from event_gateway.simulate import allowed_teams as simulation_teams
@@ -50,6 +52,12 @@ from event_gateway.store import DirStore, EventStore, GcsStore
 from event_gateway.triage import GITHUB, Event, Match, github_event, matches, run_name, verify_github
 
 REVIEW_WORKFLOWS = ("security_review", "quality_review")
+STALE_SECONDS = 100 * 60  # an execution and its retries end well within this
+
+
+class Busy(Exception):
+    """The team has its most runs in progress."""
+
 
 SERVICE = "event_gateway"
 DEFAULT_PORT = 8084
@@ -116,7 +124,14 @@ class Gateway:
         if not await self.store.claim(f"deliveries/{event.provider}/{task_id(delivery, 'delivery')}.json", claim):
             audit("event.duplicate", config_version=bundle.version, **fields)
             return JSONResponse({"matched": len(found), "duplicate": True, "delivery_id": delivery}, 200)
-        runs = await self.queue_runs(event, found, bundle, fields, extra)
+        try:
+            runs = await self.queue_runs(event, found, bundle, fields, extra)
+        except Busy as exc:
+            await self.store.delete(f"deliveries/{event.provider}/{task_id(delivery, 'delivery')}.json")
+            return JSONResponse({"error": "busy", "message": f"team {exc} has its most runs in progress"}, 429)
+        except Exception:
+            await self.store.delete(f"deliveries/{event.provider}/{task_id(delivery, 'delivery')}.json")
+            return JSONResponse({"error": "unavailable"}, 503)  # the provider redelivers later
         return JSONResponse({"matched": len(found), "delivery_id": delivery, "runs": len(runs)}, 202)
 
     async def queue_runs(
@@ -139,10 +154,26 @@ class Gateway:
                 "event": {**event.metadata(), "actor": event.actor, "received": received, **(extra or {})},
                 "config_version": bundle.version,
             }
-            if not await self.store.claim(f"claims/{task_id(run, 'run')}.json", {"received": received}):
+            claim = f"claims/{task_id(run, 'run')}.json"
+            if await self.store.read(claim):
                 audit("run.duplicate", subscription=match.subscription_id, team=match.team, run_id=run, **fields)
                 continue
-            queued = await self.queue.enqueue(task_id(run, "task"), job)
+            if await self.in_progress(match.team) >= self.settings.max_runs_per_team:
+                audit("run.busy", subscription=match.subscription_id, team=match.team, run_id=run, **fields)
+                raise Busy(match.team)
+            if not await self.store.claim(claim, {"received": received}):
+                audit("run.duplicate", subscription=match.subscription_id, team=match.team, run_id=run, **fields)
+                continue
+            active = f"active/{match.team}/{task_id(run, 'run')}.json"
+            await self.store.write(active, {"since": time.time(), "run_id": run})
+            try:
+                queued = await self.queue.enqueue(task_id(run, "task"), job)
+            except Exception:
+                # nothing started: the claim goes, so the next request or delivery can start it
+                await self.store.delete(claim)
+                await self.store.delete(active)
+                audit("run.start_failed", subscription=match.subscription_id, team=match.team, run_id=run, **fields)
+                raise
             audit(
                 "event.matched",
                 subscription=match.subscription_id,
@@ -153,6 +184,15 @@ class Gateway:
                 **fields,
             )
         return runs
+
+    async def in_progress(self, team: str) -> int:
+        """The team's runs started and not yet ended (an entry older than an execution's longest life is ended)."""
+        count = 0
+        for name in await self.store.names(f"active/{team}"):
+            found = await self.store.read(name) or {}
+            if time.time() - float(found.get("since") or 0) < STALE_SECONDS:
+                count += 1
+        return count
 
     async def expand(self, config, event: Event, match: Match) -> list[Match]:
         """A subscription with a `repo` input runs once per target repository: the plans in the merged feature's
@@ -259,7 +299,12 @@ class Gateway:
         ]
         extra = {"requested": True, "requested_by": identity.user_id, "origin_surface": origin}
         audit("event.requested", config_version=bundle.version, **event.metadata(), **fields)
-        runs = await self.queue_runs(event, found, bundle, {**event.metadata(), **fields}, extra)
+        try:
+            runs = await self.queue_runs(event, found, bundle, {**event.metadata(), **fields}, extra)
+        except Busy:
+            raise a2a.Refused("busy", f"team {team} has its most runs in progress; ask again when one ends") from None
+        except Exception:
+            raise a2a.Refused("unavailable", "the run could not be started; try again") from None
         if not runs:
             raise a2a.Refused("no_match", "the merged feature has no plan for a target repository of the team")
         return runs
@@ -321,24 +366,18 @@ class Gateway:
             request.headers, config, self.tokens, env=self.settings.env, audience=self.settings.public_url
         )
 
-    async def run(self, request: Request) -> JSONResponse:
-        header = request.headers.get("authorization", "")
-        token = header[7:].strip() if header[:7].lower() == "bearer " else ""
+    async def start(self, job: dict[str, Any]) -> dict[str, Any]:
+        """One run, in an execution of the event runner (or in process, locally): it ends the team's entry of runs in
+        progress however it ends."""
         try:
-            if not token:
-                raise Rejected("no_token")
-            claims = await self.tokens.claims(token)
-            if claims.get("kind") != "id" or claims.get("client_id") != self.settings.run_url:
-                raise Rejected("wrong_audience")
-            if not claims.get("email_verified") or claims.get("email") != self.settings.tasks_invoker:
-                raise Rejected("not_the_queue")
-        except Rejected as exc:
-            audit("run.denied", reason=exc.reason)
-            return JSONResponse({"error": "unauthorized"}, 401)
-        job: dict[str, Any] = await request.json()
-        return await self.start(job)
+            return await self._start(job)
+        finally:
+            await self._end(job)
 
-    async def start(self, job: dict[str, Any]) -> JSONResponse:
+    async def _end(self, job: dict[str, Any]) -> None:
+        await self.store.delete(f"active/{job.get('team')}/{task_id(str(job.get('run_id')), 'run')}.json")
+
+    async def _start(self, job: dict[str, Any]) -> dict[str, Any]:
         fields = {"run_id": job.get("run_id"), "subscription": job.get("subscription"), "team": job.get("team")}
         fields |= {k: v for k, v in (job.get("event") or {}).items() if k != "actor"}
         bundle = await self.config.acurrent()
@@ -346,13 +385,14 @@ class Gateway:
         teams = (bundle.config.get("system") or {}).get("teams") or ()
         if not sub or not sub.get("enabled", True) or job.get("team") not in teams:
             audit("run.skipped", reason="no_longer_declared", config_version=bundle.version, **fields)
-            return JSONResponse({"status": "skipped"}, 200)
+            return {"status": "skipped"}
         audit("run.started", agent=job.get("agent"), workflow=job.get("workflow"), **fields)
-        result = await self.runner.run(job)  # an exception fails the task, and the queue retries it
+        result = await self.runner.run(job)  # an exception fails the execution, and the job retries it
         audit("run.finished", status=result["status"], events=result["events"], **fields)
         if job.get("workflow") == "implement":
+            await self._end(job)  # this run has ended: its reviews count, not it
             await self.follow_on(job, result.get("result") or {}, bundle)
-        return JSONResponse({k: v for k, v in result.items() if k != "result"}, 200)
+        return {k: v for k, v in result.items() if k != "result"}
 
     async def follow_on(self, job: dict[str, Any], result: dict[str, Any], bundle) -> None:
         """An implementation that opened or revised a pull request: the reviews of its new commit, as the webhook
@@ -385,6 +425,10 @@ class Gateway:
             audit("run.follow_on", reviews=len(runs), **fields)
         except Refused as exc:
             audit("run.follow_on_failed", reason=exc.code, **fields)
+        except Busy:
+            audit("run.follow_on_failed", reason="busy", **fields)
+        except Exception:  # the run is done; a review that did not start is asked for again in chat
+            audit("run.follow_on_failed", reason="not_started", **fields)
 
 
 def _now() -> str:
@@ -413,16 +457,34 @@ def create_gateway(settings: Settings, **overrides) -> Gateway:
         settings.agent_url, store, credentials if settings.agent_auth == "google" else None
     )
     queue = overrides.pop("queue", None) or (
-        InlineQueue(runner)
-        if settings.tasks_mode == "inline"
-        else CloudTasksQueue(settings.tasks_queue, settings.run_url, settings.tasks_invoker, credentials)
+        None if settings.tasks_mode == "inline" else JobQueue(settings.runner_job, store, credentials)
     )
     parts = {
         "config": ConfigStore(source_from_url(settings.config_source), settings.env, settings.config_refresh_seconds),
         "tokens": GoogleTokens(),
         **overrides,
     }
-    return Gateway(settings, store=store, runner=runner, queue=queue, **parts)
+    gateway = Gateway(settings, store=store, runner=runner, queue=queue, **parts)
+    if gateway.queue is None:
+        gateway.queue = InlineQueue(gateway.start)
+    return gateway
+
+
+RUN_JOB = re.compile(r"^jobs/[A-Za-z0-9_-]{1,400}\.json$")
+
+
+async def run_job(gateway: Gateway, name: str) -> int:
+    """One execution of the event runner: the run written under `events/<name>`, to its end. A non-zero exit makes
+    Cloud Run retry the execution, which continues the same session."""
+    if not RUN_JOB.match(name):
+        audit("run.denied", reason="not_a_job")
+        return 2
+    job = await gateway.store.read(name)
+    if not job:
+        audit("run.denied", reason="no_such_job")
+        return 2
+    result = await gateway.start(job)
+    return 0 if result.get("status") in ("done", "skipped") else 1
 
 
 def create_app(settings: Settings | None = None, gateway: Gateway | None = None) -> Starlette:
@@ -440,7 +502,6 @@ def create_app(settings: Settings | None = None, gateway: Gateway | None = None)
         Route("/webhooks/github", gateway.github, methods=["POST"]),
         Route("/simulate", gateway.simulation_options, methods=["GET"]),
         Route("/simulate", gateway.simulate, methods=["POST"]),
-        Route("/run", gateway.run, methods=["POST"]),
         *create_agent_card_routes(card, card_url=f"{a2a.PATH}/.well-known/agent-card.json"),
         *create_jsonrpc_routes(handler, f"{a2a.PATH}/", context_builder=a2a.VerifiedRequester()),
     ]

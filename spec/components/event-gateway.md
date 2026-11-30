@@ -93,3 +93,7 @@ notes on a tag, triage a new defect. This component turns schedules and events i
   is followed by its reviews. `/a2a` takes requests from declared requesters for a forwarded team member (A2A 1.0,
   a2a-sdk), checks the pull request's facts on GitHub, queues the runs like a webhook and answers with a task that
   follows the runs' records, visible to its requester only.
+- [DEC-0019](../decisions/DEC-0019.md) milestone 1: no Cloud Tasks. Each run is written under `events/jobs/` and handed
+  to an execution of the event runner, a Cloud Run job from the gateway's image (`run-job`), which follows it to its
+  end and is retried by the job; `/run` is removed. At most `MAX_RUNS_PER_TEAM` runs of a team are in progress; a run
+  that could not start is not claimed.

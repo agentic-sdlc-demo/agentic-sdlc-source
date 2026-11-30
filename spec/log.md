@@ -1,5 +1,7 @@
 ## 2026-11-30
 
+* **Update**: [DEC-0019](decisions/DEC-0019.md) milestone 1 built: the event runner job hand-off, `run-job`, the
+  per-team limit; `/run` and the Cloud Tasks queue client removed. Event Gateway concept updated.
 * **Update**: [DEC-0019](decisions/DEC-0019.md) accepted: FR-TRIG-001 changed; two milestones.
 * **Create**: [DEC-0019](decisions/DEC-0019.md), proposed: runs of the event agents start as Cloud Run job
   executions instead of Cloud Tasks, which may not be used for now.

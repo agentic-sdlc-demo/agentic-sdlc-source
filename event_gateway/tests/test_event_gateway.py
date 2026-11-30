@@ -3,7 +3,6 @@ and the run, with faked queue, agent runtime and Google APIs (FR-TRIG-001, DEC-0
 sdlc_ui (FR-TRIG-006, DEC-0016); and runs requested over A2A by user_agent (DEC-0018)."""
 
 import asyncio
-import base64
 import hashlib
 import hmac
 import json
@@ -13,7 +12,7 @@ import httpx
 import jwt
 import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
-from event_gateway.runs import CloudTasksQueue, Credentials, Runner, record_of
+from event_gateway.runs import Credentials, JobQueue, Runner, record_of
 from event_gateway.settings import Settings
 from event_gateway.store import DirStore, GcsStore
 from event_gateway.triage import Event, matches, run_name
@@ -22,7 +21,7 @@ from sdlc_identity import GoogleTokens
 from sdlc_logging import AUDIT_LOGGER
 from starlette.testclient import TestClient
 
-from event_gateway import SERVICE, create_app, create_gateway
+from event_gateway import SERVICE, create_app, create_gateway, run_job
 
 NOW = 1_800_000_000
 SECRET = "webhook-secret-never-logged"
@@ -154,11 +153,11 @@ class FakeQueue:
 
 class FakeRunner:
     def __init__(self):
-        self.jobs, self.result = [], {}
+        self.jobs, self.result, self.status = [], {}, "done"
 
     async def run(self, job):
         self.jobs.append(job)
-        return {"status": "done", "events": 3, "session_id": "s-1", "result": self.result}
+        return {"status": self.status, "events": 3, "session_id": "s-1", "result": self.result}
 
 
 class FakeGitHub:
@@ -211,8 +210,8 @@ def env(tmp_path):
         config_source=str(tmp_path / "config"),
         public_url=PUBLIC_URL,
         events_dir=tmp_path / "events",
-        tasks_queue="projects/p/locations/r/queues/q",
-        tasks_invoker=INVOKER,
+        runner_job="projects/p/locations/r/jobs/sdlc-test-event-runner",
+        max_runs_per_team=3,
         agent_url="https://agent.example.test/v1/engine",
         config_refresh_seconds=0,
         secrets={"WEBHOOK_SECRET_GITHUB": SECRET, "SYSTEM_TOKEN_GITHUB": PAT},
@@ -309,41 +308,67 @@ def test_triage_reads_only_metadata_and_names_runs_by_facts():
     assert matches(off, merged) == []
 
 
-def run_as_queue(client, job):
-    return client.post("/run", json=job, headers={"Authorization": f"Bearer {id_token()}"})
+def run_as_job(gateway, job):
+    """What one execution of the event runner does with a run the gateway handed over."""
+    name = f"jobs/{job['run_id'].replace(':', '-')}.json"
+    asyncio.run(gateway.store.write(name, job))
+    return asyncio.run(run_job(gateway, name))
 
 
-def test_run_accepts_only_the_queues_token_and_follows_the_run(env, caplog):
-    client, queue, runner, *_ = env
+def test_an_execution_of_the_event_runner_follows_its_run_and_ends_its_entry(env, caplog):
+    client, queue, runner, gateway, _ = env
     post(client, pr_event(repo="org/payments", merged=False, action="opened", number=11), delivery="d-6")
     job = queue.jobs("ci_security_review")[0]
-    assert client.post("/run", json=job).status_code == 401
-    other = client.post(
-        "/run", json=job, headers={"Authorization": f"Bearer {id_token(email='x@p.iam.gserviceaccount.com')}"}
-    )
-    assert other.status_code == 401
-    wrong = client.post("/run", json=job, headers={"Authorization": f"Bearer {id_token(aud='https://elsewhere')}"})
-    assert wrong.status_code == 401 and not runner.jobs
+    assert client.post("/run", json=job).status_code in (404, 405)  # no endpoint starts runs any more
+    assert asyncio.run(gateway.in_progress("payments")) == 2
     with caplog.at_level(logging.INFO, logger=AUDIT_LOGGER):
-        response = run_as_queue(client, job)
-    assert response.status_code == 200 and response.json()["status"] == "done" and runner.jobs == [job]
+        assert run_as_job(gateway, job) == 0
+    assert runner.jobs == [job] and asyncio.run(gateway.in_progress("payments")) == 1
     finished = next(r for r in caplog.records if r.getMessage() == "run.finished")
     assert finished.delivery_id == "d-6" and finished.subscription == "ci_security_review"
-    skipped = run_as_queue(client, {**job, "team": "risk"})
-    assert skipped.json()["status"] == "skipped" and len(runner.jobs) == 1
+    assert run_as_job(gateway, {**job, "team": "risk"}) == 0 and len(runner.jobs) == 1  # no longer declared: skipped
+    assert asyncio.run(run_job(gateway, "../claims/x.json")) == 2 and asyncio.run(run_job(gateway, "jobs/no.json")) == 2
+    runner.result, runner.status = {}, "failed"
+    assert run_as_job(gateway, {**job, "run_id": "ci_security_review:x"}) == 1  # the job retries a failed run
+
+
+def test_a_team_with_its_most_runs_in_progress_starts_no_more(env):
+    client, queue, *_ = env
+    post(client, pr_event(repo="org/payments", merged=False, action="opened", number=11), delivery="d-9")
+    assert len(queue.tasks) == 2
+    busy = post(client, pr_event(repo=CONTROL, merged=True), delivery="d-10")  # two more would make four
+    assert busy.status_code == 429 and busy.json()["error"] == "busy"
+    task = task_of(ask(client, skill="implement", repository=CONTROL, number=5))
+    assert task["status"]["state"] == "TASK_STATE_REJECTED"
+    assert task["status"]["message"]["parts"][0]["text"].startswith("busy:")
+
+
+def test_a_run_that_could_not_start_is_not_claimed(env):
+    client, queue, _, gateway, _ = env
+
+    async def broken(name, job):
+        raise httpx.ConnectError("Cloud Run did not answer")
+
+    queue.enqueue = broken
+    response = post(client, pr_event(repo="org/payments", merged=False, action="opened", number=11), delivery="d-11")
+    assert response.status_code == 503
+    assert asyncio.run(gateway.in_progress("payments")) == 0
+    del queue.enqueue
+    again = post(client, pr_event(repo="org/payments", merged=False, action="opened", number=11), delivery="d-11")
+    assert again.status_code == 202 and len(queue.tasks) == 2  # the redelivery starts them
 
 
 def test_an_implementation_that_opened_a_pull_request_is_followed_by_its_reviews(env):
-    client, queue, runner, *_ = env
+    client, queue, runner, gateway, _ = env
     post(client, pr_event(), delivery="d-7")
     job = next(j for j in queue.jobs("ci_implement") if j["inputs"]["repo"] == "org/payments")
     runner.result = {"status": "done", "repo": "org/payments", "pull_request": {"pull_request": 11}}
-    run_as_queue(client, job)
+    run_as_job(gateway, job)
     reviews = queue.jobs("ci_security_review") + queue.jobs("ci_quality_review")
     assert len(reviews) == 2 and reviews[0]["event"]["subject"] == "org/payments#11"
     assert reviews[0]["event"]["after_run"] == job["run_id"]
     runner.result = {"status": "blocked", "repo": "org/payments", "reason": "x"}
-    run_as_queue(client, next(j for j in queue.jobs("ci_implement") if j["inputs"]["repo"] == "org/ledger"))
+    run_as_job(gateway, next(j for j in queue.jobs("ci_implement") if j["inputs"]["repo"] == "org/ledger"))
     assert len(queue.jobs("ci_security_review")) == 1  # nothing opened: nothing to review
 
 
@@ -412,27 +437,23 @@ def test_deliveries_are_claimed_once_in_the_bucket():
         asyncio.run(store.claim("../x", {}))
 
 
-def test_cloud_tasks_get_an_oidc_token_and_one_name_per_run():
+def test_a_run_is_handed_to_an_execution_of_the_event_runner(tmp_path):
     seen = []
 
-    def tasks(request: httpx.Request) -> httpx.Response:
-        seen.append(json.loads(request.content))
-        return httpx.Response(409) if len(seen) > 1 else httpx.Response(200, json={})
+    def run_api(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, json={"name": "operations/1"})
 
+    store = DirStore(tmp_path)
     creds = Credentials(type("C", (), {"valid": True, "token": "t"})())
-    queue = CloudTasksQueue(
-        "projects/p/locations/r/queues/q",
-        f"{PUBLIC_URL}/run",
-        INVOKER,
-        creds,
-        httpx.AsyncClient(transport=httpx.MockTransport(tasks)),
-    )
+    job = "projects/p/locations/r/jobs/sdlc-dev-event-runner"
+    queue = JobQueue(job, store, creds, httpx.AsyncClient(transport=httpx.MockTransport(run_api)))
     assert asyncio.run(queue.enqueue("ci_implement-abc-task", {"a": 1})) is True
-    assert asyncio.run(queue.enqueue("ci_implement-abc-task", {"a": 1})) is False
-    task = seen[0]["task"]
-    assert task["name"] == "projects/p/locations/r/queues/q/tasks/ci_implement-abc-task"
-    assert task["httpRequest"]["oidcToken"] == {"serviceAccountEmail": INVOKER, "audience": f"{PUBLIC_URL}/run"}
-    assert json.loads(base64.b64decode(task["httpRequest"]["body"])) == {"a": 1}
+    assert seen[0].url == f"https://run.googleapis.com/v2/{job}:run"
+    assert seen[0].headers["authorization"] == "Bearer t"
+    override = json.loads(seen[0].content)["overrides"]["containerOverrides"][0]["env"]
+    assert override == [{"name": "RUN_JOB", "value": "jobs/ci_implement-abc-task.json"}]
+    assert asyncio.run(store.read("jobs/ci_implement-abc-task.json")) == {"a": 1}
 
 
 def test_settings_fail_closed():
@@ -440,7 +461,7 @@ def test_settings_fail_closed():
     with pytest.raises(SystemExit):
         Settings.from_env({**base, "SDLC_ENV": "dev", "EVENTS_DIR": "/tmp/e"})  # a folder only locally
     with pytest.raises(SystemExit):
-        Settings.from_env({**base, "SDLC_ENV": "dev", "EVENTS_BUCKET": "b"})  # no queue
+        Settings.from_env({**base, "SDLC_ENV": "dev", "EVENTS_BUCKET": "b"})  # no runner job
     with pytest.raises(SystemExit):
         Settings.from_env({**base, "SDLC_ENV": "dev", "EVENTS_BUCKET": "b", "TASKS_MODE": "inline"})
     ok = Settings.from_env(
@@ -448,14 +469,11 @@ def test_settings_fail_closed():
             **base,
             "SDLC_ENV": "dev",
             "EVENTS_BUCKET": "b",
-            "TASKS_QUEUE": "projects/p/locations/r/queues/q",
-            "TASKS_INVOKER": INVOKER,
+            "RUNNER_JOB": "projects/p/locations/r/jobs/sdlc-dev-event-runner",
             "WEBHOOK_SECRET_GITHUB": SECRET,
         }
     )
-    assert (
-        ok.webhook_secret("github") == SECRET.encode() and SECRET not in repr(ok) and ok.run_url == f"{PUBLIC_URL}/run"
-    )
+    assert ok.webhook_secret("github") == SECRET.encode() and SECRET not in repr(ok) and ok.max_runs_per_team == 5
 
 
 # Simulated events (FR-TRIG-006, DEC-0016) -------------------------------------------------------------------------

@@ -1,14 +1,14 @@
-"""Handing a matched event to a run, and following the run on the event agents' Agent Runtime (DEC-0015).
+"""Handing a matched event to a run, and following the run on the event agents' Agent Runtime (DEC-0015, DEC-0019).
 
-The webhook is answered at once: each match becomes one Cloud Task, named after the delivery and the subscription so
-the queue refuses a second one. The task calls `/run` with an OIDC token of the gateway's own service account; `/run`
-creates the run's session (once: its ID is kept under `events/runs/`) with the run in the session's state, sends the
-event as the run's input and follows its stream until the workflow ends. A retried task continues the same session,
-and the workflow's tools return what an earlier attempt already did instead of doing it twice.
+The webhook or request is answered at once: each run is written under `events/jobs/` and handed to an execution of
+the event runner, a Cloud Run job from this image (`sdlc-event-gateway run-job`), with the job's name as its only
+override. The execution creates the run's session (once: its ID is kept under `events/runs/`) with the run in the
+session's state, sends the event as the run's input and follows its stream until the workflow ends. A retried
+execution continues the same session, and the workflow's tools return what an earlier attempt already did instead of
+doing it twice. Cloud Tasks are not used (DEC-0019).
 """
 
 import asyncio
-import base64
 import json
 import re
 import time
@@ -19,7 +19,7 @@ import httpx
 
 from event_gateway.store import EventStore
 
-TASKS_API = "https://cloudtasks.googleapis.com/v2"
+RUN_API = "https://run.googleapis.com/v2"
 SYSTEM_USER = "system"  # the Agent Runtime user of unattended runs
 # Session state keys the event agents read and forward to event_agent_mcp as headers.
 STATE_KEYS = ("sdlc_team", "sdlc_subscription", "sdlc_run_id", "sdlc_event", "sdlc_inputs", "sdlc_workflow")
@@ -73,45 +73,36 @@ class Queue(Protocol):
     async def enqueue(self, name: str, job: dict[str, Any]) -> bool: ...
 
 
-class CloudTasksQueue:
-    """One HTTP task per run, to `<run_url>` with an OIDC token of `invoker`; a task of the same name is refused."""
+class JobQueue:
+    """One execution of the event runner job per run: the run is written to `jobs/<name>.json` of the events store,
+    and the execution gets `RUN_JOB=<that name>` as its only override. Nothing waits for it."""
 
-    def __init__(self, queue: str, run_url: str, invoker: str, credentials: Credentials, client=None) -> None:
-        self.queue, self.run_url, self.invoker, self.credentials = queue, run_url, invoker, credentials
-        self.client = client or httpx.AsyncClient(timeout=15)
+    def __init__(self, job: str, store: EventStore, credentials: "Credentials", client=None) -> None:
+        self.job, self.store, self.credentials = job, store, credentials
+        self.client = client or httpx.AsyncClient(timeout=30)
 
     async def enqueue(self, name: str, job: dict[str, Any]) -> bool:
-        task = {
-            "name": f"{self.queue}/tasks/{name}",
-            "dispatchDeadline": "1800s",
-            "httpRequest": {
-                "url": self.run_url,
-                "httpMethod": "POST",
-                "headers": {"Content-Type": "application/json"},
-                "body": base64.b64encode(json.dumps(job).encode()).decode(),
-                "oidcToken": {"serviceAccountEmail": self.invoker, "audience": self.run_url},
-            },
-        }
+        path = f"jobs/{name}.json"
+        await self.store.write(path, job)
+        body = {"overrides": {"containerOverrides": [{"env": [{"name": "RUN_JOB", "value": path}]}], "taskCount": 1}}
         response = await self.client.post(
-            f"{TASKS_API}/{self.queue}/tasks",
-            json={"task": task},
+            f"{RUN_API}/{self.job}:run",
+            json=body,
             headers={"Authorization": f"Bearer {await self.credentials.token()}"},
         )
-        if response.status_code == 409:  # already queued for this delivery and subscription
-            return False
         response.raise_for_status()
         return True
 
 
 class InlineQueue:
-    """The local environment: the run starts in this process."""
+    """The local environment: the run starts in this process, as the event runner would start it."""
 
-    def __init__(self, runner: "Runner") -> None:
-        self.runner = runner
+    def __init__(self, start) -> None:
+        self.start = start
         self.started: list[asyncio.Task] = []
 
     async def enqueue(self, name: str, job: dict[str, Any]) -> bool:
-        self.started.append(asyncio.create_task(self.runner.run(job)))
+        self.started.append(asyncio.create_task(self.start(job)))
         return True
 
 
