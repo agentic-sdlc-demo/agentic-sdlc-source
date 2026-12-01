@@ -1,5 +1,10 @@
 ## 2026-12-01
 
+* **Update**: [DEC-0022](decisions/DEC-0022.md) milestones 1-8 live on development: configuration
+  `b5017ccb480476cc` reaches sources by tags (`platform-code`, `tasklist`); knowledge-search
+  `knowledge-search-00006-7gd` is knowledge_mcp over a tagged store; user-agent-mcp and sdlc-ui `011e0a4cf070`;
+  the user_agent engine with the knowledge-lookup skill. Search was unavailable 11:27-11:36 UTC during the
+  switch. Checked by the user in sdlc_ui. Milestone 9 (refusing the deprecated keys) remains.
 * **Update**: [DEC-0022](decisions/DEC-0022.md) milestones 6 and 7 built: the global `knowledge-lookup` skill
   brings the four knowledge tools; in chat they come only once the skill is loaded (ADK `SkillToolset`, on
   demand), and workflow steps get them with the skill's text. The stage skills point to it; the design gains a
