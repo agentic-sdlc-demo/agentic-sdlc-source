@@ -207,6 +207,31 @@ Then sign in to sdlc_ui, open a chat and ask `whoami`; it should list your teams
 | A secret | `gcloud secrets versions add`; then a new revision (`terraform apply` with a new image, or `gcloud run services update --update-labels`) for services, nothing for jobs |
 | Terraform (`infra/gcp`) | `fmt`, `validate`, plan, review, apply the saved plan |
 
+## Known issues
+
+### A new revision fails its startup probe while Cloud Storage mounts are slow
+
+Seen on 2026-12-01 deploying user-agent-mcp `d96d9e30e611`.
+
+- **Symptom:** `terraform apply` ends with `Error code 9 ... The user-provided container failed the configured
+  startup probe checks`. The new revision (for example `user-agent-mcp-00019-ff7`) shows as not ready.
+- **In the revision's logs:**
+  - the app itself starts (`Application startup complete`, `configuration bundle ... active`);
+  - but `STARTUP HTTP probe failed 3 times consecutively ... path "/healthz"`, with `Mount slowness detected: mount
+    time 17.4s exceeded threshold 8s` for the Cloud Storage FUSE mounts (`artifacts/users/`, `secrets/users/`).
+- **Cause:** the volume mounts took about 17 s, so the container started too late for the startup probe. The image
+  is fine.
+- **Effect:** none on users. Traffic stays on the previous ready revision. But Terraform has already recorded the
+  new image, so a fresh plan shows **No changes** and a plain re-apply does nothing.
+- **Workaround:** start a new revision with the same image:
+  ```sh
+  gcloud run services update user-agent-mcp --region europe-west3 --image <the same image>
+  ```
+  Then check `status.latestReadyRevisionName` and the traffic. Afterwards Terraform shows a harmless drift
+  (`client = "gcloud"`, `client_version`), which the next apply to that service clears.
+- **Not done yet:** a lasting fix would make the startup probe more tolerant (more failures allowed, or a longer
+  initial delay) in `infra/gcp/user_agent_mcp.tf`, through a reviewed plan and apply.
+
 ## Rolling back
 
 - **A service**: set the previous image tag in `dev.tfvars`, plan, apply.
