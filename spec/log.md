@@ -1,5 +1,9 @@
 ## 2026-12-01
 
+* **Update**: sdlc_ui workspace redesign (FR-SURF-001): a new shell with a searchable, starred chat list, starter
+  prompts per team scope, a connections summary and a theme toggle; artifact comments and one attached artifact per
+  chat, whose comments go to user_agent with the next message and are then cleared from the browser. sdlc_ui
+  concept updated (Responsibilities, Owns). No BFF or API change.
 * **Update**: [DEC-0020](decisions/DEC-0020.md) and [DEC-0023](decisions/DEC-0023.md) milestones 1-3 live on
   development: user-agent-mcp `d96d9e30e611` (revision 00020, after a first revision failed its startup probe
   while the Cloud Storage FUSE mounts took about 17 s), configuration `6d0f7e12f28d6ac1` with the payments

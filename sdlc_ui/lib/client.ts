@@ -39,3 +39,39 @@ export function latestTurn<T extends { role?: string }>(messages: T[]): T[] {
   for (let i = messages.length - 1; i >= 0; i--) if (messages[i].role === "user") return messages.slice(i);
   return messages;
 }
+
+/** Browser storage key for a user's starred sessions, scoped by their Subject ID (IAP sub / user_id). */
+export function starredStorageKey(userId: string | null | undefined): string | null {
+  const id = userId?.trim();
+  return id ? `sdlc_starred_chats:${id}` : null;
+}
+
+const EXTERNAL_SURFACE_NAMES: Record<string, string> = {
+  gemini_enterprise: "Gemini Enterprise",
+  copilot_studio: "Copilot",
+  microsoft_copilot: "Microsoft Copilot",
+};
+
+export type ExternalSurfaceInfo = {
+  id: string;
+  label: string;
+  tooltipTitle: string;
+  tooltipDetail: string;
+};
+
+/** Describe an external AI assistant (e.g. Gemini Enterprise, Copilot) when a session started outside sdlc_ui. */
+export function describeExternalSurface(surface?: string | null): ExternalSurfaceInfo | null {
+  const id = surface?.trim();
+  if (!id || id === "sdlc_ui") return null;
+  const label =
+    EXTERNAL_SURFACE_NAMES[id] ??
+    id
+      .replace(/[_-]+/g, " ")
+      .replace(/\b\w/g, (ch) => ch.toUpperCase());
+  return {
+    id,
+    label,
+    tooltipTitle: "External AI assistant",
+    tooltipDetail: `Started in ${label}. You can view and continue this session here.`,
+  };
+}

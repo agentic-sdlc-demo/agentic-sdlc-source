@@ -1,16 +1,22 @@
 "use client";
 
-// The chat's message list with how long each answer took (lib/timing.ts): under each assistant message, its time
-// after the user's message, and under the turn's last one the turn's total.
+// The chat's message list with Agentic's Figma branding and per-turn elapsed timings (lib/timing.ts).
 
-import { CopilotChatAssistantMessage, CopilotChatMessageView } from "@copilotkit/react-core/v2";
+import {
+  CopilotChatAssistantMessage,
+  CopilotChatMessageView,
+  CopilotChatUserMessage,
+} from "@copilotkit/react-core/v2";
 import { type ComponentProps, createContext, useContext } from "react";
 
+import { TerminalIcon } from "@/components/Icons";
+import { formatTeamLabel, useWorkspace } from "@/components/WorkspaceContext";
 import { RunClock } from "@/lib/timing";
 
 type ViewProps = ComponentProps<typeof CopilotChatMessageView>;
 type AssistantProps = ComponentProps<typeof CopilotChatAssistantMessage>;
-type Timings = { clock: RunClock; last: Set<string> };
+type UserProps = ComponentProps<typeof CopilotChatUserMessage>;
+type Timings = { clock: RunClock; last: Set<string>; firstOfTurn: Set<string> };
 
 const TimingContext = createContext<Timings | null>(null);
 const clocks = new Map<string, RunClock>();
@@ -25,18 +31,41 @@ export function clockFor(chatId: string): RunClock {
   return clock;
 }
 
+function FigmaUserMessage(props: UserProps) {
+  return (
+    <div className="figma-user-row">
+      <CopilotChatUserMessage {...props} className="figma-user-bubble" />
+    </div>
+  );
+}
+
 function TimedAssistant(props: AssistantProps) {
   const timings = useContext(TimingContext);
+  const { selectedTeam } = useWorkspace();
   const id = props.message?.id ?? "";
   const label = timings && id ? timings.clock.label(id, timings.last.has(id)) : "";
+  const showHeader = !timings || !id || timings.firstOfTurn.has(id);
+
   return (
-    <div className="timed">
-      <CopilotChatAssistantMessage {...props} />
-      {label && (
-        <small className="elapsed" title="Time after your message">
-          {label}
-        </small>
+    <div className="timed figma-assistant-turn">
+      {showHeader && (
+        <div className="assistant-head">
+          <span className="assistant-avatar" aria-hidden="true">
+            <TerminalIcon size={13} />
+          </span>
+          <strong>Agentic</strong>
+          {props.isRunning ? (
+            <span className="assistant-sub">
+              · {selectedTeam ? `Working with ${formatTeamLabel(selectedTeam)}` : "Working…"}
+            </span>
+          ) : label ? (
+            <span className="assistant-sub" title="Time after your message">
+              · {label}
+            </span>
+          ) : null}
+        </div>
       )}
+      <CopilotChatAssistantMessage {...props} />
     </div>
   );
 }
@@ -49,18 +78,23 @@ export function timedMessageView(clock: RunClock): typeof CopilotChatMessageView
       !!props.isRunning,
       Date.now(),
     );
-    // the last assistant message before each user message, and the last one overall
     const last = new Set<string>();
+    const firstOfTurn = new Set<string>();
     messages.forEach((m, i) => {
+      const prev = messages[i - 1];
       const next = messages[i + 1];
+      if (m.role === "assistant" && (!prev || prev.role === "user")) firstOfTurn.add(m.id);
       if (m.role === "assistant" && (!next || next.role === "user")) last.add(m.id);
     });
     return (
-      <TimingContext.Provider value={{ clock, last }}>
-        <CopilotChatMessageView {...props} assistantMessage={TimedAssistant as never} />
+      <TimingContext.Provider value={{ clock, last, firstOfTurn }}>
+        <CopilotChatMessageView
+          {...props}
+          userMessage={FigmaUserMessage as never}
+          assistantMessage={TimedAssistant as never}
+        />
       </TimingContext.Provider>
     );
   }
-  // the slot expects the view's static members (Cursor and the like) too
   return Object.assign(TimedMessageView, CopilotChatMessageView) as unknown as typeof CopilotChatMessageView;
 }

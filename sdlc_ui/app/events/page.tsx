@@ -2,6 +2,15 @@
 
 import { useEffect, useMemo, useState } from "react";
 
+import {
+  BoltIcon,
+  GitBranchIcon,
+  HashIcon,
+  InfoIcon,
+  UsersIcon,
+} from "@/components/Icons";
+import { SelectMenu } from "@/components/SelectMenu";
+import { formatTeamLabel } from "@/components/WorkspaceContext";
 import { api } from "@/lib/client";
 
 type Subscription = {
@@ -16,8 +25,7 @@ type Subscription = {
 type Options = { enabled: boolean; teams: { team: string; subscriptions: Subscription[] }[] };
 type Sent = { matched?: number; duplicate?: boolean; delivery_id?: string };
 
-// Simulated events for the event agents until the webhooks are set up (FR-TRIG-006, DEC-0016). The event gateway
-// reads the pull request from the provider; the run checks every approval on the systems themselves.
+// Simulated events for the event agents until the webhooks are set up (FR-TRIG-006, DEC-0016).
 export default function EventsPage() {
   const [options, setOptions] = useState<Options | null>(null);
   const [team, setTeam] = useState("");
@@ -48,6 +56,36 @@ export default function EventsPage() {
     setRepository(sub?.repositories[0] ?? "");
   }, [sub]);
 
+  const teamOptions = useMemo(
+    () =>
+      (options?.teams ?? []).map((t) => ({
+        value: t.team,
+        label: formatTeamLabel(t.team),
+        description: `${t.subscriptions.length} subscription${t.subscriptions.length === 1 ? "" : "s"} available`,
+      })),
+    [options],
+  );
+
+  const subOptions = useMemo(
+    () =>
+      subs.map((s) => ({
+        value: s.id,
+        label: s.id,
+        badge: s.workflow,
+        description: s.agent ? `${s.agent} · ${s.event.provider ?? "event"} ${s.event.type ?? ""}`.trim() : s.description,
+      })),
+    [subs],
+  );
+
+  const repoOptions = useMemo(
+    () =>
+      (sub?.repositories ?? []).map((r) => ({
+        value: r,
+        label: r,
+      })),
+    [sub],
+  );
+
   const send = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!sub) return;
@@ -71,78 +109,188 @@ export default function EventsPage() {
     }
   };
 
-  if (options === null) return <main className="page narrow">{error ? <p className="error">{error}</p> : <p>Loading…</p>}</main>;
-  if (!options.enabled) {
+  if (options === null) {
     return (
-      <main className="page narrow">
-        <h1>Events</h1>
-        <p className="empty">Simulated events are off here, or none of your teams may send them.</p>
+      <main className="content-page">
+        <div className="page-intro">
+          <h1>Put your agents to work.</h1>
+          <p className="page-subtitle">Trigger the same workflows as a webhook, without waiting for an event.</p>
+        </div>
+        {error ? <p className="inline-banner error">{error}</p> : <p className="muted-copy">Loading…</p>}
       </main>
     );
   }
+
+  if (!options.enabled) {
+    return (
+      <main className="content-page">
+        <div className="page-intro">
+          <h1>Put your agents to work.</h1>
+          <p className="page-subtitle">Simulated events are off here, or none of your teams may send them.</p>
+        </div>
+      </main>
+    );
+  }
+
   return (
-    <main className="page narrow">
-      <h1>Events</h1>
-      <p className="hint">
-        Send an event to the event agents as if its webhook had arrived. The gateway reads the pull request from the
-        provider, so only what really happened counts, and the same event starts one run.
-      </p>
-      <form onSubmit={send}>
-        <label>
-          Team
-          <select value={team} onChange={(e) => setTeam(e.target.value)}>
-            {options.teams.map((t) => (
-              <option key={t.team} value={t.team}>
-                {t.team}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          Subscription
-          <select value={sub?.id ?? ""} onChange={(e) => setSubId(e.target.value)}>
-            {subs.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.id} ({s.agent}: {s.workflow})
-              </option>
-            ))}
-          </select>
-          {sub && (
-            <small className="hint">
-              {sub.event.provider} {sub.event.type}
-              {sub.event.action ? `.${sub.event.action}` : ""}. {sub.description}
-            </small>
-          )}
-        </label>
-        {sub && sub.repositories.length > 0 && (
-          <label>
-            Repository
-            <select value={repository} onChange={(e) => setRepository(e.target.value)}>
-              {sub.repositories.map((r) => (
-                <option key={r} value={r}>
-                  {r}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
-        {sub?.subject === "pull_request" ? (
-          <label>
-            Pull request number
-            <input type="number" min={1} required value={number} onChange={(e) => setNumber(e.target.value)} />
-          </label>
-        ) : (
-          <label>
-            Subject
-            <input type="text" required value={subject} onChange={(e) => setSubject(e.target.value)} />
-          </label>
-        )}
-        {error && <p className="error">{error}</p>}
-        {result && <p role="status">{result}</p>}
-        <button type="submit" className="primary" disabled={state === "sending" || !sub}>
-          {state === "sending" ? "Sending…" : "Send event"}
-        </button>
-      </form>
+    <main className="content-page">
+      <div className="page-intro">
+        <h1>Put your agents to work.</h1>
+        <p className="page-subtitle">
+          Trigger the same workflows as a webhook, without waiting for an event.
+        </p>
+      </div>
+
+      <div className="two-col-layout events-layout">
+        <section className="panel-card form-card">
+          <div className="form-card-head">
+            <h2>Send an event</h2>
+            <span className="tinted-badge">Manual trigger</span>
+          </div>
+
+          <form className="figma-form" onSubmit={send}>
+            <div className="field-group">
+              <label htmlFor="ev-team">Team</label>
+              <SelectMenu
+                id="ev-team"
+                value={team}
+                options={teamOptions}
+                onChange={setTeam}
+                icon={<UsersIcon size={16} />}
+                placeholder="Choose a team"
+              />
+              <small className="field-hint">Choose the team that will run this workflow.</small>
+            </div>
+
+            <div className="field-group">
+              <label htmlFor="ev-sub">Subscription</label>
+              <SelectMenu
+                id="ev-sub"
+                value={sub?.id ?? ""}
+                options={subOptions}
+                onChange={setSubId}
+                icon={<BoltIcon size={16} />}
+                placeholder="Pick a subscription"
+              />
+              {sub && (
+                <small className="field-hint">
+                  {sub.agent ? `${sub.agent}` : "Workflow"} · {sub.workflow ?? sub.event.type}
+                  {sub.description ? ` — ${sub.description}` : ""}
+                </small>
+              )}
+            </div>
+
+            {sub && sub.repositories.length > 0 && (
+              <div className="field-group">
+                <label htmlFor="ev-repo">Repository</label>
+                <SelectMenu
+                  id="ev-repo"
+                  value={repository}
+                  options={repoOptions}
+                  onChange={setRepository}
+                  icon={<GitBranchIcon size={16} />}
+                  placeholder="Choose a repository"
+                />
+                <small className="field-hint">The repository this event applies to.</small>
+              </div>
+            )}
+
+            {sub?.subject === "pull_request" ? (
+              <div className="field-group">
+                <label htmlFor="ev-pr">Pull request number</label>
+                <div className="input-with-icon">
+                  <HashIcon size={15} className="field-icon" />
+                  <input
+                    id="ev-pr"
+                    type="number"
+                    min={1}
+                    required
+                    placeholder="Enter pull request number"
+                    value={number}
+                    onChange={(e) => setNumber(e.target.value)}
+                  />
+                </div>
+                <small className="field-hint">Required for workflows that operate on a pull request.</small>
+              </div>
+            ) : (
+              <div className="field-group">
+                <label htmlFor="ev-subject">Subject</label>
+                <input
+                  id="ev-subject"
+                  type="text"
+                  required
+                  placeholder="Enter event subject"
+                  value={subject}
+                  onChange={(e) => setSubject(e.target.value)}
+                />
+              </div>
+            )}
+
+            {error && <p className="inline-banner error">{error}</p>}
+            {result && (
+              <p className="inline-banner success" role="status">
+                {result}
+              </p>
+            )}
+
+            <div className="form-divider" />
+
+            <button
+              type="submit"
+              className="btn-primary btn-full btn-tall"
+              disabled={state === "sending" || !sub}
+            >
+              <BoltIcon size={16} />
+              <span>{state === "sending" ? "Sending…" : "Send event"}</span>
+            </button>
+          </form>
+        </section>
+
+        <aside className="guide-stack">
+          <div className="guide-card">
+            <div className="guide-emblem">
+              <BoltIcon size={22} />
+            </div>
+            <h3>From event to action</h3>
+
+            <ol className="step-list">
+              <li>
+                <span className="step-num">1</span>
+                <div>
+                  <strong>Choose your team</strong>
+                  <p>Use the right team context and configuration.</p>
+                </div>
+              </li>
+              <li>
+                <span className="step-num">2</span>
+                <div>
+                  <strong>Pick a subscription</strong>
+                  <p>Select the workflow and agent that should respond.</p>
+                </div>
+              </li>
+              <li>
+                <span className="step-num">3</span>
+                <div>
+                  <strong>Set the target</strong>
+                  <p>Add the repository and pull request for this run.</p>
+                </div>
+              </li>
+            </ol>
+          </div>
+
+          <div className="callout-card">
+            <span className="callout-icon">
+              <InfoIcon size={16} />
+            </span>
+            <div>
+              <strong>Before you send</strong>
+              <p>
+                Agents may create pull requests or run other actions. Double-check your target before starting.
+              </p>
+            </div>
+          </div>
+        </aside>
+      </div>
     </main>
   );
 }
