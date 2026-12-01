@@ -14,7 +14,7 @@ import {
   updateCommentNote,
   withoutCommentsFor,
 } from "@/lib/artifactComments";
-import { api, type Chat, starredStorageKey } from "@/lib/client";
+import { api, type Chat, chatTitle, starredStorageKey } from "@/lib/client";
 import { type ConnectionListing, type ConnectionsSummary, summarizeConnections } from "@/lib/connections";
 
 export type Me = {
@@ -65,12 +65,16 @@ type WorkspaceContextValue = {
   activeChat: Chat | null;
   selectChat: (id: string | null) => void;
   selectedTeam: string | null;
+  /** The tools the user may use in the selected scope; null while unknown. Starters are filtered by them. */
+  scopeTools: string[] | null;
   setSelectedTeam: (team: string | null) => void;
   startNewChat: (team?: string | null) => void;
+  /** `title`: what the user typed, which names the chat (the prompt may carry a starter or an artifact first). */
   createAndSend: (
     prompt: string,
     teamOverride?: string | null,
     attachedArtifactName?: string | null,
+    title?: string,
   ) => Promise<void>;
   pendingMessage: { chatId: string; text: string } | null;
   consumePendingMessage: (chatId: string) => string | null;
@@ -475,15 +479,15 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   );
 
   const createAndSend = useCallback(
-    async (prompt: string, teamOverride?: string | null, attachedArtifactName?: string | null) => {
+    async (prompt: string, teamOverride?: string | null, attachedArtifactName?: string | null, title?: string) => {
       const text = prompt.trim();
       if (!text) return;
       const team = teamOverride !== undefined ? teamOverride : selectedTeam;
+      const chatName = chatTitle(title) ?? chatTitle(text) ?? text;
       try {
-        const body = team ? JSON.stringify({ team }) : undefined;
         const { id } = await api<{ id: string }>("/api/chats", {
           method: "POST",
-          ...(body ? { body } : {}),
+          body: JSON.stringify({ ...(team ? { team } : {}), title: chatName }),
         });
         if (attachedArtifactName) markSessionArtifactUsed(id, attachedArtifactName);
         setPendingMessage({ chatId: id, text });
@@ -491,7 +495,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         setChats((prev) => [
           {
             id,
-            title: text.length <= 80 ? text : `${text.slice(0, 79)}…`,
+            title: chatName,
             updatedAt: new Date().toISOString(),
             ...(team ? { team } : {}),
           },
@@ -560,6 +564,24 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     [activeChatId, sessionArtifacts],
   );
 
+  // The tools the user may use in the current scope (an open chat's team, else the chosen team, else their own),
+  // as user_agent_mcp works them out from configuration. Kept with the team they are for, so an answer for an
+  // earlier scope is never used; unknown (loading or failed) is null, which offers no starters.
+  const scopeTeam = activeChat ? (activeChat.team ?? null) : selectedTeam;
+  const [scopeAccess, setScopeAccess] = useState<{ team: string | null; tools: string[] } | null>(null);
+  useEffect(() => {
+    let current = true;
+    const query = scopeTeam ? `?team=${encodeURIComponent(scopeTeam)}` : "";
+    api<Me>(`/api/me${query}`).then(
+      (r) => current && setScopeAccess({ team: scopeTeam, tools: r.access?.tools ?? [] }),
+      () => current && setScopeAccess(null),
+    );
+    return () => {
+      current = false;
+    };
+  }, [scopeTeam]);
+  const scopeTools = scopeAccess && scopeAccess.team === scopeTeam ? scopeAccess.tools : null;
+
   const value = useMemo<WorkspaceContextValue>(
     () => ({
       me,
@@ -591,7 +613,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       activeChatId,
       activeChat,
       selectChat,
-      selectedTeam: activeChat ? (activeChat.team ?? null) : selectedTeam,
+      selectedTeam: scopeTeam,
+      scopeTools,
       setSelectedTeam,
       startNewChat,
       createAndSend,
@@ -636,7 +659,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       activeChatId,
       activeChat,
       selectChat,
-      selectedTeam,
+      scopeTeam,
+      scopeTools,
       setSelectedTeam,
       startNewChat,
       createAndSend,

@@ -16,6 +16,11 @@ export const TITLE_KEY = "sdlc_title";
 export const TEAM_KEY = "sdlc_team"; // a team chat: the team scope set at start (FR-KNOW-004)
 export const SURFACE_KEY = "sdlc_surface"; // a chat started on another surface, such as Gemini Enterprise (DEC-0017)
 
+/** A team's name as configuration declares it (`payments`); whether the user is in it is user_agent_mcp's call. */
+export function isTeamName(value: unknown): value is string {
+  return typeof value === "string" && /^[a-z][a-z0-9_-]{0,63}$/.test(value);
+}
+
 export class BackendError extends Error {
   readonly status: number;
 
@@ -81,8 +86,13 @@ export class AgentClient {
 
   // Sessions, always for one user: another user's session is never found.
 
-  createSession(user: User, team?: string): Promise<unknown> {
-    const state: Record<string, string> = { [EMAIL_KEY]: user.email, ...(team ? { [TEAM_KEY]: team } : {}) };
+  /** A new chat; a title given here stays (user_agent writes one only when the session has none). */
+  createSession(user: User, team?: string, title?: string): Promise<unknown> {
+    const state: Record<string, string> = {
+      [EMAIL_KEY]: user.email,
+      ...(team ? { [TEAM_KEY]: team } : {}),
+      ...(title ? { [TITLE_KEY]: title } : {}),
+    };
     return this.query("async_create_session", { user_id: user.id, state });
   }
 
@@ -126,13 +136,23 @@ export class McpClient {
     this.fetchImpl = fetchImpl;
   }
 
-  /** One call to user_agent_mcp's /api for the user; returns its status and JSON body as they are. */
-  async call(user: User, method: string, path: string, body?: unknown): Promise<{ status: number; body: unknown }> {
+  /**
+   * One call to user_agent_mcp's /api for the user; returns its status and JSON body as they are. With a team, the
+   * call is in that team's scope (X-SDLC-Team); user_agent_mcp refuses a team the user is not in.
+   */
+  async call(
+    user: User,
+    method: string,
+    path: string,
+    body?: unknown,
+    team?: string,
+  ): Promise<{ status: number; body: unknown }> {
     if (!path.startsWith("/api/")) throw new Error("only user_agent_mcp's /api is reachable");
     const headers: Record<string, string> = {
       "x-sdlc-user-id": user.id,
       "x-sdlc-user-email": user.email,
       "x-sdlc-surface": "sdlc_ui", // read only in the local identity mode (trusted_header)
+      ...(team ? { "x-sdlc-team": team } : {}),
     };
     if (this.settings.mcpAuth === "id_token") {
       if (!this.tokens) throw new Error("no credentials for user_agent_mcp");

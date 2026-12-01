@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { AgentClient, EventsClient, McpClient } from "../lib/backends.ts";
+import { AgentClient, EventsClient, isTeamName, McpClient } from "../lib/backends.ts";
+import { chatTitle } from "../lib/client.ts";
 import { ServiceTokens } from "../lib/gcp.ts";
 import { backendSettings } from "../lib/settings.ts";
 
@@ -36,6 +37,31 @@ test("the agent runtime is called with this service's access token, for the name
   });
 });
 
+test("a new chat can start with the title the user wrote, kept in the session's state", async () => {
+  const { seen, impl } = recorder(() => Response.json({ output: { id: "43" } }));
+  await new AgentClient(SETTINGS, TOKENS, impl).createSession(USER, "payments", "Revise the retry design");
+  assert.deepEqual(JSON.parse(String(seen[0].init.body)).input.state, {
+    sdlc_user_email: "ada@example.test",
+    sdlc_team: "payments",
+    sdlc_title: "Revise the retry design",
+  });
+});
+
+test("a chat title is one clean line of at most 80 characters", () => {
+  assert.equal(chatTitle("  Revise the\n\tretry design \u0007 "), "Revise the retry design");
+  assert.equal(chatTitle("a".repeat(100))?.length, 80);
+  assert.ok(chatTitle("a".repeat(100))?.endsWith("…"));
+  assert.equal(chatTitle("   "), undefined);
+  assert.equal(chatTitle(42), undefined);
+  assert.equal(chatTitle(undefined), undefined);
+});
+
+test("a team's name is checked before it goes anywhere", () => {
+  assert.ok(isTeamName("payments"));
+  assert.ok(isTeamName("team_2-a"));
+  for (const bad of ["", "Payments", "2team", "pay ments", "a".repeat(65), 7, undefined]) assert.ok(!isTeamName(bad));
+});
+
 test("streamed items are parsed, with or without SSE framing", async () => {
   const body = 'data: {"a":1}\n\n{"b":2}\n: keep-alive\n\ndata: {"c":3}';
   const { seen, impl } = recorder(() => new Response(body));
@@ -60,7 +86,11 @@ test("user_agent_mcp gets the user and this service's ID token, and only /api", 
   assert.equal(headers.authorization, "Bearer id-for:https://mcp.example.test");
   assert.equal(headers["x-sdlc-user-id"], "1001");
   assert.equal(headers["x-sdlc-user-email"], "ada@example.test");
+  assert.equal(headers["x-sdlc-team"], undefined);
   await assert.rejects(mcp.call(USER, "POST", "/mcp"));
+
+  await mcp.call(USER, "GET", "/api/me", undefined, "payments");
+  assert.equal((seen[1].init.headers as Record<string, string>)["x-sdlc-team"], "payments");
 });
 
 test("backend settings fail closed outside local", () => {

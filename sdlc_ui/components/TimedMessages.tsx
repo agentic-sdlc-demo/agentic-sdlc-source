@@ -11,12 +11,14 @@ import { type ComponentProps, createContext, useContext } from "react";
 
 import { TerminalIcon } from "@/components/Icons";
 import { formatTeamLabel, useWorkspace } from "@/components/WorkspaceContext";
-import { RunClock } from "@/lib/timing";
+import { RunClock, type TurnMarks, turnMarks } from "@/lib/timing";
 
 type ViewProps = ComponentProps<typeof CopilotChatMessageView>;
 type AssistantProps = ComponentProps<typeof CopilotChatAssistantMessage>;
 type UserProps = ComponentProps<typeof CopilotChatUserMessage>;
-type Timings = { clock: RunClock; last: Set<string>; firstOfTurn: Set<string> };
+// `running` is the chat's own run state (the message view's), not a message's: a message's `isRunning` can stay
+// set after the run has ended.
+type Timings = TurnMarks & { clock: RunClock; running: boolean };
 
 const TimingContext = createContext<Timings | null>(null);
 const clocks = new Map<string, RunClock>();
@@ -45,6 +47,7 @@ function TimedAssistant(props: AssistantProps) {
   const id = props.message?.id ?? "";
   const label = timings && id ? timings.clock.label(id, timings.last.has(id)) : "";
   const showHeader = !timings || !id || timings.firstOfTurn.has(id);
+  const working = timings ? timings.running && id === timings.latestFirst : Boolean(props.isRunning);
 
   return (
     <div className="timed figma-assistant-turn">
@@ -54,7 +57,7 @@ function TimedAssistant(props: AssistantProps) {
             <TerminalIcon size={13} />
           </span>
           <strong>Agentic</strong>
-          {props.isRunning ? (
+          {working ? (
             <span className="assistant-sub">
               · {selectedTeam ? `Working with ${formatTeamLabel(selectedTeam)}` : "Working…"}
             </span>
@@ -78,16 +81,8 @@ export function timedMessageView(clock: RunClock): typeof CopilotChatMessageView
       !!props.isRunning,
       Date.now(),
     );
-    const last = new Set<string>();
-    const firstOfTurn = new Set<string>();
-    messages.forEach((m, i) => {
-      const prev = messages[i - 1];
-      const next = messages[i + 1];
-      if (m.role === "assistant" && (!prev || prev.role === "user")) firstOfTurn.add(m.id);
-      if (m.role === "assistant" && (!next || next.role === "user")) last.add(m.id);
-    });
     return (
-      <TimingContext.Provider value={{ clock, last, firstOfTurn }}>
+      <TimingContext.Provider value={{ clock, running: !!props.isRunning, ...turnMarks(messages) }}>
         <CopilotChatMessageView
           {...props}
           userMessage={FigmaUserMessage as never}

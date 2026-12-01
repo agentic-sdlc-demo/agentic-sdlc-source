@@ -23,6 +23,20 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   return body as T;
 }
 
+const TITLE_CHARS = 80; // as user_agent's own title from the first message
+
+/**
+ * A chat's title as the user wrote it (what they typed, not the prompt sdlc_ui composes around it): one line, no
+ * control characters, at most 80 characters. Nothing usable gives undefined, and user_agent titles the chat from its
+ * first message instead. The BFF applies it to what the browser sends.
+ */
+export function chatTitle(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const text = value.replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim();
+  if (!text) return undefined;
+  return text.length <= TITLE_CHARS ? text : `${text.slice(0, TITLE_CHARS - 1)}…`;
+}
+
 /** "14:05" today, "3 Nov" this year, "3 Nov 2025" before. */
 export function formatWhen(iso: string, now: Date = new Date()): string {
   const when = new Date(iso);

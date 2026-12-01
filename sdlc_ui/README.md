@@ -27,7 +27,12 @@ flowchart LR
   event gateway with its ID token and the user in `X-SDLC-User-Id` / `X-SDLC-User-Email`.
 - **Workspace** (`components/WorkspaceShell.tsx`, `WorkspaceContext.tsx`, `ChatView.tsx`): the sidebar (chat search,
   starred chats, team scope, theme), the home screen with starter prompts (`lib/starters.ts`) and the connections
-  summary (`lib/connections.ts`). Chats started on another surface carry its name (`lib/client.ts`).
+  summary (`lib/connections.ts`). Chats started on another surface carry its name (`lib/client.ts`). Each starter
+  names the tools its workflow starts from (`needs`) and is offered only when `/api/me` (with `?team=` for a team's
+  scope) lists all of them; that only hides dead ends, user_agent_mcp still authorizes every call. A new chat is
+  named after what the user typed (`title` on `POST /api/chats`, kept as the session's `sdlc_title`).
+- **Font**: Roboto (variable, Latin, OFL-1.1) from the pinned `@fontsource-variable/roboto` package through
+  `next/font/local`, so the build fetches nothing beyond npm.
 - **Artifact comments** (`lib/artifactComments.ts`): the user comments on a selection or lines of an artifact and
   attaches one artifact to a chat. The next message carries the artifact's name and all its comments; user_agent
   reads the artifact with `artifact_read`. Once sent, the comments are cleared from the browser.
@@ -49,8 +54,8 @@ reaches a backend except in a message the user sends:
 | `/connections`, `/connections/[provider]` | Connections and the secure entry page for a token (`/api/connections…`, `…/test`) |
 | `/events` | Simulated events ([DEC-0016](../spec/decisions/DEC-0016.md)), only for members of `simulation.teams` (`/api/events`) |
 | `/api/copilotkit` | The CopilotKit runtime |
-| `/api/chats`, `/api/chats/[id]` | The user's sessions |
-| `/api/me`, `/api/healthz` | Identity and effective access; health |
+| `/api/chats`, `/api/chats/[id]` | The user's sessions; `POST {team?, title?}` starts one |
+| `/api/me`, `/api/healthz` | Identity and effective access (`?team=` for a team's scope); health |
 
 ## Configuration
 

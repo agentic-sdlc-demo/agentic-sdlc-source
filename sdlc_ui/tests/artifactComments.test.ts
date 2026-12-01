@@ -120,7 +120,7 @@ test("formatArtifactReference works with zero comments and includes all comments
 });
 
 test("buildPromptMessage combines starter, single artifact with comments, and requires user prompt", () => {
-  const starter = startersFor("payments").find((s) => s.id === "draft-design")!;
+  const starter = startersFor("payments", ["artifact_save", "control_publish"]).find((s) => s.id === "draft-design")!;
   const artifact = { name: "design.md" };
 
   assert.equal(buildPromptMessage(starter, artifact, [COMMENT_A], "   "), "");
