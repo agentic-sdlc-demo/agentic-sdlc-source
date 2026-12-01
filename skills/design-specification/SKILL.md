@@ -12,7 +12,7 @@ control repository; a person approves it with the feature's pull request into ma
 ## Inputs
 
 - The feature and its stories, read from Jira (jira_get_issue). Use their keys everywhere.
-- Existing designs, requirements and code: knowledge_search and knowledge_graph in the run's team scope, and the
+- Existing designs, requirements and code: the knowledge-lookup skill's tools in the run's team scope, and the
   team's repositories (team_systems, repo_list, repo_read_file). Read the code the design touches.
 - Policy skills declared for the team, if any: apply them and flag every conflict for the user.
 - The target repositories: one or more of the team's repositories; ask the user to confirm them. Each gets its own
@@ -28,6 +28,7 @@ control repository; a person approves it with the feature's pull request into ma
 | Feature | <KEY> |
 | Stories | <KEY-1>, <KEY-2> |
 | Target repositories | owner/name, owner/other |
+| Knowledge tags | <the tags of the sources you cited, e.g. payments-code, platform-docs> |
 | Status | Draft |
 
 ## Context
@@ -59,6 +60,8 @@ Rules:
 - Interfaces are concrete: names, signatures or endpoints, data shapes, errors. Decide; do not leave choices to
   the implementer.
 - Prefer what exists: name the components, libraries and patterns you reuse, with links.
+- Knowledge tags: the `tags` of the knowledge results you cited (leave out `source:...`), comma-separated; `none`
+  when you cited none. They are recorded with the feature for the agents that implement and review it.
 - State assumptions as assumptions, with how to check them.
 - Save the draft as an artifact (artifact_save) and show it. It is committed to the feature's branch only after approval
   in chat.

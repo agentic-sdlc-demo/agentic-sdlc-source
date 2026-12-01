@@ -124,3 +124,8 @@ Elephant-Goldfish Model: it holds the whole conversation, and its documents are 
 - [DEC-0021](../decisions/DEC-0021.md) milestone 2: `revise_implementation` takes optional feedback and
   sends a `revision` token of its own, so each revision a person asks for is a run; the revision addresses the
   open review findings, and `run_status` shows which it addressed.
+- Knowledge ([DEC-0022](../decisions/DEC-0022.md)): in chat, the knowledge tools come only with the `knowledge-lookup` skill, through ADK's
+  `SkillToolset` (listed in the instruction, loaded on demand); the main toolset leaves them out. Drafters,
+  reviewers and revisers are single-turn: they get the knowledge tools directly and the skill's text before the
+  fixed rules. `hand_off_design` sends the design's `Knowledge tags` row to `control_publish`, which keeps the
+  team's tags, and reports what was kept and dropped.

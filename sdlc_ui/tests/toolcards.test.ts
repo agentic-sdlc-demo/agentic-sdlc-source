@@ -141,3 +141,18 @@ test("an empty graph lookup shows why and what to try", () => {
   const found = toolCard("knowledge_graph", { name: "x" }, "complete", mcp({ nodes: [{ name: "X" }], edges: [], hint: "ignored" }));
   assert.equal(found.preview, undefined);
 });
+
+test("knowledge reads, source lists, skill loads and hand-off tags read as words (DEC-0022)", () => {
+  const text = ["a", "b", "c"].join("\n");
+  const read = toolCard("knowledge_read", { path: "server/app.ts" }, "complete", mcp({ path: "server/app.ts", lines: [1, 3], text, link: "https://github.com/o/r/blob/c/server/app.ts", truncated: false }));
+  assert.equal(read.detail, "server/app.ts · lines 1–3 · 3 lines");
+  assert.equal(read.link?.href, "https://github.com/o/r/blob/c/server/app.ts");
+  assert.equal(read.preview, text);
+  const sources = toolCard("knowledge_sources", {}, "complete", mcp({ sources: [{ source_id: "tasklist-code", name: "Tasklist App", status: "ok", tags: ["tasklist", "source:tasklist-code"], description: "Code" }] }));
+  assert.equal(sources.detail, "1 source");
+  assert.equal(sources.items?.[0].meta, "ok · tasklist");
+  assert.equal(toolCard("load_skill", { skill_name: "knowledge-lookup" }, "complete", "{}").detail, "knowledge-lookup");
+  const handed = toolCard("hand_off_design", { team: "payments" }, "complete", JSON.stringify({ status: "committed", branch: "agentic-sdlc/feature/F-1", knowledge_tags: ["payments-code"], knowledge_tags_dropped: ["elsewhere"] }));
+  assert.ok(handed.facts?.some(([k, v]) => k === "Knowledge tags" && v === "payments-code"));
+  assert.ok(handed.facts?.some(([k, v]) => k === "Tags not the team's (dropped)" && v === "elsewhere"));
+});

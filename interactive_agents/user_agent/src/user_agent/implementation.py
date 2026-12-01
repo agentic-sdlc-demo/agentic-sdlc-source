@@ -31,6 +31,7 @@ from user_agent.workflows import (
     _stop,
     _strip,
     approval_gate,
+    lookup,
     merge_gate,
     reading_budget,
     review_workflow,
@@ -113,7 +114,7 @@ def implementation_plan(kit: Kit) -> Workflow:
         name=f"{p}_drafter",
         model=kit.model(),
         mode="single_turn",
-        instruction=kit.skill("implementation-plan") + PLAN_RULES + DRAFT_RULES,
+        instruction=kit.skill("implementation-plan") + lookup(kit) + PLAN_RULES + DRAFT_RULES,
         tools=[kit.toolset(READ_TOOLS)],
         before_tool_callback=reading_budget(reads),
     )

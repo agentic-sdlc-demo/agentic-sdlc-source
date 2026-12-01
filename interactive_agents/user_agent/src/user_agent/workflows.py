@@ -41,12 +41,30 @@ from user_agent.questions import (
 READ_TOOLS = [
     "knowledge_search",
     "knowledge_graph",
+    "knowledge_read",
+    "knowledge_sources",
     "team_systems",
     "jira_get_issue",
     "jira_search",
     "repo_list",
     "repo_read_file",
 ]
+KNOWLEDGE_TAGS_ROW = re.compile(r"^\|\s*Knowledge tags\s*\|([^|\n]*)\|", re.M | re.I)
+
+
+def knowledge_tags_of(design: str) -> list[str]:
+    """The tags in a design's `Knowledge tags` header row (DEC-0022); user_agent_mcp keeps only the team's."""
+    found = KNOWLEDGE_TAGS_ROW.search(design or "")
+    words = re.split(r"[,\s]+", found.group(1)) if found else []
+    return sorted({w.strip("`") for w in words if w.strip("`") and w.strip("`").lower() != "none"})
+
+
+def lookup(kit: "Kit") -> str:
+    """The knowledge-lookup skill's text for a single-turn step, which has the knowledge tools directly
+    (DEC-0022); the platform's fixed rules still come last."""
+    return "\n\n" + kit.skill("knowledge-lookup")
+
+
 REVIEWERS = (
     "review-structure",
     "review-style",
@@ -292,7 +310,7 @@ def review_workflow(kit: Kit, kind: str, drafting_skill: str, reviewers_of: tupl
             name=name.replace("-", "_"),
             model=kit.reviewer_model(),
             mode="single_turn",
-            instruction=kit.skill(name) + REVIEWER_RULES,
+            instruction=kit.skill(name) + lookup(kit) + REVIEWER_RULES,
             tools=[kit.toolset(READ_TOOLS)],
         )
         for name in reviewers_of
@@ -353,6 +371,7 @@ def review_workflow(kit: Kit, kind: str, drafting_skill: str, reviewers_of: tupl
         model=kit.model(),
         mode="single_turn",
         instruction=kit.skill(drafting_skill)
+        + lookup(kit)
         + "\n\nYou now revise an existing draft as the message asks. Keep everything else as it is. Return only the "
         "complete Markdown document; do not save it.",
         tools=[kit.toolset(READ_TOOLS)],
@@ -440,7 +459,7 @@ def features_and_stories(kit: Kit) -> Workflow:
         name=f"{p}_drafter",
         model=kit.model(),
         mode="single_turn",
-        instruction=kit.skill("features-and-stories") + DRAFT_RULES,
+        instruction=kit.skill("features-and-stories") + lookup(kit) + DRAFT_RULES,
         tools=[kit.toolset(READ_TOOLS)],
         before_tool_callback=reading_budget(reads),
     )
@@ -538,7 +557,7 @@ def design_specification(kit: Kit) -> Workflow:
         name=f"{p}_drafter",
         model=kit.model(),
         mode="single_turn",
-        instruction=kit.skill("design-specification") + DRAFT_RULES,
+        instruction=kit.skill("design-specification") + lookup(kit) + DRAFT_RULES,
         tools=[kit.toolset(READ_TOOLS)],
         before_tool_callback=reading_budget(reads),
     )
@@ -852,6 +871,7 @@ def hand_off_design(kit: Kit) -> Workflow:
             "content": node_input["content"],
             "control_id": node_input["control_id"],
             "jira_keys": node_input.get("jira_keys") or [],
+            "knowledge_tags": knowledge_tags_of(node_input["content"]),
         }
         try:
             out = await kit.caller.call(ctx, "control_publish", args)
@@ -870,6 +890,8 @@ def hand_off_design(kit: Kit) -> Workflow:
             "control_id": out["control_id"],
             "branch": out.get("branch"),
             "jira_feature_linked": linked,
+            "knowledge_tags": out.get("knowledge_tags") or [],
+            **({"knowledge_tags_dropped": out["knowledge_tags_dropped"]} if out.get("knowledge_tags_dropped") else {}),
             "next": "Draft the implementation plan for each target repository (implementation_plan).",
         }
 

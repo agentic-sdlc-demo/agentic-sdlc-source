@@ -1,5 +1,11 @@
 ## 2026-12-01
 
+* **Update**: [DEC-0022](decisions/DEC-0022.md) milestones 6 and 7 built: the global `knowledge-lookup` skill
+  brings the four knowledge tools; in chat they come only once the skill is loaded (ADK `SkillToolset`, on
+  demand), and workflow steps get them with the skill's text. The stage skills point to it; the design gains a
+  `Knowledge tags` row that `hand_off_design` records with the feature. sdlc_ui cards for `knowledge_read`,
+  `knowledge_sources`, `load_skill` and the hand-off's tags. Skill Library, User Agent and sdlc_ui concepts
+  updated. Not deployed yet.
 * **Update**: [DEC-0022](decisions/DEC-0022.md) milestones 4 and 5 built: Knowledge Search is knowledge_mcp, an
   MCP server at `/mcp` with `knowledge_search`, `knowledge_graph`, `knowledge_read` and `knowledge_sources`,
   each requiring `filter.tags` and showing only records that carry one of them; its HTTP routes are removed.

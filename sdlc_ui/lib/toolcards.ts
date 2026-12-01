@@ -125,6 +125,27 @@ function issues(out: Json | null): Item[] {
 }
 
 function knowledge(name: string, args: Json, out: Json | null, running: boolean): Partial<Card> {
+  if (name === "knowledge_read") {
+    const where = `${str(out?.path ?? args.path ?? args.id)}${Array.isArray(out?.lines) ? ` · lines ${(out?.lines as unknown[]).join("–")}` : ""}`;
+    return {
+      label: running ? "Reading knowledge" : "Read knowledge",
+      detail: `${where}${running ? "" : ` · ${plural(lines(str(out?.text)), "line")}${out?.truncated ? " (cut short)" : ""}`}`,
+      ...(https(out?.link) ? { link: { href: https(out?.link) as string, label: "Open the original" } } : {}),
+      ...(out?.text ? { preview: firstLines(str(out?.text)) } : {}),
+    };
+  }
+  if (name === "knowledge_sources") {
+    const sources = list(out?.sources);
+    return {
+      label: "Listed the knowledge you can read",
+      detail: running ? "" : plural(sources.length, "source"),
+      items: sources.map((s) => ({
+        title: str(s.name) || str(s.source_id),
+        meta: [str(s.status), list(s.tags).map(str).filter((x) => !x.startsWith("source:")).join(", ")].filter(Boolean).join(" · "),
+        text: clip(str(s.description), 200),
+      })),
+    };
+  }
   if (name === "knowledge_search") {
     const hits = list(out?.results);
     const sources = [...new Set(hits.map((h) => str(h.source_id)).filter(Boolean))];
@@ -193,6 +214,8 @@ function workflow(name: string, args: Json, out: Json | null, running: boolean):
   add("Target repositories", out?.target_repositories);
   if (Array.isArray(out?.reused) && (out?.reused as unknown[]).length) add("Reused open issues", out?.reused);
   add("Linked to", out?.jira_feature_linked);
+  if (Array.isArray(out?.knowledge_tags)) add("Knowledge tags", (out?.knowledge_tags as unknown[]).length ? out?.knowledge_tags : "none");
+  add("Tags not the team's (dropped)", out?.knowledge_tags_dropped);
   add("Target repositories", out?.repositories);
   add("Next", out?.next);
   const document = str(out?.document);
@@ -325,6 +348,10 @@ function tool(name: string, args: Json, out: Json | null, running: boolean): Par
       return { label: "Tested connection", detail: `${str(o.provider || args.provider)}${o.status === "ok" ? ` · signed in as ${str(o.account)}` : o.status ? ` · ${str(o.status)}` : ""}` };
     case "connection_list":
       return { label: "Listed your connections", detail: list(o.connections).map((c) => str(c.provider)).join(", ") || (running ? "" : "none") };
+    case "load_skill": // ADK's SkillToolset: the knowledge-lookup skill and its tools, loaded on demand (DEC-0022)
+      return { label: running ? "Loading a skill" : "Loaded a skill", detail: str(args.skill_name) };
+    case "unload_skill":
+      return { label: "Put a skill away", detail: str(args.skill_name) };
     case "connection_start":
       return { label: "Prepared a connection", detail: str(o.name || args.provider), ...(https(o.entry_url) ? { link: { href: https(o.entry_url) as string, label: "Enter the token" } } : {}) };
     default:

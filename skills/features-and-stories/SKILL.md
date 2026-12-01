@@ -12,7 +12,7 @@ Story issues in the team's Jira project.
 
 - Make sure the problem, users, scope, constraints, success measure and open questions are known; if not, ask,
   or use the brainstorm skill first.
-- Search the team's knowledge (knowledge_search, knowledge_graph) for related requirements, designs and code.
+- Look up the team's knowledge (the knowledge-lookup skill's tools) for related requirements, designs and code.
   Cite what you use as `[path](link)`. You see only the run's team scope; never claim knowledge you did not find.
 - Search the team's Jira project for open issues (jira_search with open_only): the epics the feature could belong
   to, open features it would extend or duplicate, and open stories it would duplicate. Every feature sits under an

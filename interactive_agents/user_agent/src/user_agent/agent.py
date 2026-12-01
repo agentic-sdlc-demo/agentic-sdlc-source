@@ -12,6 +12,7 @@ from google.adk.tools.mcp_tool import McpToolset, StreamableHTTPConnectionParams
 from sdlc_adk import A2AClient, gemini
 
 from user_agent.identity import TITLE_KEY, header_provider, mcp_headers, tokens_from_env
+from user_agent.knowledge import KNOWLEDGE_TOOLS, knowledge_toolset, not_knowledge
 from user_agent.mcp_client import McpCaller
 from user_agent.skills import skill
 from user_agent.workflows import Kit, build_workflows
@@ -24,11 +25,10 @@ DEFAULT_MODEL_LOCATION = "eu"
 INSTRUCTION = """You are user_agent, the assistant of an internal software delivery platform. You help the
 signed-in user find things out from the knowledge they may read, and think problems through with them.
 
-- For questions about systems, requirements, decisions, designs or code, search first: use knowledge_search
-  (hybrid by default; keyword for exact names or IDs such as FR-AUTHZ-004) and knowledge_graph to explore how
-  things relate. One to three searches are usually enough; stop searching once you can answer.
-- Answer from what you found. Cite each fact with its source as a Markdown link, [path](link). If the
-  knowledge you can read does not answer the question, say so; never invent a source.
+- For questions about systems, requirements, decisions, designs or code, load the knowledge-lookup skill
+  (load_skill) and follow it: it brings the knowledge tools and says how to search, explore, read and cite.
+- Answer from what you found, citing each fact as [path](link). If the knowledge you can read does not answer
+  the question, say so; never invent a source.
 - You see only the sources this user may read. Do not speculate about what else exists.
 - When brainstorming, be concrete: options, trade-offs, open questions. Offer to save a result as an artifact
   (artifact_save) and save it only when the user agrees.
@@ -130,7 +130,7 @@ def build_agent() -> Agent:
     timeout = float(os.environ.get("SDLC_MCP_TIMEOUT", "30"))
     tokens = tokens_from_env(mcp_url)
 
-    def tools(only: list[str] | None = None) -> McpToolset:
+    def tools(only=None) -> McpToolset:  # a list of tool names, or a predicate
         return McpToolset(
             connection_params=StreamableHTTPConnectionParams(url=mcp_url, timeout=timeout),
             header_provider=header_provider(tokens),
@@ -146,11 +146,12 @@ def build_agent() -> Agent:
         review_model=review_model,
         runs=runs_client(),
     )
-    toolset = tools()
+    # The knowledge tools come with the knowledge-lookup skill, loaded on demand (DEC-0022).
+    toolset = tools(not_knowledge)
     return Agent(
         name="user_agent",
         model=model(),
         instruction=INSTRUCTION,
-        tools=[toolset, *build_workflows(kit)],
+        tools=[toolset, knowledge_toolset(tools(KNOWLEDGE_TOOLS)), *build_workflows(kit)],
         before_agent_callback=title_from_first_message,
     )

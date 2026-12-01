@@ -31,10 +31,11 @@ def skills():
 
 
 CODE_REVIEWERS = {"review-security-code", "review-quality-code"}  # ci_workflow_agent's (DEC-0018)
+KNOWLEDGE = {"knowledge-lookup"}  # global, brings the knowledge tools (DEC-0022)
 
 
 def test_every_skill_loads_and_is_named_after_its_folder(skills):
-    assert set(skills) == STAGES | REVIEWERS | CODE_REVIEWERS
+    assert set(skills) == STAGES | REVIEWERS | CODE_REVIEWERS | KNOWLEDGE
     for name in skills:
         assert (SKILLS / name / "SKILL.md").is_file()
 
@@ -86,3 +87,8 @@ def test_code_reviewers_return_findings_the_review_workflows_read(skills):
         assert set(data["findings"][0]) == {"severity", "location", "problem", "evidence", "fix"}
         assert all(level in skill.instructions for level in ("`blocker`", "`major`", "`minor`", "`info`"))
         assert "never the run that wrote it" in skill.instructions and "do not report it again" in skill.instructions
+
+
+def test_the_knowledge_skill_brings_the_knowledge_tools(skills):
+    tools = skills["knowledge-lookup"].frontmatter.metadata["adk_additional_tools"]
+    assert tools == ["knowledge_search", "knowledge_graph", "knowledge_read", "knowledge_sources"]

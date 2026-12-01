@@ -106,7 +106,16 @@ class FakeMcp:
         if name == "control_publish":
             control_id = arguments["control_id"]
             branch = f"agentic-sdlc/feature/{control_id}"
-            return {"control_id": control_id, "kind": "design", "branch": branch, "commit": "c2"}
+            kept = [tag for tag in arguments.get("knowledge_tags") or [] if tag != "elsewhere"]
+            dropped = sorted(set(arguments.get("knowledge_tags") or []) - set(kept))
+            return {
+                "control_id": control_id,
+                "kind": "design",
+                "branch": branch,
+                "commit": "c2",
+                "knowledge_tags": kept,
+                **({"knowledge_tags_dropped": dropped} if dropped else {}),
+            }
         if name == "control_status":
             approval = {"path": "p", "published": True, "approved": self.approved, "merged": self.feature_merged}
             if self.approved:
@@ -321,11 +330,20 @@ async def test_a_design_from_the_users_own_feature_checks_nothing(world):
     assert done["status"] == "drafted" and mcp.names() == ["team_systems"]
 
 
+DESIGN = """# Design
+
+| | |
+|---|---|
+| Knowledge tags | payments-code, elsewhere |
+| Status | Draft |
+"""
+
+
 async def test_a_design_is_committed_on_the_users_yes_and_linked_to_the_jira_feature(world):
     script, mcp, runner = world
     script.calls["hand it off"] = (
         "hand_off_design",
-        {"team": "payments", "content": "# Design", "control_id": "F-20261125-refunds"},
+        {"team": "payments", "content": DESIGN, "control_id": "F-20261125-refunds"},
     )
     session = await start(runner)
     ((interrupt, request),) = (await turn(runner, session, text="hand it off"))["requests"]
@@ -335,6 +353,8 @@ async def test_a_design_is_committed_on_the_users_yes_and_linked_to_the_jira_fea
     assert done["branch"] == "agentic-sdlc/feature/F-20261125-refunds"
     publish = next(args for name, args, _ in mcp.calls if name == "control_publish")
     assert publish["kind"] == "design" and publish["control_id"] == "F-20261125-refunds"
+    assert publish["knowledge_tags"] == ["elsewhere", "payments-code"]  # from the design's row (DEC-0022)
+    assert done["knowledge_tags"] == ["payments-code"] and done["knowledge_tags_dropped"] == ["elsewhere"]
     ((interrupt, _),) = (await turn(runner, session, text="hand it off"))["requests"]
     stopped = (await turn(runner, session, answer=(interrupt, "no")))["results"]["hand_off_design"]
     assert stopped["code"] == "not_approved" and mcp.names().count("control_publish") == 1

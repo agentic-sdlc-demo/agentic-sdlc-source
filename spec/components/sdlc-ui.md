@@ -130,3 +130,6 @@ BFF:
 - Phase 5b ([DEC-0018](../decisions/DEC-0018.md)): an approval card (`artifact_approval`) for a design or a plan to
   commit; tool cards for the commits and the feature's pull request; cards for requested runs and their results
   (pull requests, reviews with their findings by severity, Jira tasks).
+- Knowledge cards ([DEC-0022](../decisions/DEC-0022.md)): `knowledge_read` (file, lines, a preview and a link to the original),
+  `knowledge_sources` (the readable sources with status and tags), `load_skill`, and the graph card's `hint` when
+  nothing matched; the design hand-off card shows the knowledge tags recorded with the feature.
