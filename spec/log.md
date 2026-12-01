@@ -1,5 +1,10 @@
 ## 2026-12-01
 
+* **Update**: [DEC-0020](decisions/DEC-0020.md) milestone 1 and [DEC-0023](decisions/DEC-0023.md) milestone 1
+  built: `sdlc-config` loads each team's context folder (instructions, extensions of global skills, team skills,
+  templates), checks names, sizes, template headings (the design's `Knowledge tags` row included) and the tools a
+  team skill lists, publishes it under the team's `context`, and `diff` lists what changed. The payments sample
+  design template gains the `Knowledge tags` row. Configuration Registry concept and config README updated.
 * **Update**: [DEC-0023](decisions/DEC-0023.md) accepted (chat skills `knowledge-lookup` and `brainstorm`; team
   skills not for the event agents yet): FR-SKILL-001, FR-SKILL-002, FR-TEAM-002, FR-CFG-004, FR-CFG-002 and
   FR-KNOW-002 changed; FR-SKILL-003 (skills load on demand) added. Built after DEC-0020's milestones 1 and 2.

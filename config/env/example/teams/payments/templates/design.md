@@ -6,6 +6,7 @@
 | Stories | <KEY-1>, <KEY-2> |
 | Target repositories | owner/name, owner/other |
 | PCI scope | <none, or the card data and systems it touches> |
+| Knowledge tags | <the tags of the sources you cited> |
 | Status | Draft |
 
 ## Context

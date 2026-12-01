@@ -6,12 +6,16 @@ import yaml
 from sdlc_config import CONFIG_DIR, compile_config
 from sdlc_config.cli import main
 
+SKILLS = CONFIG_DIR.parent / "skills"  # the global skills, beside config/ in the repository
+
 
 @pytest.fixture
 def config_dir(tmp_path):
     """A copy of the repository's configuration, to change in a test."""
     target = tmp_path / "config"
-    shutil.copytree(CONFIG_DIR, target, ignore=shutil.ignore_patterns("src", "tests", "*.toml", "*.md", "local", "dev"))
+    shutil.copytree(
+        CONFIG_DIR, target, ignore=shutil.ignore_patterns("src", "tests", "*.toml", "README.md", "local", "dev")
+    )
     return target
 
 
@@ -264,7 +268,7 @@ def test_activate_refuses_a_bundle_of_another_environment(tmp_path, config_dir):
 
 def test_environment_teams_add_systems_to_shared_teams():
     config = compile_config(CONFIG_DIR, "example").config
-    assert config["teams"]["payments"] == {
+    assert {k: v for k, v in config["teams"]["payments"].items() if k != "context"} == {
         "name": "Payments",
         "description": "Payment services.",
         "roles": ["member", "lead"],
@@ -483,3 +487,71 @@ def test_tags_that_give_nothing_and_sources_no_one_reads_are_warned_about(config
 def test_tag_names_are_checked(config_dir, tag):
     edit(config_dir / "env/example/teams/platform.yaml", lambda d: d.update({"knowledge_tags": [tag]}))
     assert not compile_config(config_dir, "example").ok
+
+
+# A team's context (DEC-0020, DEC-0023)
+
+TEAM = "env/example/teams/payments"
+
+
+def team_file(config_dir, path, text):
+    target = config_dir / TEAM / path
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(text, encoding="utf-8")
+
+
+def test_the_example_payments_context_compiles(config_dir):
+    context = compile_config(config_dir, "example", SKILLS).config["teams"]["payments"]["context"]
+    assert context["instructions"].startswith("Payments builds and runs")
+    assert set(context["extensions"]) == {"design-specification", "review-security-code"}
+    assert set(context["templates"]) == {"feature", "design", "plan"}
+    skill = context["skills"]["payments-pci-review"]
+    assert skill["description"].startswith("Check a payments design") and skill["tools"] == []
+    assert list(skill["files"]) == ["SKILL.md"]
+    assert "context" not in compile_config(config_dir, "example", SKILLS).config["teams"]["platform"]
+
+
+@pytest.mark.parametrize(
+    ("path", "text", "problem"),
+    [
+        ("skills/no-such-skill.md", "x", "names no global skill"),
+        ("skills/knowledge-lookup.md", "x", "cannot be extended by a team"),
+        ("templates/feature.md", "# Feature\n## Jira\n## Sources\n", "User stories"),
+        ("templates/design.md", "## Story coverage\n## Sources\n", "Knowledge tags"),
+        ("templates/budget.md", "x", "templates are feature.md, design.md and plan.md"),
+        ("notes.txt", "x", "not part of a team's context"),
+        ("instructions.md", "x" * 40_000, "larger than 32 KiB"),
+        ("skills/pci-review/SKILL.md", "---\nname: pci-review\ndescription: d\n---\n", "named payments-<words>"),
+        ("skills/payments-x/SKILL.md", "---\nname: payments-y\ndescription: d\n---\n", "front matter needs"),
+        ("skills/payments-x/run.py", "print(1)", "no scripts"),
+        (
+            "skills/payments-x/SKILL.md",
+            "---\nname: payments-x\ndescription: d\nmetadata:\n  adk_additional_tools: [workspace_run]\n---\n",
+            "'workspace_run' is not in a tool group the team is given",
+        ),
+    ],
+)
+def test_a_team_context_is_checked(config_dir, path, text, problem):
+    team_file(config_dir, path, text)
+    compiled = compile_config(config_dir, "example", SKILLS)
+    assert any(problem in p for p in compiled.problems), compiled.problems
+
+
+def test_a_team_skill_may_list_the_teams_tools_and_carry_reference_files(config_dir):
+    skill = "---\nname: payments-x\ndescription: d\nmetadata:\n  adk_additional_tools: [jira_search]\n---\nBody\n"
+    team_file(config_dir, "skills/payments-x/SKILL.md", skill)
+    team_file(config_dir, "skills/payments-x/references/checklist.md", "- item\n")
+    compiled = compile_config(config_dir, "example", SKILLS)
+    assert compiled.ok, compiled.problems
+    found = compiled.config["teams"]["payments"]["context"]["skills"]["payments-x"]
+    assert found["tools"] == ["jira_search"] and set(found["files"]) == {"SKILL.md", "references/checklist.md"}
+
+
+def test_a_folder_for_no_team_is_refused(config_dir):
+    (config_dir / "env/example/teams/nobody").mkdir()
+    assert any("no team 'nobody'" in p for p in compile_config(config_dir, "example", SKILLS).problems)
+
+
+def test_without_the_global_skills_extensions_are_not_checked_but_warned(config_dir):
+    compiled = compile_config(config_dir, "example", config_dir / "no-skills-here")
+    assert compiled.ok and any("names of extended global skills are not checked" in w for w in compiled.warnings)

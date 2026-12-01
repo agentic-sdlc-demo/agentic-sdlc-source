@@ -14,7 +14,9 @@ from sdlc_config.diff import UNLISTED, Change, access, diff
 @pytest.fixture
 def config_dir(tmp_path):
     target = tmp_path / "config"
-    shutil.copytree(CONFIG_DIR, target, ignore=shutil.ignore_patterns("src", "tests", "*.toml", "*.md", "local", "dev"))
+    shutil.copytree(
+        CONFIG_DIR, target, ignore=shutil.ignore_patterns("src", "tests", "*.toml", "README.md", "local", "dev")
+    )
     return target
 
 
@@ -194,3 +196,19 @@ def test_a_tag_change_shows_as_sources_gained(config_dir):
     edit(config_dir / "env/example/sources/ledger-docs.yaml", lambda d: d.update(tags=["ledger", "payments-code"]))
     rows = {(c.user, c.context, c.surface): (c.gained, c.lost) for c in diff(before, compiled(config_dir))}
     assert rows == {("(system identity)", "payments runs", "event_agents"): (("source:ledger-docs",), ())}
+
+
+def test_team_context_changes_are_listed(config_dir):
+    from sdlc_config.diff import render, team_context_changes
+
+    before = compiled(config_dir)
+    team = config_dir / "env/example/teams/payments"
+    (team / "instructions.md").write_text("Changed.\n", encoding="utf-8")
+    (team / "templates/plan.md").unlink()
+    skill = team / "skills/payments-ledger"
+    skill.mkdir()
+    (skill / "SKILL.md").write_text("---\nname: payments-ledger\ndescription: d\n---\nBody\n", encoding="utf-8")
+    lines = team_context_changes(before, compiled(config_dir))
+    assert lines == ["  payments: + skill payments-ledger; - template plan; ~ instructions"]
+    assert "Team context" in render([], "example", "a", "b", lines)
+    assert "Team context" not in render([], "example", "a", "b", [])

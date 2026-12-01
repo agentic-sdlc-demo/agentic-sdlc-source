@@ -95,11 +95,39 @@ def diff(old: Mapping[str, Any], new: Mapping[str, Any]) -> list[Change]:
     return changes
 
 
-def render(changes: list[Change], env: str, base: str, head: str) -> str:
+def team_context_changes(old: Mapping[str, Any], new: Mapping[str, Any]) -> list[str]:
+    """Per team, what of its context changed (DEC-0020, DEC-0023): `+` added, `-` removed, `~` changed."""
+
+    def items(config: Mapping[str, Any], team: str) -> dict[str, Any]:
+        context = ((config.get("teams") or {}).get(team) or {}).get("context") or {}
+        out: dict[str, Any] = {}
+        if context.get("instructions"):
+            out["instructions"] = context["instructions"]
+        for kind, label in (("extensions", "extension"), ("templates", "template"), ("skills", "skill")):
+            for name, value in (context.get(kind) or {}).items():
+                out[f"{label} {name}"] = value
+        return out
+
+    lines = []
+    for team in sorted(set(old.get("teams") or {}) | set(new.get("teams") or {})):
+        was, now = items(old, team), items(new, team)
+        marks = [
+            *(f"+ {k}" for k in sorted(now.keys() - was.keys())),
+            *(f"- {k}" for k in sorted(was.keys() - now.keys())),
+            *(f"~ {k}" for k in sorted(was.keys() & now.keys()) if was[k] != now[k]),
+        ]
+        if marks:
+            lines.append(f"  {team}: {'; '.join(marks)}")
+    return lines
+
+
+def render(changes: list[Change], env: str, base: str, head: str, team_changes: list[str] | None = None) -> str:
     lines = [f"Permission diff for env {env}: {base} -> {head}", ""]
+    context = ["", "Team context (instructions, skill extensions, templates, team skills):", *(team_changes or [])]
+    context = context if team_changes else []
     if not changes:
         lines.append("No one gains or loses a tool or knowledge source.")
-        return "\n".join(lines) + "\n"
+        return "\n".join(lines + context) + "\n"
     user = None
     for change in changes:
         if change.user != user:
@@ -110,7 +138,7 @@ def render(changes: list[Change], env: str, base: str, head: str) -> str:
             f"- {', '.join(change.lost)}" if change.lost else "",
         ]
         lines.append(f"  {change.context}, {change.surface}: {'; '.join(p for p in parts if p)}")
-    lines += ["", "Tools and knowledge sources only: workflows and skills are not declared in configuration yet."]
+    lines += context
     return "\n".join(lines) + "\n"
 
 

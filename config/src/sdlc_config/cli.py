@@ -21,7 +21,7 @@ from sdlc_config_store import ConfigUnavailable, make_bundle, make_pointer, pars
 from sdlc_config_store.sources import bundle_name
 
 from sdlc_config import CONFIG_DIR, compile_config
-from sdlc_config.diff import VersionUnavailable, diff, load, render
+from sdlc_config.diff import VersionUnavailable, diff, load, render, team_context_changes
 
 
 def _git(*args: str) -> str:
@@ -113,7 +113,8 @@ def cmd_diff(args) -> int:
     except VersionUnavailable as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
-    print(render(diff(old, new), args.env, args.base, args.head or "working tree"), end="")
+    head = args.head or "working tree"
+    print(render(diff(old, new), args.env, args.base, head, team_context_changes(old, new)), end="")
     return 0
 
 

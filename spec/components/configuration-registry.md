@@ -85,6 +85,12 @@ validates it, turns it into an immutable bundle and publishes it where every ser
   compiler turns them into the bundle's list of grants (`everyone`, `team:<id>`, `team:<id>:<role>`,
   `user_group:<id>`), so the [Access Policy](access-policy.md) and the permission diff read the same shape as
   before.
+- A team's context ([DEC-0020](../decisions/DEC-0020.md), [DEC-0023](../decisions/DEC-0023.md)):
+  `env/<env>/teams/<team>/` holds `instructions.md`, `skills/<global skill>.md` (extensions, checked against the
+  global skills in `skills/`; `knowledge-lookup` refused), `skills/<team>-<words>/SKILL.md` (team skills: front
+  matter name and description, no scripts, tools only from the team's tool groups) and
+  `templates/<feature|design|plan>.md` (kept headings checked). UTF-8, 32 KiB a file, 128 KiB per team plus 256 KiB
+  of team skills. The compiled team carries it under `context`; `diff` lists added, removed and changed items.
 - `env/<env>/teams.yaml` gives each team its `systems`: lists of Jira projects (site, project key, issue types, the
   statuses that allow design and development runs), Confluence spaces (site, space key, optional parent page) and
   product repositories (provider, design path, default branch), each list with exactly one `default: true` (a

@@ -10,6 +10,8 @@ from typing import Any
 import yaml
 from jsonschema import Draft202012Validator
 
+from sdlc_config import team_context
+
 SHARED_KINDS = (
     "platform",
     "tool_groups",
@@ -93,7 +95,9 @@ def _load_items(config_dir: Path, env: str, kind: str, schemas: Path, docs: dict
     docs[f"env.{kind}"] = {kind: items}
 
 
-def compile_config(config_dir: Path, env: str) -> Compiled:
+def compile_config(config_dir: Path, env: str, skills_dir: Path | None = None) -> Compiled:
+    """`skills_dir`: the global skills, for the names team extensions may name (default: `skills/` beside
+    `config/`)."""
     problems: list[str] = []
     warnings: list[str] = []
     schemas = config_dir / "schemas"
@@ -160,6 +164,17 @@ def compile_config(config_dir: Path, env: str) -> Compiled:
         },
     }
     warnings += _deprecated(docs, env)
+    contexts = team_context.load(
+        env_dir / "teams",
+        env,
+        config["teams"],
+        _team_tools(config),
+        team_context.global_skills(skills_dir or config_dir.parent / "skills"),
+    )
+    problems += contexts.problems
+    warnings += contexts.warnings
+    for team, context in contexts.contexts.items():
+        config["teams"][team]["context"] = context  # DEC-0020, DEC-0023
     _cross_check(config, users, problems, warnings, env)
     return Compiled(config, problems, warnings)
 
@@ -207,6 +222,20 @@ def _held(entry: dict) -> list[str]:
     """The knowledge tags a team, team role, user group or the system identity holds: its `knowledge_tags`, and the
     implicit tags of the sources it still lists directly (deprecated, DEC-0022)."""
     return sorted({*(entry.get("knowledge_tags") or ()), *(source_tag(s) for s in entry.get("sources") or ())})
+
+
+def _team_tools(config: dict) -> dict[str, set[str]]:
+    """Team -> the tools of the tool groups it is given: by the team, one of its roles, or everyone."""
+    declared = config["tool_groups"]
+    out: dict[str, set[str]] = {}
+    for team in config["teams"]:
+        groups: set[str] = set()
+        for grant in config["grants"]:
+            to = grant.get("to") or {}
+            if to.get("everyone") or any(str(e).partition(":")[0] == team for e in to.get("teams") or ()):
+                groups.update(grant.get("tool_groups") or ())
+        out[team] = {tool for g in groups for tool in (declared.get(g) or {}).get("tools") or ()}
+    return out
 
 
 def _team(entry: dict) -> dict:
