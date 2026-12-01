@@ -10,7 +10,10 @@ RUN uv sync --frozen --no-dev --no-editable --package sdlc-user-agent
 
 FROM python:3.12-slim
 COPY --from=build /app/.venv /app/.venv
-ENV PATH=/app/.venv/bin:$PATH PORT=8085
+# The skills ship with the agent, as deploy.py packages them into the engine: the installed package has no path back
+# to the repository's skills/.
+COPY --from=build /app/skills /app/skills
+ENV PATH=/app/.venv/bin:$PATH PORT=8085 SDLC_SKILLS_DIR=/app/skills
 USER nobody
 EXPOSE 8085
 CMD ["python", "-m", "user_agent"]
