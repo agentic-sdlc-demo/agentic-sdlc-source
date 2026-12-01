@@ -2189,6 +2189,7 @@ name = "sdlc-knowledge-search"
 version = "0.0.0"
 source = { editable = "knowledge_search" }
 dependencies = [
+    { name = "mcp" },
     { name = "numpy" },
     { name = "sdlc-identity" },
     { name = "sdlc-knowledge" },
@@ -2197,6 +2198,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
+    { name = "mcp", specifier = ">=2.2,<3" },
     { name = "numpy", specifier = ">=2.2" },
     { name = "sdlc-identity", editable = "libs/sdlc_identity" },
     { name = "sdlc-knowledge", editable = "libs/sdlc_knowledge" },

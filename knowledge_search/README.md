@@ -1,16 +1,19 @@
 # knowledge_search
 
-Hybrid, vector, keyword and graph search over the JSONL knowledge store, filtered by the caller's data scope
-([Knowledge Search](../spec/components/knowledge-search.md); FR-KNOW-002, FR-AUTHZ-004, NFR-ARCH-004,
-[DEC-0011](../spec/decisions/DEC-0011.md)). Internal-only Cloud Run service; only the MCP servers call it.
+knowledge_mcp: hybrid, vector, keyword and graph search, and reading, over the JSONL knowledge store as an MCP
+server, filtered by knowledge tags ([Knowledge Search](../spec/components/knowledge-search.md); FR-KNOW-002,
+FR-KNOW-003, FR-AUTHZ-004, NFR-ARCH-004, [DEC-0011](../spec/decisions/DEC-0011.md),
+[DEC-0022](../spec/decisions/DEC-0022.md)). Internal-only Cloud Run service; only the MCP servers call it. It reads
+no configuration and knows no users or teams, so any engine that keeps tags on records and filters by them can
+replace it behind the same tools.
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-  M[user_agent_mcp] -- "ID token<br/>filter.sources = what the user may read" --> KS
-  subgraph KS[knowledge_search]
-    A[Caller check<br/>ALLOWED_CALLERS] --> F[Filter by source IDs]
+  M[user_agent_mcp] -- "MCP tools/call, ID token<br/>filter.tags = what the user may read" --> KS
+  subgraph KS[knowledge_search: knowledge_mcp]
+    A[Caller check<br/>ALLOWED_CALLERS] --> F[Filter by the tags on each record]
     F --> H[Hybrid: embeddings + keywords]
     F --> G[Graph: entities, edges]
   end
@@ -18,17 +21,20 @@ flowchart LR
   H -. query embedding .-> V[(Vertex AI)]
 ```
 
-The MCP server computes the sources a user (or team run) may read from the configuration; this service answers from
-those sources alone and never decides access itself.
+The MCP server resolves the knowledge tags a user (or team run) may read from the configuration; this service
+answers from the records carrying one of those tags alone and never decides access itself. Every record carries its
+source's tags and the implicit `source:<id>` (stamped by ingest).
 
-| Endpoint | Body | Returns |
+`POST /mcp` (Streamable HTTP, stateless, JSON responses) serves four tools; each takes `filter: {tags: [...]}`:
+
+| Tool | Arguments | Returns |
 |---|---|---|
-| `POST /search` | `{query, mode: hybrid\|vector\|keyword, limit, filter: {sources: [...]}}` | Chunks with source, link, lines and heading |
-| `POST /graph` | `{entity \| name, depth: 1\|2, limit, filter}` | An entity's neighbourhood |
-| `POST /status` | `{filter}` | The ingest run behind this image, for those sources |
-| `GET /healthz` | - | Health |
+| `knowledge_search` | `query`, `mode` (hybrid, vector, keyword), `limit` | Chunks with source, link, lines, heading and tags |
+| `knowledge_graph` | `name` (its words, any order) or `entity` (an ID, a search result's ID or a path), `depth` 1-2, `limit` | An entity's neighbourhood, or a `hint` when nothing matches |
+| `knowledge_read` | `id` (a search result) or `path` (and `source`) | The file's text, or the section around the hit (at most 50,000 characters) |
+| `knowledge_sources` | - | The visible sources with their tags and last ingest |
 
-A query without `filter.sources` is 400 `filter_required`.
+`GET /healthz` is public. A call without `filter.tags` is refused with `filter_required`.
 
 ## Configuration
 
@@ -73,5 +79,5 @@ creates the service from the first one (`knowledge_search_image`) and ignores la
 
 ## Operations
 
-`POST /status` (through user_agent_mcp's knowledge tools) shows the ingest run, the embedding model and each
-source's status. A source missing from results is either not given to the caller or failed in the last ingest.
+`knowledge_sources` (through user_agent_mcp) shows each visible source's tags, status and last ingest. A source
+missing from results either carries none of the caller's tags or failed in the last ingest.

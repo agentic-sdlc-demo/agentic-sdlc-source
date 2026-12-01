@@ -417,14 +417,17 @@ def test_config_store_is_the_one_loaded(env):
     assert isinstance(platform.store, ConfigStore)
 
 
-# Knowledge (FR-KNOW-002, FR-KNOW-004, FR-AUTHZ-004; DEC-0011) ----------------------------------------------
+# Knowledge (FR-KNOW-002, FR-KNOW-004, FR-AUTHZ-004; DEC-0011, DEC-0022) -------------------------------------
 
 KNOWLEDGE_URL = "https://knowledge.example.test"
 KNOWLEDGE_CONFIG = {
     **CONFIG,
     "tool_groups": {
         **CONFIG["tool_groups"],
-        "knowledge": {"description": "-", "tools": ["knowledge_search", "knowledge_graph"]},
+        "knowledge": {
+            "description": "-",
+            "tools": ["knowledge_search", "knowledge_graph", "knowledge_read", "knowledge_sources"],
+        },
     },
     "surfaces": {
         "sdlc_ui": {"description": "-", "tool_groups": [*CONFIG["surfaces"]["sdlc_ui"]["tool_groups"], "knowledge"]},
@@ -447,28 +450,59 @@ KNOWLEDGE_CONFIG = {
 }
 
 
-@pytest.fixture
-def kenv(tmp_path):
-    """user_agent_mcp with Knowledge Search faked: each request it receives is recorded."""
-    config_root = tmp_path / "config"
-    publish(config_root, KNOWLEDGE_CONFIG)
-    received = []
+def fake_knowledge_mcp(received):
+    """knowledge_mcp faked: records each tools/call (tool, arguments) and answers as the real one would."""
 
     def handler(request: httpx.Request) -> httpx.Response:
-        body = json.loads(request.content)
-        received.append((request.url.path, body))
-        if request.url.path == "/search":
-            return httpx.Response(200, json={"results": [{"source_id": s} for s in body["filter"]["sources"]]})
-        if body.get("name") == "no such thing":
-            return httpx.Response(200, json={"seeds": [], "nodes": [], "edges": [], "hint": "No readable entity."})
-        return httpx.Response(200, json={"seeds": [], "nodes": [], "edges": []})
+        assert request.url.path == "/mcp"
+        params = json.loads(request.content)["params"]
+        tool, args = params["name"], params["arguments"]
+        received.append((tool, args))
+        tags = args["filter"]["tags"]
+        if tool == "knowledge_search":
+            found = {"results": [{"source_id": t, "tags": [t, "hidden-tag"]} for t in tags]}
+        elif tool == "knowledge_graph":
+            found = {"seeds": [], "nodes": [], "edges": []}
+            if args.get("name") == "no such thing":
+                found["hint"] = "No readable entity."
+        elif tool == "knowledge_read":
+            if args.get("path") == "missing.md":
+                error = {"error": "not_found", "message": "nothing readable has that id or path"}
+                return httpx.Response(200, json=_rpc({"content": [_text(error)], "isError": True}))
+            found = {"path": args.get("path") or "a.md", "text": "body", "tags": ["source:handbook", "hidden-tag"]}
+        else:
+            found = {"sources": [{"source_id": "handbook", "tags": ["everyone", "hidden-tag"]}]}
+        return httpx.Response(200, json=_rpc({"content": [_text(found)], "structuredContent": found}))
 
+    return handler
+
+
+def _rpc(result):
+    return {"jsonrpc": "2.0", "id": 1, "result": result}
+
+
+def _text(value):
+    return {"type": "text", "text": json.dumps(value)}
+
+
+def knowledge_env(tmp_path, config):
+    config_root = tmp_path / "config"
+    publish(config_root, config)
+    received = []
     settings = Settings("test", str(config_root), tmp_path / "store", PUBLIC_URL, None, None, "1", 0)
-    knowledge = KnowledgeClient(KNOWLEDGE_URL, "none", http=httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+    transport = httpx.MockTransport(fake_knowledge_mcp(received))
+    knowledge = KnowledgeClient(KNOWLEDGE_URL, "none", http=httpx.AsyncClient(transport=transport))
     platform = create_platform(
         settings, tokens=GoogleTokens(verify_id_token=verify_locally, clock=lambda: NOW), knowledge=knowledge
     )
     platform.store.load()
+    return platform, received
+
+
+@pytest.fixture
+def kenv(tmp_path):
+    """user_agent_mcp with knowledge_mcp faked, under a bundle compiled before tags (sources in grants)."""
+    platform, received = knowledge_env(tmp_path, KNOWLEDGE_CONFIG)
     with TestClient(create_app(platform=platform)) as client:
         yield client, received
 
@@ -496,38 +530,80 @@ def kcall(client, headers, tool, **arguments):
     return response
 
 
+def result_of(response):
+    return json.loads(response.json()["result"]["content"][0]["text"])
+
+
 def test_chat_searches_every_source_the_user_may_read(kenv):
     client, received = kenv
-    response = kcall(client, WHO["ada-agent"], "knowledge_search", query="refund flow")
-    result = json.loads(response.json()["result"]["content"][0]["text"])
+    result = result_of(kcall(client, WHO["ada-agent"], "knowledge_search", query="refund flow"))
     assert result["team"] is None
+    tags = ["source:handbook", "source:payments-repo", "source:platform-repo"]  # grants of sources, as their tags
     assert received == [
-        (
-            "/search",
-            {
-                "query": "refund flow",
-                "mode": "hybrid",
-                "limit": 8,
-                "filter": {"sources": ["handbook", "payments-repo", "platform-repo"]},
-            },
-        )
+        ("knowledge_search", {"query": "refund flow", "mode": "hybrid", "limit": 8, "filter": {"tags": tags}})
     ]
 
 
 def test_a_team_run_searches_only_its_teams_sources_and_arguments_cannot_widen_it(kenv):
     client, received = kenv
     headers = {**WHO["ada-agent"], "X-SDLC-Team": "payments"}
-    kcall(client, headers, "knowledge_search", query="refunds", sources=["platform-repo"], filter={"sources": ["x"]})
+    kcall(client, headers, "knowledge_search", query="refunds", sources=["platform-repo"], filter={"tags": ["x"]})
     kcall(client, headers, "knowledge_graph", name="Ledger", depth=2)
-    assert [body["filter"]["sources"] for _, body in received] == [["handbook", "payments-repo"]] * 2
+    kcall(client, headers, "knowledge_read", path="a.md", filter={"tags": ["x"]})
+    kcall(client, headers, "knowledge_sources", filter={"tags": ["x"]})
+    assert [args["filter"]["tags"] for _, args in received] == [["source:handbook", "source:payments-repo"]] * 4
+    assert [tool for tool, _ in received] == [
+        "knowledge_search",
+        "knowledge_graph",
+        "knowledge_read",
+        "knowledge_sources",
+    ]
 
 
-def test_the_graph_hint_reaches_the_agent(kenv):
+def test_tags_the_caller_does_not_hold_never_reach_the_agent(kenv):
     client, _ = kenv
-    missed = kcall(client, WHO["ada-agent"], "knowledge_graph", name="no such thing")
-    assert json.loads(missed.json()["result"]["content"][0]["text"])["hint"] == "No readable entity."
-    found = kcall(client, WHO["ada-agent"], "knowledge_graph", name="Ledger")
-    assert "hint" not in json.loads(found.json()["result"]["content"][0]["text"])
+    results = result_of(kcall(client, WHO["ada-agent"], "knowledge_search", query="x"))["results"]
+    assert all("hidden-tag" not in r["tags"] for r in results)
+    assert result_of(kcall(client, WHO["ada-agent"], "knowledge_read", path="a.md"))["tags"] == ["source:handbook"]
+    sources = result_of(kcall(client, WHO["ada-agent"], "knowledge_sources"))["sources"]
+    assert sources == [{"source_id": "handbook", "tags": []}]  # `everyone` is not a tag of this old bundle
+
+
+def test_knowledge_read_needs_an_id_or_a_path_and_says_when_nothing_is_there(kenv):
+    client, received = kenv
+    missing = result_of(kcall(client, WHO["ada-agent"], "knowledge_read", path="missing.md"))
+    assert missing["error"] == "not_found"
+    both = result_of(kcall(client, WHO["ada-agent"], "knowledge_read", id="a#L1", path="a.md"))
+    assert both["error"] == "invalid_argument" and [tool for tool, _ in received] == ["knowledge_read"]
+
+
+TAGGED_CONFIG = {
+    **KNOWLEDGE_CONFIG,
+    "sources": {
+        "handbook": {"tags": ["everyone", "source:handbook"]},
+        "payments-repo": {"tags": ["payments-code", "source:payments-repo"]},
+        "platform-repo": {"tags": ["platform-code", "source:platform-repo"]},
+    },
+    "grants": [
+        {**CONFIG["grants"][0], "tool_groups": [*CONFIG["grants"][0]["tool_groups"], "knowledge"]},
+        {"id": "everyone", "description": "-", "knowledge_tags": ["everyone"], "to": {"everyone": True}},
+        {"id": "team:payments", "description": "-", "knowledge_tags": ["payments-code"], "to": {"teams": ["payments"]}},
+        {"id": "team:platform", "description": "-", "knowledge_tags": ["platform-code"], "to": {"teams": ["platform"]}},
+    ],
+}
+
+
+def test_the_filter_is_the_readable_tags(tmp_path):
+    """Broad context: everyone and every tag of the user's teams; a team's context: its tags, `everyone` only when
+    the team lists it (DEC-0022)."""
+    platform, received = knowledge_env(tmp_path, TAGGED_CONFIG)
+    with TestClient(create_app(platform=platform)) as client:
+        kcall(client, WHO["ada-agent"], "knowledge_search", query="x")
+        kcall(client, {**WHO["ada-agent"], "X-SDLC-Team": "payments"}, "knowledge_search", query="x")
+    assert [args["filter"]["tags"] for _, args in received] == [
+        ["everyone", "payments-code", "platform-code"],
+        ["payments-code"],
+    ]
 
 
 def test_a_team_the_user_is_not_in_is_refused(kenv, caplog):
@@ -593,7 +669,9 @@ SYSTEMS_CONFIG = {
         {
             **CONFIG["grants"][0],
             "tool_groups": [*CONFIG["grants"][0]["tool_groups"], "jira", "repositories", "control", "implementation"],
-        }
+        },
+        {"id": "everyone", "description": "-", "knowledge_tags": ["everyone"], "to": {"everyone": True}},
+        {"id": "team:payments", "description": "-", "knowledge_tags": ["payments-code"], "to": {"teams": ["payments"]}},
     ],
     "providers": {**CONFIG["providers"], "jira_cloud": {"name": "Jira Cloud", "system": "jira", "edition": "cloud"}},
     "team_systems": {
@@ -943,6 +1021,24 @@ def test_the_target_repositories_are_recorded_and_get_no_branch_yet(senv, ctrl, 
         "constraint_denied"
     )
     assert tool(client, TEAM, "feature_targets", control_id="F-20261126-none")["error"] == "not_approved"
+
+
+def test_the_design_records_the_teams_knowledge_tags_for_the_event_agents(senv, ctrl):
+    """DEC-0022: only tags the team holds are kept (`everyone` only when the team lists it); control_status reads
+    them back from the design."""
+    client, _ = senv
+    control_id = opened(client)
+    asked = ["payments-code", "everyone", "platform-code"]
+    out = tool(
+        client, TEAM, "control_publish", kind="design", content="# D", control_id=control_id, knowledge_tags=asked
+    )
+    assert out["knowledge_tags"] == ["payments-code"] and out["knowledge_tags_dropped"] == ["everyone", "platform-code"]
+    design = yaml.safe_load(ctrl.file(BRANCH.format(control_id), f"features/{control_id}/design.md").split("---")[1])
+    assert design["knowledge_tags"] == ["payments-code"]
+    assert tool(client, TEAM, "control_status", control_id=control_id)["knowledge_tags"] == ["payments-code"]
+    again = tool(client, TEAM, "control_publish", kind="design", content="# D2", control_id=control_id)
+    assert again["knowledge_tags"] == [] and "knowledge_tags_dropped" not in again  # a revision replaces the list
+    assert tool(client, TEAM, "control_status", control_id=control_id)["knowledge_tags"] == []
 
 
 def test_the_design_and_the_plans_are_committed_on_approval_in_chat(senv, ctrl):

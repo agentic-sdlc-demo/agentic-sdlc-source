@@ -12,14 +12,14 @@ x-satisfies: [/requirements/functional/FR-AUTHZ-004, /requirements/functional/FR
 
 # Purpose
 
-The read side of the knowledge backend, isolated from the MCP servers ([NFR-ARCH-004](../requirements/non-functional/NFR-ARCH-004.md)). The MCP servers proxy agents' knowledge requests here with a filter attribute; the user's token stays with the MCP server.
+The read side of the knowledge backend, isolated from the MCP servers ([NFR-ARCH-004](../requirements/non-functional/NFR-ARCH-004.md)): knowledge_mcp, an MCP server that only the MCP servers call. They relay agents' knowledge requests here with the readable knowledge tags as the filter attribute; the user's token stays with the MCP server. It knows no configuration, users or teams, so it can be replaced by any engine that filters by tags ([DEC-0022](../decisions/DEC-0022.md)).
 
 # Responsibilities
 
 - Accept calls only from the MCP servers' service accounts (Cloud Run invoker IAM and a Google-signed ID token
   with this service as audience).
-- Require a filter attribute on every query: the readable source IDs and the classification ceiling per source
-  that the MCP server computed for the caller. Refuse a query without one.
+- Require a filter attribute on every call: the readable knowledge tags that the MCP server computed for the
+  caller (later, a classification ceiling too). Refuse a call without one.
 - Answer vector, keyword, hybrid and graph queries against the [Knowledge Store](knowledge-store.md), embedding
   queries on Vertex AI, with the filter applied before any result is ranked or returned.
 - Return results with their source ID and a link or path to the original.
@@ -32,7 +32,8 @@ The read side of the knowledge backend, isolated from the MCP servers ([NFR-ARCH
 
 # Interfaces
 
-- Provides: an HTTP search API (`search`, `graph_query`, each with a filter attribute) for user_agent_mcp and event_agent_mcp.
+- Provides: an MCP server at `/mcp` with `knowledge_search`, `knowledge_graph`, `knowledge_read` and
+  `knowledge_sources`, each with `filter.tags`, for user_agent_mcp (and event_agent_mcp later).
 - Consumes: the knowledge store, embeddings; URLs from environment variables.
 
 # Depends on
@@ -62,12 +63,15 @@ The read side of the knowledge backend, isolated from the MCP servers ([NFR-ARCH
 - Folder `knowledge_search/`, self-contained; a Cloud Run service in europe-west3 with internal-only ingress,
   reached by the two MCP servers through their VPC egress, with Cloud Run invoker granted to their service
   accounts alone.
-- Built ([DEC-0011](../decisions/DEC-0011.md)): `POST /search` (vector, keyword and hybrid by
-  reciprocal rank fusion), `POST /graph` (an entity's neighbourhood, at most two hops, found by the words of a
-  name in any order, ignoring case and separators, or by an entity ID, a search result's ID or a file path; an empty
-  answer carries a `hint` with readable names sharing a word, [DEC-0022](../decisions/DEC-0022.md)) and `POST /status` (the ingest run, for the readable sources). Each needs `filter.sources`; the store is
-  narrowed to those sources before anything is scored, keyword statistics included, and graph traversal never
-  visits another source's nodes or edges.
+- Built ([DEC-0011](../decisions/DEC-0011.md), [DEC-0022](../decisions/DEC-0022.md)): knowledge_mcp at `/mcp`
+  (stateless Streamable HTTP, JSON responses). `knowledge_search` (vector, keyword and hybrid by reciprocal rank
+  fusion); `knowledge_graph` (an entity's neighbourhood, at most two hops, found by the words of a name in any order,
+  ignoring case and separators, or by an entity ID, a search result's ID or a file path; an empty answer carries a
+  `hint` with visible names sharing a word); `knowledge_read` (a file's text, or the section around a hit, overlapping
+  code windows once, at most 50,000 characters); `knowledge_sources` (the visible sources with tags and last
+  ingest). Each needs `filter.tags`; a record is visible when it carries one of them (a record written before tags
+  carries its own `source:<id>`); the store is narrowed to visible records before anything is scored, keyword
+  statistics included, and graph traversal never visits an invisible node or edge. Results carry their tags.
 - Deployed to development as `knowledge-search` with internal ingress; `knowledge_ingest/cloudbuild.yaml`
   builds each image with the store inside and rolls it out.
 - Callers: a Google ID token with this service's URL as audience, from an account in `ALLOWED_CALLERS`;

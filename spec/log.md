@@ -1,5 +1,12 @@
 ## 2026-12-01
 
+* **Update**: [DEC-0022](decisions/DEC-0022.md) milestones 4 and 5 built: Knowledge Search is knowledge_mcp, an
+  MCP server at `/mcp` with `knowledge_search`, `knowledge_graph`, `knowledge_read` and `knowledge_sources`,
+  each requiring `filter.tags` and showing only records that carry one of them; its HTTP routes are removed.
+  user_agent_mcp relays the four tools as an MCP client with the caller's readable tags, narrows result tags to
+  the caller's, and records a design's knowledge tags (the team's only) in its front matter, returned by
+  `control_status`. The `knowledge` tool group gains the two new tools. Knowledge Search and user_agent_mcp
+  concepts and READMEs updated. Not deployed: both ship together.
 * **Update**: [DEC-0022](decisions/DEC-0022.md) milestone 3 built: every chunk, entity and edge carries its
   source's tags (declared and `source:<id>`), and each source's manifest entry lists them; tags are stamped on
   every run, on reused and carried records too, so a tag change re-embeds nothing; records written before tags

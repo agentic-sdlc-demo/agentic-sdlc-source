@@ -21,7 +21,7 @@ tool_groups:
   knowledge:
     everyone: true
     description: Search the knowledge sources you may read, by meaning, keyword or graph (FR-KNOW-002).
-    tools: [knowledge_search, knowledge_graph]
+    tools: [knowledge_search, knowledge_graph, knowledge_read, knowledge_sources]
   jira:
     everyone: true
     description: Read and, in a team's run, create issues from approved artifacts in the team's Jira projects as the user

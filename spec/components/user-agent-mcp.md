@@ -145,9 +145,13 @@ The MCP server for user calls ([DEC-0002](../decisions/DEC-0002.md), accepted; [
 # Open questions
 
 - Parked with the coding-harness surface: is URL-mode elicitation supported by the harnesses we need?
-- Knowledge tools ([DEC-0011](../decisions/DEC-0011.md)): `knowledge_search` and `knowledge_graph`
-  proxy to [Knowledge Search](knowledge-search.md) (`KNOWLEDGE_SEARCH_URL`) with the readable sources of the
-  caller's effective policy as the filter attribute, and this service's own ID token from the metadata server.
+- Knowledge tools ([DEC-0011](../decisions/DEC-0011.md), [DEC-0022](../decisions/DEC-0022.md)):
+  `knowledge_search`, `knowledge_graph`, `knowledge_read` and `knowledge_sources` relay to knowledge_mcp,
+  [Knowledge Search](knowledge-search.md) as an MCP server (`KNOWLEDGE_SEARCH_URL`, one stateless `tools/call` per
+  request), with the readable knowledge tags of the caller's effective policy as `filter.tags`, and this service's
+  own ID token from the metadata server. Each result's tags are narrowed to the caller's own. `control_publish`
+  of a design keeps the given `knowledge_tags` the team holds, records them in the design's front matter for the
+  event agents, and says which it dropped; `control_status` returns them.
   A run's team comes from the declared caller's `X-SDLC-Team` header; a team the user is not in is refused
   (403, audited) and a team run reads only its team's sources. Knowledge Search accepts internal traffic only,
   so the service sends all egress through the platform VPC (Private Google Access; no Cloud NAT yet) ([FR-KNOW-004](../requirements/functional/FR-KNOW-004.md)).

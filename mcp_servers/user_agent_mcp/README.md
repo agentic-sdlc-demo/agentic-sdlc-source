@@ -48,7 +48,7 @@ flowchart LR
 | `artifact_list`, `artifact_read`, `artifact_save`, `artifact_delete` | The user's own versioned artifacts under `artifacts/users/<user ID>/` |
 | `connection_list`, `connection_start`, `connection_revoke`, `connection_test` | The user's connections; `connection_start` links to sdlc_ui's secure entry page |
 | `connection_save` | HTTP API only (`PUT /api/connections/{provider}`): AES-256-GCM encrypted under `secrets/users/<user ID>/` |
-| `knowledge_search`, `knowledge_graph` | Search the sources the user (or the team run) may read |
+| `knowledge_search`, `knowledge_graph`, `knowledge_read`, `knowledge_sources` | Search, explore and read the sources the user (or the team run) may read: relayed to knowledge_mcp with the readable knowledge tags as the filter (DEC-0022) |
 | `team_systems` | The run's team's Jira projects, Confluence spaces, repositories and control repository |
 | `jira_get_issue`, `jira_search`, `jira_create_feature`, `jira_link_design` | The team's Jira as the user; a feature and its stories from an approved artifact |
 | `repo_list`, `repo_read_file`, `repo_pull_requests` | The team's repositories as the user |

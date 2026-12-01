@@ -63,14 +63,28 @@ async def whoami(platform: "Platform", caller: "Caller", args: dict[str, Any]) -
     }
 
 
-# Knowledge (DEC-0011) ------------------------------------------------------------------------------------
+# Knowledge (DEC-0011, DEC-0022) ------------------------------------------------------------------------
 
 MODES = ("hybrid", "vector", "keyword")
 
 
 def _scope(caller: "Caller") -> dict[str, Any]:
-    """The filter attribute: the sources the effective policy lets this user read here. No argument widens it."""
-    return {"sources": sorted(caller.policy.sources)}
+    """The filter attribute: the knowledge tags the effective policy lets this user read here (DEC-0022). No
+    argument widens it."""
+    return {"tags": sorted(caller.policy.knowledge_tags)}
+
+
+def _narrowed(found: Any, held: set[str]) -> Any:
+    """knowledge_mcp's answer with every record's `tags` narrowed to the caller's own, so no tag the caller does not
+    hold is revealed."""
+    if isinstance(found, list):
+        return [_narrowed(x, held) for x in found]
+    if not isinstance(found, dict):
+        return found
+    return {
+        k: [x for x in v if x in held] if k == "tags" and isinstance(v, list) else _narrowed(v, held)
+        for k, v in found.items()
+    }
 
 
 def _int_arg(args: dict[str, Any], key: str, default: int, low: int, high: int) -> int:
@@ -80,10 +94,11 @@ def _int_arg(args: dict[str, Any], key: str, default: int, low: int, high: int) 
     return value
 
 
-async def _knowledge(platform: "Platform", path: str, body: dict[str, Any]) -> dict[str, Any]:
+async def _knowledge(platform: "Platform", caller: "Caller", tool: str, args: dict[str, Any]) -> dict[str, Any]:
     if platform.knowledge is None:
         raise ToolError("knowledge_unavailable", "knowledge search is not configured here")
-    return await platform.knowledge.post(path, body)
+    found = await platform.knowledge.call(tool, {**args, "filter": _scope(caller)})
+    return _narrowed(found, set(caller.policy.knowledge_tags))
 
 
 async def knowledge_search(platform: "Platform", caller: "Caller", args: dict[str, Any]) -> dict[str, Any]:
@@ -91,26 +106,38 @@ async def knowledge_search(platform: "Platform", caller: "Caller", args: dict[st
     mode = args.get("mode", "hybrid")
     if mode not in MODES:
         raise ToolError("invalid_argument", f"mode must be one of {', '.join(MODES)}")
-    scope = _scope(caller)
     found = await _knowledge(
-        platform,
-        "/search",
-        {"query": query, "mode": mode, "limit": _int_arg(args, "limit", 8, 1, 20), "filter": scope},
+        platform, caller, "knowledge_search", {"query": query, "mode": mode, "limit": _int_arg(args, "limit", 8, 1, 20)}
     )
-    return {"team": caller.policy.team, "sources": scope["sources"], "results": found.get("results", [])}
+    return {"team": caller.policy.team, "sources": sorted(caller.policy.sources), "results": found.get("results", [])}
 
 
 async def knowledge_graph(platform: "Platform", caller: "Caller", args: dict[str, Any]) -> dict[str, Any]:
     entity, name = _str(args, "entity", required=False), _str(args, "name", required=False)
     if not entity and not name:
         raise ToolError("invalid_argument", "give a name or an entity ID")
-    body = {"depth": _int_arg(args, "depth", 1, 1, 2), "filter": _scope(caller)}
+    body: dict[str, Any] = {"depth": _int_arg(args, "depth", 1, 1, 2)}
     body |= {"entity": entity} if entity else {"name": name}
-    found = await _knowledge(platform, "/graph", body)
+    found = await _knowledge(platform, caller, "knowledge_graph", body)
     out = {"team": caller.policy.team, **{k: found.get(k, []) for k in ("seeds", "nodes", "edges")}}
     if isinstance(found.get("hint"), str) and found["hint"]:
         out["hint"] = found["hint"]
     return out
+
+
+async def knowledge_read(platform: "Platform", caller: "Caller", args: dict[str, Any]) -> dict[str, Any]:
+    ref, path = _str(args, "id", required=False), _str(args, "path", required=False)
+    if bool(ref) == bool(path):
+        raise ToolError("invalid_argument", "give either id (a knowledge_search result) or path")
+    body = {"id": ref} if ref else {"path": path}
+    source = _str(args, "source", required=False)
+    if source and path:
+        body["source"] = source
+    return {"team": caller.policy.team, **await _knowledge(platform, caller, "knowledge_read", body)}
+
+
+async def knowledge_sources(platform: "Platform", caller: "Caller", args: dict[str, Any]) -> dict[str, Any]:
+    return {"team": caller.policy.team, **await _knowledge(platform, caller, "knowledge_sources", {})}
 
 
 # Artifacts -----------------------------------------------------------------------------------------------
@@ -415,6 +442,12 @@ TOOLS: dict[str, Tool] = {
                     "content": {"type": "string", "description": "The artifact's Markdown, without front matter."},
                     "control_id": {"type": "string", "description": "The approved feature it is for."},
                     "jira_keys": {"type": "array", "items": {"type": "string"}},
+                    "knowledge_tags": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "description": "The knowledge tags of the sources the design was grounded in (its "
+                        "Knowledge tags row); only the team's are kept.",
+                    },
                 },
                 ("kind", "content", "control_id"),
             ),
@@ -551,6 +584,25 @@ TOOLS: dict[str, Tool] = {
                 },
             ),
             knowledge_graph,
+        ),
+        Tool(
+            "knowledge_read",
+            "Read a whole file, or the section around a knowledge_search result, when a result's text is not "
+            "enough. Within the sources you may read.",
+            _schema(
+                {
+                    "id": {"type": "string", "description": "The id of a knowledge_search result."},
+                    "path": {"type": "string", "description": "A file's path, as results show it."},
+                    "source": {"type": "string", "description": "With path: the source ID, when several have it."},
+                },
+            ),
+            knowledge_read,
+        ),
+        Tool(
+            "knowledge_sources",
+            "List the knowledge sources you may read here: what each holds, its tags and when it was last ingested.",
+            _schema({}),
+            knowledge_sources,
         ),
     )
 }

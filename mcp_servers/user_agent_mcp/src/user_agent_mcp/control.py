@@ -26,6 +26,7 @@ from sdlc_control import (
     ControlRepository,
     commit_approved,
     feature_branch,
+    front_matter,
     jira_keys,
     open_feature,
     path_of,
@@ -193,6 +194,10 @@ async def control_publish(platform: "Platform", caller: "Caller", args: dict[str
     body = _body(args.get("content"))
     control_id = _check_id(args.get("control_id"))
     jira = [k for k in args.get("jira_keys") or [] if isinstance(k, str)][:50]
+    asked = [t for t in args.get("knowledge_tags") or [] if isinstance(t, str)][:50]
+    held = set(caller.policy.knowledge_tags)  # the team's context: `everyone` only if the team lists it (DEC-0022)
+    tags = sorted({t for t in asked if t in held})
+    dropped = sorted(set(asked) - set(tags))
 
     def publish() -> dict[str, Any]:
         feature = control.approval(control_id, "feature")
@@ -203,10 +208,14 @@ async def control_publish(platform: "Platform", caller: "Caller", args: dict[str
             "drafted_by": control.by,
             "previous": {"path": feature["path"], "commit": feature.get("commit")},
             **({"jira": jira} if jira else {}),
+            "knowledge_tags": tags,  # for the event agents, when they get knowledge (DEC-0022)
         }
         return commit_approved(control, control_id, "design", body, meta)
 
     out = await _rule(publish)
+    out["knowledge_tags"] = tags
+    if dropped:
+        out["knowledge_tags_dropped"] = dropped  # not the team's: tell the user
     out["next"] = "draft the implementation plan for each target repository; then finalize the feature"
     return out
 
@@ -312,6 +321,11 @@ async def control_status(platform: "Platform", caller: "Caller", args: dict[str,
             found["content"] = FRONT_MATTER.sub("", (text or "").lstrip(), count=1)[:MAX_ARTIFACT]
         artifacts[kind] = found
     links = await _call(lambda: control.links(control_id))
+    design = artifacts.get("design") or {}
+    design_text = (
+        await _call(lambda: control.read(design["path"], design["branch"])) if design.get("published") else None
+    )
+    knowledge_tags = front_matter(design_text or "").get("knowledge_tags") or []
     targets = _targets_of(caller, control, links)
     plans = {}
     for repo in targets:  # each target repository's plan
@@ -329,6 +343,7 @@ async def control_status(platform: "Platform", caller: "Caller", args: dict[str,
         "plans": plans,
         "target_repositories": targets,
         "jira_keys": jira_keys(links),
+        "knowledge_tags": [t for t in knowledge_tags if isinstance(t, str)],  # the design's (DEC-0022)
         "writes": links.get("writes") or [],
         "feature_pull_request": await _call(lambda: _feature_pull_request(control, control_id, artifacts)),
     }
