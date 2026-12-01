@@ -2,8 +2,9 @@
 # Sources may also be listed together in sources.yaml next to this folder; an ID defined twice is refused.
 #
 # The ingest pipeline reads each source with its own service identity and tags every record with the source ID
-# and classification. Who may read it: everyone (`everyone: true`), or the teams, team roles and user groups that
-# list it under `sources`; knowledge search returns its records only to users and team runs it is given to.
+# and classification. Who may read it follows from its `tags` (DEC-0022): everyone holding one of them, through
+# `knowledge_tags` on a team, a team role or a user group. The tag `everyone` puts it in every user's broad context,
+# and in the context of the teams that list `everyone`. Every source also carries the implicit tag source:<id>.
 #
 # kind: git     location: https clone URL; ref: branch, tag or commit; credential: Secret Manager secret
 #               with a read token, for a private repository.
@@ -11,7 +12,7 @@
 # classification: public, internal, confidential or restricted; a label on every record, no ceiling yet.
 name: Platform specification
 description: This platform's requirements, components and decisions.
-everyone: true
+tags: [everyone, platform-docs]
 kind: folder
 location: spec
 include: ["**/*.md"]

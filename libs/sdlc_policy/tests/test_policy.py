@@ -96,7 +96,7 @@ BOTH_TEAMS = Memberships({"payments": frozenset({"member"}), "platform": frozens
 def test_readable_sources_in_own_runs_are_everything_granted_to_the_user():
     p = effective_policy(SOURCES, "v1", "sdlc_ui", LEAD)
     assert set(p.sources) == {"handbook", "payments-repo", "labs"}
-    assert p.sources["payments-repo"] == "grant:payments-code"
+    assert p.sources["payments-repo"] == "grant:payments-code/tag:source:payments-repo"  # a bundle before DEC-0022
     assert set(effective_policy(SOURCES, "v1", "sdlc_ui", BOTH_TEAMS).sources) == {
         "handbook",
         "payments-repo",
@@ -161,3 +161,61 @@ def test_an_origin_surface_narrows_and_never_widens():
     same = effective_policy(CONFIG, "v1", "sdlc_ui", LEAD, None, "sdlc_ui")
     assert same.origin is None and "artifact_save" in same.tools
     assert not effective_policy(CONFIG, "v1", "sdlc_ui", LEAD, None, "nowhere").tools
+
+
+# Knowledge tags (DEC-0022): sources carry tags; teams, roles and user groups hold them; `everyone` reaches a team's
+# context only when the team lists it.
+TAGGED = {
+    **CONFIG,
+    "teams": {"payments": {}, "platform": {}},
+    "sources": {
+        "handbook": {"tags": ["everyone", "source:handbook"]},
+        "payments-repo": {"tags": ["payments-code", "source:payments-repo"]},
+        "payments-api": {"tags": ["payments-code", "source:payments-api"]},  # one tag, two sources
+        "ledger": {"tags": ["ledger", "source:ledger"]},
+        "platform-repo": {"tags": ["platform-code", "source:platform-repo"]},
+        "labs": {"tags": ["labs", "source:labs"]},
+        "legacy-open": {"tags": ["source:legacy-open"]},  # was `everyone: true`
+    },
+    "grants": [
+        *CONFIG["grants"],
+        {"id": "everyone", "knowledge_tags": ["everyone", "source:legacy-open"], "to": {"everyone": True}},
+        {"id": "team:payments", "knowledge_tags": ["payments-code"], "to": {"teams": ["payments"]}},
+        {"id": "team:payments:lead", "knowledge_tags": ["ledger"], "to": {"teams": ["payments:lead"]}},
+        {"id": "team:platform", "knowledge_tags": ["everyone", "platform-code"], "to": {"teams": ["platform"]}},
+        {"id": "user_group:early-adopters", "knowledge_tags": ["labs"], "to": {"user_groups": ["early-adopters"]}},
+    ],
+    "system": {"teams": ["payments"], "tool_groups": [], "knowledge_tags": ["payments-code"]},
+}
+
+
+def tagged(memberships, team=None):
+    return effective_policy(TAGGED, "v1", "sdlc_ui", memberships, team)
+
+
+def test_broad_context_reads_everyone_and_every_held_tag():
+    p = tagged(LEAD)
+    assert set(p.knowledge_tags) == {"everyone", "source:legacy-open", "payments-code", "ledger", "labs"}
+    assert set(p.sources) == {"handbook", "legacy-open", "payments-repo", "payments-api", "ledger", "labs"}
+    assert p.sources["payments-api"] == "grant:team:payments/tag:payments-code"
+    assert set(tagged(NOBODY).sources) == {"handbook", "legacy-open"}
+
+
+def test_a_team_context_reads_its_tags_and_everyone_only_when_listed():
+    payments = tagged(LEAD, "payments")
+    assert set(payments.knowledge_tags) == {"payments-code", "ledger", "source:legacy-open"}
+    assert set(payments.sources) == {"payments-repo", "payments-api", "ledger", "legacy-open"}  # no handbook, no labs
+    assert set(tagged(MEMBER, "payments").sources) == {"payments-repo", "payments-api", "legacy-open"}  # no lead role
+    platform = tagged(Memberships({"platform": frozenset({"member"})}), "platform")
+    assert set(platform.sources) == {"handbook", "platform-repo", "legacy-open"}  # platform lists everyone
+
+
+def test_the_policy_describes_its_tags():
+    assert tagged(MEMBER).describe()["knowledge_tags"] == ["everyone", "payments-code", "source:legacy-open"]
+
+
+def test_the_system_identity_reads_only_its_tags():
+    p = system_policy(
+        {**TAGGED, "surfaces": {"events": {"system": True, "tool_groups": []}}}, "v1", "events", "payments"
+    )
+    assert set(p.sources) == {"payments-repo", "payments-api"}  # never everyone's

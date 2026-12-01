@@ -101,7 +101,10 @@ def test_unlisted_users_and_blocking_are_shown(config_dir):
 
 def test_sources_granted_to_a_team_show_in_its_members_rows(config_dir):
     spec = yaml.safe_load((config_dir / "env/example/sources/platform-spec.yaml").read_text(encoding="utf-8"))
-    spec = {k: v for k, v in spec.items() if k != "everyone"} | {"name": "Payments", "location": "payments"}
+    spec = {k: v for k, v in spec.items() if k not in ("everyone", "tags")} | {
+        "name": "Payments",
+        "location": "payments",
+    }
     (config_dir / "env/example/sources/payments-repo.yaml").write_text(yaml.safe_dump(spec), encoding="utf-8")
     before = compiled(config_dir)
     edit(config_dir / "env/example/teams/payments.yaml", lambda d: d.update(sources=["payments-repo"]))
@@ -182,3 +185,12 @@ def test_the_system_identitys_grants_show_as_their_own_row(config_dir):
     ]
     assert not any(c.surface == "event_agents" for c in diff(before, before))
     assert all(k[0] == "(system identity)" for k in access(before) if k[2] == "event_agents")
+
+
+def test_a_tag_change_shows_as_sources_gained(config_dir):
+    """Tagging a source with a tag someone holds gives it to them (DEC-0022, FR-CFG-002): here the system identity,
+    which holds payments-code; ada already reads ledger-docs as a payments lead."""
+    before = compiled(config_dir)
+    edit(config_dir / "env/example/sources/ledger-docs.yaml", lambda d: d.update(tags=["ledger", "payments-code"]))
+    rows = {(c.user, c.context, c.surface): (c.gained, c.lost) for c in diff(before, compiled(config_dir))}
+    assert rows == {("(system identity)", "payments runs", "event_agents"): (("source:ledger-docs",), ())}

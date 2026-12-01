@@ -51,10 +51,10 @@ flowchart LR
   subgraph Declared
     TG[tool_groups.yaml<br/>tools per group]
     SF[surfaces.yaml<br/>groups per surface]
-    TM[teams<br/>tool_groups, sources,<br/>role_grants]
-    UG[user_groups.yaml<br/>tool_groups, sources]
+    TM[teams<br/>tool_groups, knowledge_tags,<br/>role_grants]
+    UG[user_groups.yaml<br/>tool_groups, knowledge_tags]
     US[users.yaml<br/>teams, roles, groups]
-    EV[everyone: true<br/>on a group or source]
+    EV[everyone: true on a group;<br/>the tag everyone]
   end
   US --> M{Member of}
   M --> TM
@@ -71,10 +71,16 @@ A tool is listed and allowed only when **both** hold:
 2. the **calling surface** lists that group in `surfaces.yaml`.
 
 In a **team run** (a workflow scoped to a team, header `X-SDLC-Team`), only what that team (any of its roles) or
-everyone gives is kept, so a user's other teams and user groups do not leak into the team's work. Knowledge sources
-follow the same rules with `sources` and `everyone: true` on the source.
+everyone gives is kept, so a user's other teams and user groups do not leak into the team's work.
 
-The **system identity** of unattended runs gets only `system.yaml`'s `tool_groups` and `sources`, never `everyone`
+**Knowledge sources are reached by tags** (DEC-0022). A source lists `tags`; a team, team role or user group lists
+`knowledge_tags`; one tag can be shared by any number of sources and holders. In a user's **broad context** (chat
+with no team) they read the sources tagged `everyone` and every source carrying a tag of their teams, roles or
+user groups. In a **team's context** they read the sources carrying a tag of that team or of their role in it;
+sources tagged `everyone` only if the team lists `everyone`. Listing `sources` on a team, role, group or
+`system.yaml`, and `everyone: true` on a source, still work for now but are deprecated: `validate` warns.
+
+The **system identity** of unattended runs gets only `system.yaml`'s `tool_groups` and `knowledge_tags`, never `everyone`
 grants, only on the teams it lists, and a write tool only when the run's subscription lists it under `writes`.
 
 Anything given to no one is available to no one; `validate` warns about it.
@@ -123,7 +129,7 @@ Locally: `uv run sdlc-config publish --env local --to .data/config --activate`.
 | Let unattended runs act for a team | add the team to `system.yaml` `teams` | the machine users need access to its repositories and Jira |
 | Give a tool to everyone | `everyone: true` on its group in `tool_groups.yaml` | surfaces must list the group |
 | Give a tool to some people | a user group in `user_groups.yaml` with `tool_groups`, members in `users.yaml` or through `teams` | publish |
-| Add a knowledge source | `env/<env>/sources/<id>.yaml`; `credential` names a Secret Manager secret | give it (`everyone` or `sources` on a team/group), publish, run a knowledge refresh |
+| Add a knowledge source | `env/<env>/sources/<id>.yaml` with `tags`; `credential` names a Secret Manager secret | a tag someone holds (`everyone`, or a team's/group's `knowledge_tags`), publish, run a knowledge refresh |
 | Change review severities | the team's `reviews.security` / `reviews.quality` | publish |
 | Allow simulated events | `system.yaml` `simulation.teams` | publish |
 | Turn a subscription off | `enabled: false` in `subscriptions.yaml` | publish |

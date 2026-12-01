@@ -145,7 +145,7 @@ def compile_config(config_dir: Path, env: str) -> Compiled:
         "grants": _grants(docs),
         "rate_limits": docs["limits"]["rate_limits"],
         "providers": docs["providers"]["providers"],
-        "sources": docs["sources"]["sources"],
+        "sources": {sid: _source(sid, s) for sid, s in docs["sources"]["sources"].items()},
         "identity": identity,
         "members": _with_team_groups(
             {email.lower(): _member(entry) for email, entry in users.items()}, docs["user_groups"]["user_groups"]
@@ -154,13 +154,59 @@ def compile_config(config_dir: Path, env: str) -> Compiled:
         "team_systems": _team_systems(
             {t: e["systems"] for t, e in docs["teams"]["teams"].items() if e.get("systems")}, system["machine_users"]
         ),
-        "system": system,
+        "system": {**system, "knowledge_tags": _held(system)},
         "subscriptions": {
             k: {"enabled": True, "limits": {}, **v} for k, v in docs["subscriptions"]["subscriptions"].items()
         },
     }
+    warnings += _deprecated(docs, env)
     _cross_check(config, users, problems, warnings, env)
     return Compiled(config, problems, warnings)
+
+
+EVERYONE_TAG = "everyone"
+SOURCE_TAG = "source:"
+
+
+def source_tag(source_id: str) -> str:
+    """The implicit tag every source carries (DEC-0022); listing a source directly reads it through this tag."""
+    return f"{SOURCE_TAG}{source_id}"
+
+
+def _deprecated(docs: dict, env: str) -> list[str]:
+    """Warnings for the ways of giving sources that tags replace (DEC-0022): they still compile, as before."""
+    out = [
+        f"env/{env}/sources: {sid}: `everyone: true` is deprecated: tag the source `everyone` (note: a team's context "
+        "then includes it only if the team lists `everyone`)"
+        for sid, entry in docs["sources"]["sources"].items()
+        if entry.get("everyone")
+    ]
+    for team, entry in docs["teams"]["teams"].items():
+        holders = [(team, entry), *((f"{team}:{role}", g) for role, g in (entry.get("role_grants") or {}).items())]
+        out += [
+            f"env/{env}/teams: {name}: `sources` is deprecated: tag the sources and give `knowledge_tags`"
+            for name, given in holders
+            if given.get("sources")
+        ]
+    out += [
+        f"env/{env}/user_groups.yaml: {group}: `sources` is deprecated: tag the sources and give `knowledge_tags`"
+        for group, entry in docs["user_groups"]["user_groups"].items()
+        if entry.get("sources")
+    ]
+    if (docs.get("env.system") or {}).get("sources"):
+        out.append(f"env/{env}/system.yaml: `sources` is deprecated: tag the sources and give `knowledge_tags`")
+    return out
+
+
+def _source(source_id: str, entry: dict) -> dict:
+    """A source as the services read it: its declared tags plus its implicit `source:<id>` (DEC-0022)."""
+    return {**entry, "tags": sorted({*(entry.get("tags") or ()), source_tag(source_id)})}
+
+
+def _held(entry: dict) -> list[str]:
+    """The knowledge tags a team, team role, user group or the system identity holds: its `knowledge_tags`, and the
+    implicit tags of the sources it still lists directly (deprecated, DEC-0022)."""
+    return sorted({*(entry.get("knowledge_tags") or ()), *(source_tag(s) for s in entry.get("sources") or ())})
 
 
 def _team(entry: dict) -> dict:
@@ -179,18 +225,27 @@ JIRA_DEFAULTS = {  # Epic -> Feature (a story-level issue) -> User Stories as it
 }
 
 
-GRANTED = ("tool_groups", "sources")
+GRANTED = ("tool_groups", "knowledge_tags")
 
 
 def _grants(docs: dict) -> list[dict]:
-    """Grants from where they are declared: `everyone: true` on tool groups and sources, and the tool groups and
-    sources of each team, team role and user group. The Access Policy reads only this compiled list."""
+    """Grants from where they are declared: `everyone: true` on tool groups, the tag `everyone`, and the tool groups
+    and knowledge tags of each team, team role and user group (DEC-0022). Sources still listed directly, and
+    `everyone: true` on a source (both deprecated), become their implicit `source:<id>` tags. The Access Policy
+    reads only this compiled list."""
 
     def grant(grant_id: str, given: dict, to: dict) -> list[dict]:
+        given = {**given, "knowledge_tags": _held(given)}
         kept = {k: sorted(given[k]) for k in GRANTED if given.get(k)}
         return [{"id": grant_id, **kept, "to": to}] if kept else []
 
-    everyone = {kind: [name for name, entry in docs[kind][kind].items() if entry.get("everyone")] for kind in GRANTED}
+    sources = docs["sources"]["sources"]
+    everyone = {
+        "tool_groups": [name for name, entry in docs["tool_groups"]["tool_groups"].items() if entry.get("everyone")],
+        # every user holds `everyone` in broad context; a source still marked `everyone: true` is given to everyone
+        # through its own tag, in team context as well, as before (DEC-0022)
+        "knowledge_tags": [EVERYONE_TAG, *(source_tag(s) for s, entry in sources.items() if entry.get("everyone"))],
+    }
     out = grant("everyone", everyone, {"everyone": True})  # teams and user groups: from the environment
     for team, entry in docs["teams"]["teams"].items():
         out += grant(f"team:{team}", entry, {"teams": [team]})
@@ -290,17 +345,17 @@ def _cross_check(config: dict, users: dict, problems: list[str], warnings: list[
             if group not in tool_groups:
                 problems.append(f"surfaces.yaml: {surface_id}: unknown tool group {group!r}")
     granted: set[str] = set()
-    readable: set[str] = set()
+    held: dict[str, str] = {}  # knowledge tag -> where it is first held
     for grant in config["grants"]:
         where = _where(grant["id"], env)
         for group in grant.get("tool_groups") or ():
             if group not in tool_groups:
                 problems.append(f"{where}: unknown tool group {group!r}")
             granted.add(group)
-        for source in grant.get("sources") or ():
-            if source not in config["sources"]:
-                problems.append(f"{where}: unknown source {source!r}")
-            readable.add(source)
+        for tag in grant.get("knowledge_tags") or ():
+            if tag.startswith(SOURCE_TAG) and tag.removeprefix(SOURCE_TAG) not in config["sources"]:
+                problems.append(f"{where}: unknown source {tag.removeprefix(SOURCE_TAG)!r}")
+            held.setdefault(tag, where)
         check_selector(where, grant["to"])
     _check_system(config, problems, warnings, env)
     granted |= set(config["system"]["tool_groups"])
@@ -308,9 +363,17 @@ def _cross_check(config: dict, users: dict, problems: list[str], warnings: list[
     granted |= set(tool_groups) - user_surfaces  # system-only groups: system.yaml's own warning covers them
     for group in sorted(set(tool_groups) - granted):
         warnings.append(f"tool group {group!r} is given to no team, user group or everyone: available to no one")
-    readable |= set(config["system"]["sources"])
-    for source in sorted(set(config["sources"]) - readable):
-        warnings.append(f"source {source!r} is given to no team, user group or everyone: readable by no one")
+    for tag in config["system"]["knowledge_tags"]:
+        held.setdefault(tag, f"env/{env}/system.yaml")
+    carried = {tag for source in config["sources"].values() for tag in source["tags"]}
+    for tag, where in sorted(held.items()):
+        if tag not in carried and tag != EVERYONE_TAG:
+            warnings.append(f"{where}: knowledge tag {tag!r} is on no source: it gives nothing to read")
+    for source_id, source in sorted(config["sources"].items()):
+        if not set(source["tags"]) & set(held):
+            warnings.append(
+                f"source {source_id!r}: none of its tags is held by a team, user group or everyone: readable by no one"
+            )
     for source_id, source in config["sources"].items():
         if source["kind"] == "git" and not source["location"].startswith("https://"):
             problems.append(f"env/{env}/sources.yaml: {source_id}: a git location must be an https URL")

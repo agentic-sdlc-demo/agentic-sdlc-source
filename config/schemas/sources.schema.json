@@ -88,7 +88,16 @@
           },
           "everyone": {
             "type": "boolean",
-            "description": "true: given to everyone. false or left out: only to the teams, team roles and user groups that list it."
+            "description": "Deprecated (DEC-0022): tag the source `everyone` instead. true still gives it to everyone, in broad and team context alike."
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+            },
+            "uniqueItems": true,
+            "description": "Who may read this source (DEC-0022): everyone holding one of these tags. `everyone`: every user's broad context, and the context of teams that list everyone."
           }
         },
         "required": [

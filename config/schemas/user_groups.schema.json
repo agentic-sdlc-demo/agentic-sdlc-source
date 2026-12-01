@@ -32,7 +32,7 @@
               "pattern": "^[a-z][a-z0-9_-]*$"
             },
             "uniqueItems": true,
-            "description": "Knowledge sources the members may read (DEC-0011)."
+            "description": "Deprecated (DEC-0022): use knowledge_tags. Each listed source is read through its implicit tag source:<id>."
           },
           "teams": {
             "type": "array",
@@ -42,6 +42,15 @@
               "pattern": "^[a-z][a-z0-9_-]*(:[a-z][a-z0-9_-]*)?$"
             },
             "uniqueItems": true
+          },
+          "knowledge_tags": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+            },
+            "uniqueItems": true,
+            "description": "Knowledge tags given to the members (DEC-0022): they read every source carrying one of these tags. `everyone` here puts sources tagged everyone in this team's context."
           }
         },
         "required": [

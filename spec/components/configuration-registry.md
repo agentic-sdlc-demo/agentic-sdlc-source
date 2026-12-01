@@ -78,8 +78,10 @@ validates it, turns it into an immutable bundle and publishes it where every ser
   are compared: workflows, skills and data sources are not declared in configuration yet.
 - `env/<env>/sources.yaml` declares the knowledge sources ([DEC-0011](../decisions/DEC-0011.md)); they are given like
   tool groups, and the permission diff shows them as `source:<id>`.
-- Grants are declared where they belong, not in a file of their own (2026-11-25): `everyone: true` on a tool group
-  or source; `tool_groups` and `sources` on a team, on one of its roles (`role_grants`) or on a user group. The
+- Grants are declared where they belong, not in a file of their own (2026-11-25): `everyone: true` on a tool group;
+  `tool_groups` and `knowledge_tags` on a team, on one of its roles (`role_grants`) or on a user group; `tags` on a
+  source ([DEC-0022](../decisions/DEC-0022.md)). Sources compile with their implicit tag `source:<id>`; the
+  deprecated `sources` lists and `everyone: true` on a source compile to those tags, with a warning. The
   compiler turns them into the bundle's list of grants (`everyone`, `team:<id>`, `team:<id>:<role>`,
   `user_group:<id>`), so the [Access Policy](access-policy.md) and the permission diff read the same shape as
   before.

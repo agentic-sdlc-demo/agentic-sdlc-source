@@ -268,8 +268,8 @@ def test_environment_teams_add_systems_to_shared_teams():
         "name": "Payments",
         "description": "Payment services.",
         "roles": ["member", "lead"],
-        "sources": ["payments-code"],
-        "role_grants": {"lead": {"sources": ["ledger-docs"]}},
+        "knowledge_tags": ["payments-code", "everyone"],
+        "role_grants": {"lead": {"knowledge_tags": ["ledger"]}},
         "reviews": {
             "security": {"jira_min_severity": "major"},
             "quality": {"jira_min_severity": "major", "max_minor_comments": 5},
@@ -304,13 +304,10 @@ def test_grants_compile_from_teams_user_groups_and_everyone(config_dir):
     )
     grants = {g["id"]: g for g in compile_config(config_dir, "example").config["grants"]}
     assert grants["everyone"]["to"] == {"everyone": True}
-    assert "knowledge" in grants["everyone"]["tool_groups"] and grants["everyone"]["sources"] == [
-        "platform-spec",
-        "platform-wiki",
-    ]
-    assert grants["team:payments"] == {
+    assert "knowledge" in grants["everyone"]["tool_groups"] and grants["everyone"]["knowledge_tags"] == ["everyone"]
+    assert grants["team:payments"] == {  # its knowledge tags, and the deprecated source as its own tag (DEC-0022)
         "id": "team:payments",
-        "sources": ["platform-spec"],
+        "knowledge_tags": ["everyone", "payments-code", "source:platform-spec"],
         "to": {"teams": ["payments"]},
     }
     assert grants["team:payments:lead"]["to"] == {"teams": ["payments:lead"]}
@@ -432,3 +429,57 @@ def test_the_system_identity_and_subscriptions_compile(config_dir, capsys):
     assert main(["validate", "--env", "example", "--dir", str(config_dir)]) == 0
     err = capsys.readouterr().err
     assert "no event starts an unattended run" in err and "ci_write" not in err
+
+
+# Knowledge tags (DEC-0022)
+
+
+def test_sources_compile_with_their_tags_and_their_own(config_dir):
+    sources = compile_config(config_dir, "example").config["sources"]
+    assert sources["platform-spec"]["tags"] == ["everyone", "platform-docs", "source:platform-spec"]
+    assert sources["ledger-docs"]["tags"] == ["ledger", "source:ledger-docs"]
+    system = compile_config(config_dir, "example").config["system"]
+    assert system["knowledge_tags"] == ["payments-code", "platform-docs"]
+
+
+def test_the_example_uses_tags_only(config_dir):
+    compiled = compile_config(config_dir, "example")
+    assert compiled.ok and not [w for w in compiled.warnings if "deprecated" in w or "readable by no one" in w]
+
+
+def test_deprecated_ways_of_giving_sources_still_compile_and_warn(config_dir):
+    edit(config_dir / "env/example/sources/payments-code.yaml", lambda d: d.update({"everyone": True}))
+    edit(
+        config_dir / "env/example/user_groups.yaml",
+        lambda d: d["user_groups"]["early-adopters"].update({"sources": ["ledger-docs"]}),
+    )
+    edit(config_dir / "env/example/system.yaml", lambda d: d.update({"sources": ["ledger-docs"]}))
+    compiled = compile_config(config_dir, "example")
+    assert compiled.ok
+    grants = {g["id"]: g for g in compiled.config["grants"]}
+    assert grants["everyone"]["knowledge_tags"] == ["everyone", "source:payments-code"]
+    assert grants["user_group:early-adopters"]["knowledge_tags"] == ["source:ledger-docs"]
+    assert "source:ledger-docs" in compiled.config["system"]["knowledge_tags"]
+    deprecated = [w for w in compiled.warnings if "deprecated" in w]
+    assert len(deprecated) == 3 and any("payments-code: `everyone: true` is deprecated" in w for w in deprecated)
+
+
+def test_a_listed_source_that_does_not_exist_is_refused(config_dir):
+    edit(config_dir / "env/example/teams/payments.yaml", lambda d: d.update({"sources": ["nowhere"]}))
+    compiled = compile_config(config_dir, "example")
+    assert any("unknown source 'nowhere'" in p for p in compiled.problems)
+
+
+def test_tags_that_give_nothing_and_sources_no_one_reads_are_warned_about(config_dir):
+    edit(config_dir / "env/example/teams/platform.yaml", lambda d: d.update({"knowledge_tags": ["typo-tag"]}))
+    edit(config_dir / "env/example/sources/ledger-docs.yaml", lambda d: d.update({"tags": ["archive"]}))
+    warnings = compile_config(config_dir, "example").warnings
+    assert any("knowledge tag 'typo-tag' is on no source" in w for w in warnings)
+    assert any("knowledge tag 'ledger' is on no source" in w for w in warnings)  # the lead role's tag
+    assert any("source 'ledger-docs': none of its tags is held" in w for w in warnings)
+
+
+@pytest.mark.parametrize("tag", ["Bad", "source:x", "two words", "-x"])
+def test_tag_names_are_checked(config_dir, tag):
+    edit(config_dir / "env/example/teams/platform.yaml", lambda d: d.update({"knowledge_tags": [tag]}))
+    assert not compile_config(config_dir, "example").ok

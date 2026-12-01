@@ -177,10 +177,12 @@ File: `config/env/<env>/teams.yaml or teams/<id>.yaml`. Schema: [`config/schemas
 | `teams.<id>.systems.control_repo.branch` | string |  | Default main. |
 | `teams.<id>.systems.control_repo.system_accounts` | list of string |  | Accounts of system identities on the provider; a merge by one of them does not approve. |
 | `teams.<id>.tool_groups` | list of string (pattern `^[a-z][a-z0-9_-]*$`) |  | Tool groups given to the members (FR-AUTHZ-007). |
-| `teams.<id>.sources` | list of string (pattern `^[a-z][a-z0-9_-]*$`) |  | Knowledge sources the members may read (DEC-0011). |
-| `teams.<id>.role_grants` | map of object |  | Further tool groups and sources for one role of the team, such as lead. |
+| `teams.<id>.sources` | list of string (pattern `^[a-z][a-z0-9_-]*$`) |  | Deprecated (DEC-0022): use knowledge_tags. Each listed source is read through its implicit tag source:<id>. |
+| `teams.<id>.knowledge_tags` | list of string (pattern `^[a-z0-9]+(-[a-z0-9]+)*$`) |  | Knowledge tags given to the members (DEC-0022): they read every source carrying one of these tags. `everyone` here puts sources tagged everyone in this team's context. |
+| `teams.<id>.role_grants` | map of object |  | Further tool groups and knowledge tags for one role of the team, such as lead. |
 | `teams.<id>.role_grants.<id>.tool_groups` | list of string (pattern `^[a-z][a-z0-9_-]*$`) |  | Tool groups given to the members (FR-AUTHZ-007). |
-| `teams.<id>.role_grants.<id>.sources` | list of string (pattern `^[a-z][a-z0-9_-]*$`) |  | Knowledge sources the members may read (DEC-0011). |
+| `teams.<id>.role_grants.<id>.sources` | list of string (pattern `^[a-z][a-z0-9_-]*$`) |  | Deprecated (DEC-0022): use knowledge_tags. Each listed source is read through its implicit tag source:<id>. |
+| `teams.<id>.role_grants.<id>.knowledge_tags` | list of string (pattern `^[a-z0-9]+(-[a-z0-9]+)*$`) |  | Knowledge tags given to the members (DEC-0022): they read every source carrying one of these tags. `everyone` here puts sources tagged everyone in this team's context. |
 | `teams.<id>.reviews` | object |  | The security and quality reviews of the team's pull requests (FR-SDLC-007, FR-SDLC-011, FR-SDLC-012, DEC-0018). |
 | `teams.<id>.reviews.security` | object |  |  |
 | `teams.<id>.reviews.security.jira_min_severity` | `"blocker"` \| `"major"` \| `"minor"` \| `"info"` |  | Findings at or above this become a Jira task (default major). |
@@ -197,7 +199,8 @@ File: `config/env/<env>/user_groups.yaml`. Schema: [`config/schemas/user_groups.
 | `user_groups` | map of object | yes |  |
 | `user_groups.<id>.description` | string | yes |  |
 | `user_groups.<id>.tool_groups` | list of string (pattern `^[a-z][a-z0-9_-]*$`) |  | Tool groups given to the members (FR-AUTHZ-007). |
-| `user_groups.<id>.sources` | list of string (pattern `^[a-z][a-z0-9_-]*$`) |  | Knowledge sources the members may read (DEC-0011). |
+| `user_groups.<id>.sources` | list of string (pattern `^[a-z][a-z0-9_-]*$`) |  | Deprecated (DEC-0022): use knowledge_tags. Each listed source is read through its implicit tag source:<id>. |
+| `user_groups.<id>.knowledge_tags` | list of string (pattern `^[a-z0-9]+(-[a-z0-9]+)*$`) |  | Knowledge tags given to the members (DEC-0022), in their own runs only. |
 | `user_groups.<id>.teams` | list of string (pattern `^[a-z][a-z0-9_-]*(:[a-z][a-z0-9_-]*)?$`) |  | Teams (`payments`) or one role of a team (`payments:lead`) whose members are in this group, besides the users who list it in users.yaml. Membership only: a team run still keeps only what its team or everyone is given. |
 
 ## sources
@@ -220,7 +223,8 @@ File: `config/env/<env>/sources.yaml or sources/<id>.yaml`. Schema: [`config/sch
 | `sources.<id>.credential_scheme` | `"basic"` \| `"bearer"` |  | git: how the read token signs in (DEC-0014): basic (default) or bearer (Bitbucket Data Center HTTP access tokens). |
 | `sources.<id>.credential_username` | string (pattern `^[A-Za-z0-9._@+-]{1,100}$`) |  | git: the Basic username (default: x-token-auth for bitbucket.org, x-access-token elsewhere). |
 | `sources.<id>.extract` | boolean |  | Extract concepts with Gemini (default true when the run enables extraction). |
-| `sources.<id>.everyone` | boolean |  | true: given to everyone. false or left out: only to the teams, team roles and user groups that list it. |
+| `sources.<id>.tags` | list of string (pattern `^[a-z0-9]+(-[a-z0-9]+)*$`) |  | Who may read this source (DEC-0022): everyone holding one of these tags. `everyone`: every user's broad context, and the context of teams that list everyone. Every source also carries its implicit tag `source:<id>`. |
+| `sources.<id>.everyone` | boolean |  | Deprecated (DEC-0022): tag the source `everyone` instead. true still gives it to everyone, in broad and team context alike. |
 
 ## system
 
@@ -229,7 +233,8 @@ File: `config/env/<env>/system.yaml`. Schema: [`config/schemas/system.schema.jso
 | Attribute | Type | Required | Description |
 |---|---|---|---|
 | `tool_groups` | list of string (pattern `^[a-z][a-z0-9_-]*$`) |  |  |
-| `sources` | list of string (pattern `^[a-z][a-z0-9_-]*$`) |  |  |
+| `sources` | list of string (pattern `^[a-z][a-z0-9_-]*$`) |  | Deprecated (DEC-0022): use knowledge_tags. Each listed source is read through its implicit tag source:<id>. |
+| `knowledge_tags` | list of string (pattern `^[a-z0-9]+(-[a-z0-9]+)*$`) |  | Knowledge tags the system identity may read (DEC-0022). `everyone` is not implied. |
 | `teams` | list of string (pattern `^[a-z][a-z0-9_-]*$`) |  | The teams whose systems unattended runs may act on. |
 | `machine_users` | map of string (pattern `^[A-Za-z0-9._@-]{1,100}$`) |  | Provider -> the login of the machine user whose system connection acts for unattended runs; a merge by it never approves. |
 | `simulation` | object |  | Simulated events until the webhooks are set up (DEC-0016). Without it, every simulation is refused. |

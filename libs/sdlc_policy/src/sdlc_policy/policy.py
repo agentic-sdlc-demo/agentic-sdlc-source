@@ -7,6 +7,8 @@ from typing import Any
 from sdlc_directory import Memberships
 
 DEFAULT_DENY = "default-deny"
+EVERYONE_TAG = "everyone"
+SOURCE_TAG = "source:"
 
 
 class NotATeamMember(Exception):
@@ -45,6 +47,7 @@ class EffectivePolicy:
     tool_groups: Mapping[str, str]  # allowed tool group -> the grant that allows it
     sources: Mapping[str, str] = field(default_factory=dict)  # readable knowledge source -> the grant (DEC-0011)
     origin: str | None = None  # the surface a forwarded session came from, when it narrows this one (DEC-0017)
+    knowledge_tags: Mapping[str, str] = field(default_factory=dict)  # readable knowledge tag -> the grant (DEC-0022)
 
     def authorize(self, tool: str) -> Decision:
         rule = self.tools.get(tool)
@@ -61,7 +64,45 @@ class EffectivePolicy:
             "tool_groups": sorted(self.tool_groups),
             "tools": sorted(self.tools),
             "sources": sorted(self.sources),
+            "knowledge_tags": sorted(self.knowledge_tags),
         }
+
+
+def _grant_tags(grant: Mapping[str, Any]) -> list[str]:
+    """A grant's knowledge tags; a bundle compiled before DEC-0022 names sources, read through their own tags."""
+    return [*(grant.get("knowledge_tags") or ()), *(f"{SOURCE_TAG}{s}" for s in grant.get("sources") or ())]
+
+
+def _source_tags(source_id: str, source: Mapping[str, Any]) -> set[str]:
+    return set(source.get("tags") or ()) | {f"{SOURCE_TAG}{source_id}"}
+
+
+def _readable_sources(config: Mapping[str, Any], tags: Mapping[str, str]) -> dict[str, str]:
+    """Sources carrying one of the readable tags -> the grant and tag that make them readable."""
+    out: dict[str, str] = {}
+    for source_id, source in sorted((config.get("sources") or {}).items()):
+        for tag in sorted(_source_tags(source_id, source) & set(tags)):
+            out[source_id] = f"{tags[tag]}/tag:{tag}"
+            break
+    return out
+
+
+def _knowledge_tags(config: Mapping[str, Any], memberships: Memberships, team: str | None) -> dict[str, str]:
+    """Readable knowledge tags (DEC-0022). Broad context: every tag of the user's grants, `everyone` included. Team
+    context: those also given to the team (or everyone, as for tool groups), except `everyone`, which only a team
+    that lists it brings into its context."""
+    grants = [{**g, "knowledge_tags": _grant_tags(g)} for g in config.get("grants") or ()]
+    tags = _granted({"grants": grants}, memberships, team, "knowledge_tags")
+    if team is not None and EVERYONE_TAG in tags:
+        listed = any(
+            EVERYONE_TAG in g["knowledge_tags"]
+            and not (g.get("to") or {}).get("everyone")
+            and _names_team(g["to"], team)
+            for g in grants
+        )
+        if not listed:
+            del tags[EVERYONE_TAG]
+    return tags
 
 
 def _granted(config: Mapping[str, Any], memberships: Memberships, team: str | None, kind: str) -> dict[str, str]:
@@ -96,8 +137,8 @@ def effective_policy(
     if ((config.get("surfaces") or {}).get(surface) or {}).get("system"):
         return EffectivePolicy(surface, team, config_version, {}, {}, {})  # users never act on a system surface
     granted = _granted(config, memberships, team, "tool_groups")
-    declared_sources = config.get("sources") or {}
-    sources = {s: r for s, r in _granted(config, memberships, team, "sources").items() if s in declared_sources}
+    knowledge_tags = _knowledge_tags(config, memberships, team)
+    sources = _readable_sources(config, knowledge_tags)
     surface_groups = set(((config.get("surfaces") or {}).get(surface) or {}).get("tool_groups") or ())
     if origin is not None and origin != surface:
         surface_groups &= set(((config.get("surfaces") or {}).get(origin) or {}).get("tool_groups") or ())
@@ -108,7 +149,14 @@ def effective_policy(
         for tool in (declared.get(group) or {}).get("tools") or ():
             tools.setdefault(tool, f"{rule}/tool_group:{group}/surface:{surface}")
     return EffectivePolicy(
-        surface, team, config_version, tools, tool_groups, sources, origin if origin != surface else None
+        surface,
+        team,
+        config_version,
+        tools,
+        tool_groups,
+        sources,
+        origin if origin != surface else None,
+        knowledge_tags,
     )
 
 
@@ -132,6 +180,6 @@ def system_policy(config: Mapping[str, Any], config_version: str, surface: str, 
     for group in sorted(groups):
         for tool in (declared.get(group) or {}).get("tools") or ():
             tools.setdefault(tool, f"{SYSTEM_GRANT}/tool_group:{group}/surface:{surface}")
-    known = config.get("sources") or {}
-    sources = {s: SYSTEM_GRANT for s in system.get("sources") or () if s in known}
-    return EffectivePolicy(surface, team, config_version, tools, groups, sources)
+    knowledge_tags = {tag: SYSTEM_GRANT for tag in _grant_tags(system)}  # `everyone` only if listed
+    sources = _readable_sources(config, knowledge_tags)
+    return EffectivePolicy(surface, team, config_version, tools, groups, sources, None, knowledge_tags)

@@ -1,11 +1,12 @@
 # One team of this environment; the file name (payments) is its ID. Teams may also be listed together in
 # teams.yaml next to this folder; an ID defined twice is refused.
 #
-# Members and their roles are in users.yaml. A team may be given tool groups and knowledge sources
+# Members and their roles are in users.yaml. A team may be given tool groups and knowledge tags
 # (FR-AUTHZ-007, DEC-0011), and more for one role:
 #   tool_groups: [jira]
-#   sources: [payments-code]
-#   role_grants: {lead: {tool_groups: [...], sources: [...]}}
+#   knowledge_tags: [payments-code, everyone]   # sources carrying any of these tags (DEC-0022); `everyone` brings
+#                                               # the sources tagged everyone into the team's context too
+#   role_grants: {lead: {tool_groups: [...], knowledge_tags: [...]}}
 # Members get them in their own runs; a team run keeps only what the team or everyone is given.
 #
 # systems: the team's Jira projects, Confluence spaces and product repositories (lists; when one has more than
@@ -15,8 +16,8 @@
 name: Payments
 description: Payment services.
 roles: [member, lead]
-sources: [payments-code]
-role_grants: {lead: {sources: [ledger-docs]}}
+knowledge_tags: [payments-code, everyone]
+role_grants: {lead: {knowledge_tags: [ledger]}}
 reviews:                             # optional (DEC-0018); these are the defaults
   security: {jira_min_severity: major}
   quality: {jira_min_severity: major, max_minor_comments: 5}

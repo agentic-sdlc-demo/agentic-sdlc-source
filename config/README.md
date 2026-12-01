@@ -31,7 +31,7 @@ flowchart LR
 | `env/<env>/identity.yaml` | Identity mode, allowed domains, each surface's callers or OAuth client IDs |
 | `env/<env>/users.yaml` | Users by email with their teams (`team` or `team:role`) and user groups |
 | `env/<env>/blocked.yaml` | Users refused on every surface |
-| `env/<env>/teams.yaml` or `teams/<id>.yaml` | Teams: roles, grants (`tool_groups`, `sources`, `role_grants`), `reviews`, and `systems` (Jira, Confluence, repositories, `control_repo`) |
+| `env/<env>/teams.yaml` or `teams/<id>.yaml` | Teams: roles, grants (`tool_groups`, `knowledge_tags`, `role_grants`), `reviews`, and `systems` (Jira, Confluence, repositories, `control_repo`) |
 | `env/<env>/user_groups.yaml` | User groups and their grants; `teams` adds teams' members |
 | `env/<env>/sources.yaml` or `sources/<id>.yaml` | Knowledge sources (git or folder), classification, credential name |
 | `env/<env>/system.yaml` | The system identity: tool groups, sources, teams, machine users, simulation |

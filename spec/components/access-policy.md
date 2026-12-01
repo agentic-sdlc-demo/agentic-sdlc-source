@@ -80,9 +80,12 @@ prompts. The services that own each resource enforce the decision.
   ([FR-TEAM-002](../requirements/functional/FR-TEAM-002.md)).
 - Rate limits on tool calls per user (with overrides per team or user group, the most generous applying) and per
   team, in one-minute sliding windows counted per service instance.
-- Grants also give knowledge sources ([DEC-0011](../decisions/DEC-0011.md)). The effective policy
-  lists the readable sources: in the user's own runs every source granted to them, in a team run only those also
-  granted to the team or to everyone. There is no classification ceiling yet.
+- Grants also give knowledge tags ([DEC-0022](../decisions/DEC-0022.md)). The effective policy lists the readable
+  `knowledge_tags` (each with the grant that gives it): in the user's own runs `everyone` and every tag of their
+  teams, roles and user groups; in a team run only the tags also given to the team (or its role), with `everyone`
+  only if the team lists it. The readable sources are those carrying a readable tag (each source also carries its
+  own `source:<id>`), so a bundle compiled before tags still reads as before. There is no classification ceiling
+  yet.
 - Argument constraints are not implemented yet; the first tools that need them (repository and tracker tools)
   come with the connectors.
 - `system_policy(config, version, surface, team)` ([DEC-0015](../decisions/DEC-0015.md)): the system identity

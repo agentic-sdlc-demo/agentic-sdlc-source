@@ -13,4 +13,5 @@ exclude: ["**/node_modules/**", "tests/fixtures/**", "dist/**"]
 credential: payments-code-read
 classification: confidential
 extract: true
-# No `everyone`: only the teams, team roles and user groups that list payments-code under `sources` can search it.
+# No `everyone`: only the teams, team roles and user groups holding the tag payments-code can search it.
+tags: [payments-code]

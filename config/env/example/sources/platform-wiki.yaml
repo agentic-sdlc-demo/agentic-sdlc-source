@@ -15,4 +15,4 @@ exclude: ["drafts/**"]
 credential: platform-wiki-read
 link: https://bitbucket.org/your-workspace/platform-wiki/src/{ref}/{path}
 classification: internal
-everyone: true
+tags: [everyone, platform-docs]

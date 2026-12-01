@@ -17,7 +17,8 @@
       "items": {
         "type": "string",
         "pattern": "^[a-z][a-z0-9_-]*$"
-      }
+      },
+      "description": "Deprecated (DEC-0022): use knowledge_tags. Each listed source is read through its implicit tag source:<id>."
     },
     "teams": {
       "type": "array",
@@ -58,6 +59,15 @@
       ],
       "additionalProperties": false,
       "description": "Simulated events until the webhooks are set up (DEC-0016). Without it, every simulation is refused."
+    },
+    "knowledge_tags": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+      },
+      "uniqueItems": true,
+      "description": "Knowledge tags the system identity may read (DEC-0022). `everyone` is not implied."
     }
   },
   "additionalProperties": false

@@ -15,3 +15,4 @@ credential_scheme: bearer
 link: https://bitbucket.example.com/projects/LED/repos/ledger-docs/browse/{path}?at={ref}
 classification: internal
 extract: false
+tags: [ledger]

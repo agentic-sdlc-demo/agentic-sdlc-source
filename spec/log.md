@@ -1,5 +1,12 @@
 ## 2026-12-01
 
+* **Update**: [DEC-0022](decisions/DEC-0022.md) milestone 2 built: `tags` on sources and `knowledge_tags` on
+  teams, team roles, user groups and `system.yaml`; sources compile with their implicit `source:<id>`; the effective
+  policy gains `knowledge_tags` (broad: `everyone` and every held tag; team: the team's and the role's tags,
+  `everyone` only when listed) and derives the readable sources from them; `sources` lists and `everyone: true`
+  still compile, as those tags, with deprecation warnings; warnings for tags on no source and sources no one
+  reads; the example configuration uses tags. Access Policy and Configuration Registry concepts and the
+  configuration docs updated.
 * **Update**: [DEC-0022](decisions/DEC-0022.md) milestone 1 built: the graph lookup matches every word of a name in
   any field (name, path, description), ignoring case and separators, with exact names first; accepts search
   result IDs and file paths; an empty answer carries a `hint` with readable names sharing a word. user_agent_mcp

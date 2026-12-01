@@ -71,9 +71,9 @@ name: Payments
 description: Payment services.
 roles: [member, lead]
 tool_groups: [jira, repositories, control, implementation]   # only needed for groups without `everyone: true`
-sources: [payments-code]
+knowledge_tags: [payments-code, everyone]   # sources carrying these tags (DEC-0022)
 role_grants:
-  lead: {sources: [ledger-docs]}
+  lead: {knowledge_tags: [ledger]}
 reviews:                                  # optional; these are the defaults
   security: {jira_min_severity: major}
   quality: {jira_min_severity: major, max_minor_comments: 5}
@@ -117,7 +117,7 @@ A folder in the build checkout, readable by everyone:
 # sources/platform-spec.yaml
 name: Platform specification
 description: This platform's requirements, components and decisions.
-everyone: true
+tags: [everyone, platform-docs]   # readable by everyone; teams that list everyone see it in their context
 kind: folder
 location: spec
 include: ["**/*.md"]
@@ -165,7 +165,7 @@ The system identity of unattended runs.
 
 ```yaml
 tool_groups: [repositories, ci_read, ci_write, code_workspace, ci_review_read, ci_review_write]
-sources: [platform-spec, payments-code]
+knowledge_tags: [platform-docs, payments-code]
 teams: [payments]                         # the teams unattended runs may act on
 machine_users:
   github: example-sdlc-bot                # login of the machine user (token: secret system-pat-github)
