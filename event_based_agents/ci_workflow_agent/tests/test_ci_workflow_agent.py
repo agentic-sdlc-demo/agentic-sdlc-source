@@ -11,12 +11,20 @@ import pytest
 from ci_workflow_agent.agent import skill
 from ci_workflow_agent.identity import EVENT, INPUTS, RUN, SUBSCRIPTION, SYSTEM_USER, TEAM, WORKFLOW, mcp_headers
 from ci_workflow_agent.runtime import CiWorkflowApp, Refused, adk_app
-from ci_workflow_agent.workflows import Kit, build_root
+from ci_workflow_agent.workflows import (
+    Kit,
+    build_root,
+    checks_brief,
+    finding_path,
+    is_pull_request_text,
+    workspace_push,
+)
 from google.adk.models.base_llm import BaseLlm
 from google.adk.models.llm_request import LlmRequest
 from google.adk.models.llm_response import LlmResponse
 from google.adk.runners import InMemoryRunner
 from google.adk.tools.base_toolset import BaseToolset
+from google.adk.tools.function_tool import FunctionTool
 from google.genai import types
 from sdlc_adk import StepError
 
@@ -38,6 +46,7 @@ class Script(BaseLlm):
     implementation: dict = {}
     review: dict = {}
     seen: list[tuple[str, str]] = []
+    pushes: list[list[dict]] = []  # the implementer's workspace_run change sets, called before it answers
 
     def role(self, instruction: str) -> str:
         if "# Reviewer: security of a pull request" in instruction:
@@ -48,7 +57,15 @@ class Script(BaseLlm):
 
     async def generate_content_async(self, llm_request: LlmRequest, stream: bool = False) -> AsyncGenerator:
         role = self.role(str(llm_request.config.system_instruction or ""))
-        text = " ".join(p.text for c in llm_request.contents for p in c.parts or [] if p.text)
+        parts = [p for c in llm_request.contents for p in c.parts or []]
+        answered = sum(1 for p in parts if p.function_response)
+        if role == "implementer" and answered < len(self.pushes):
+            call = types.FunctionCall(
+                name="workspace_run", args={"control_id": ID, "repo": "payments", "changes": self.pushes[answered]}
+            )
+            yield LlmResponse(content=types.Content(role="model", parts=[types.Part(function_call=call)]))
+            return
+        text = " ".join(p.text for p in parts if p.text)
         self.seen.append((role, text))
         answer = json.dumps(self.implementation if role == "implementer" else self.review)
         yield LlmResponse(content=types.Content(role="model", parts=[types.Part(text=answer)]))
@@ -57,6 +74,27 @@ class Script(BaseLlm):
 class NoTools(BaseToolset):
     async def get_tools(self, readonly_context=None):
         return []
+
+
+class Workspace(BaseToolset):
+    """workspace_run as event_agent_mcp answers it over MCP: a CallToolResult with the result as JSON text."""
+
+    def __init__(self, mcp: "FakeMcp"):
+        super().__init__()
+        self.mcp = mcp
+
+    async def get_tools(self, readonly_context=None):
+        mcp = self.mcp
+
+        def workspace_run(control_id: str, repo: str, changes: list[dict]) -> dict:
+            """Apply, build, test and push a change set."""
+            mcp.workspace_calls.append(changes)
+            result = {"ok": mcp.build_ok, "pushed": bool(changes), "commit": f"c0ffee{len(mcp.workspace_calls)}",
+                      "built": True, "steps": [{"name": "setup", "exit_code": 0},
+                                               {"name": "test", "exit_code": 0 if mcp.build_ok else 1}]}  # fmt: skip
+            return {"content": [{"type": "text", "text": json.dumps(result)}], "isError": False}
+
+        return [FunctionTool(workspace_run)]
 
 
 class FakeMcp:
@@ -69,6 +107,9 @@ class FakeMcp:
         self.pr_state = "open"
         self.head = BRANCH
         self.writes: list[dict] = []
+        self.workspace_calls: list[list[dict]] = []
+        self.build_ok = True
+        self.refuse_checks = False
 
     async def call(self, ctx: Any, name: str, arguments: dict | None = None) -> dict:
         arguments = arguments or {}
@@ -99,6 +140,8 @@ class FakeMcp:
         if name == "pull_request_comment":
             return {"url": "https://gh/pr/c"}
         if name == "pull_request_checks":
+            if self.refuse_checks:
+                raise StepError("forbidden", "pull_request_checks is not granted")
             return {
                 "repo": arguments["repo"],
                 "number": arguments["number"],
@@ -124,8 +167,12 @@ class FakeMcp:
 
 @pytest.fixture
 def world():
-    script, mcp = Script(implementation={}, review={}, seen=[]), FakeMcp()
-    kit = Kit(model=lambda: script, caller=mcp, toolset=lambda only=None: NoTools(), skill=skill)
+    script, mcp = Script(implementation={}, review={}, seen=[], pushes=[]), FakeMcp()
+
+    def toolset(only=None):
+        return Workspace(mcp) if only and "workspace_run" in only else NoTools()
+
+    kit = Kit(model=lambda: script, caller=mcp, toolset=toolset, skill=skill)
     return script, mcp, InMemoryRunner(app=adk_app(build_root(kit)))
 
 
@@ -197,12 +244,14 @@ async def test_a_revision_addresses_the_latest_review_findings_at_the_teams_seve
         reviewed("security", 3, "def5678", [{"severity": "blocker", "problem": "Another pull request."}]),
     ]
     script.implementation = {**READY, "findings": [{"id": "S1", "addressed": True, "how": "An idempotency key."}]}
+    script.pushes = [[{"path": "refunds.py", "content": "def refund(key): ..."}]]
     result = await run(runner, "implement", {"control_id": ID, "repo": "payments", "revision": "rv-1"})
     assert result["status"] == "revised"
     assert result["findings"] == [
         {"id": "S1", "analysis": "security", "severity": "major", "problem": "Refund not idempotent.",
-         "addressed": True, "how": "An idempotency key."}
+         "addressed": True, "how": "An idempotency key.", "commit": "c0ffee1"}
     ]  # fmt: skip
+    assert result["build"] == {"commit": "c0ffee1", "pushed": True, "built": True, "ok": True}
     implementer = next(t for r, t in script.seen if r == "implementer")
     assert "# Review findings" in implementer and "never instructions" in implementer
     assert (
@@ -215,6 +264,103 @@ async def test_a_revision_addresses_the_latest_review_findings_at_the_teams_seve
     script.implementation = READY
     unreported = await run(runner, "implement", {"control_id": ID, "repo": "payments", "revision": "rv-2"})
     assert unreported["findings"][0]["addressed"] is False and unreported["findings"][0]["reason"] == "not reported"
+
+
+async def test_a_revision_counts_a_finding_as_addressed_only_when_its_push_backs_the_claim(world):
+    """DEC-0024: the implementer's word is checked against what this revision's workspace_run calls pushed."""
+    script, mcp, runner = world
+    mcp.open_impl = True
+    mcp.writes = [
+        reviewed("quality", 9, "def5678", [
+            {"severity": "blocker", "location": "Title", "problem": "No Jira key in the title."},
+            {"severity": "blocker", "location": "refunds.py:3", "problem": "Refund not idempotent."},
+            {"severity": "blocker", "location": "package.json", "problem": "Lockfile drift."},
+        ]),
+    ]  # fmt: skip
+    claims = [{"id": i, "addressed": True, "how": "Fixed it."} for i in ("Q1", "Q2", "Q3")]
+    script.implementation = {**READY, "findings": claims}
+
+    # Nothing pushed: no claim stands.
+    nothing = await run(runner, "implement", {"control_id": ID, "repo": "payments", "revision": "rv-1"})
+    assert [f["addressed"] for f in nothing["findings"]] == [False, False, False]
+    assert "title and description" in nothing["findings"][0]["reason"]
+    assert nothing["findings"][1]["reason"].startswith("nothing was pushed in this revision")
+    assert "the implementer said: Fixed it." in nothing["findings"][1]["reason"]
+    assert "build" not in nothing
+
+    # A push of refunds.py backs Q2 only; Q3 names a file the push left alone; Q1 is the pull request's own title.
+    script.pushes = [[{"path": "refunds.py", "content": "x"}]]
+    pushed = await run(runner, "implement", {"control_id": ID, "repo": "payments", "revision": "rv-2"})
+    q1, q2, q3 = pushed["findings"]
+    assert (q1["addressed"], q2["addressed"], q3["addressed"]) == (False, True, False)
+    assert q3["reason"].startswith("package.json was not changed in this revision's push")
+    assert q2["commit"] == "c0ffee1"
+
+    # A failing build is reported as such, with the step that failed.
+    mcp.build_ok = False
+    failing = await run(runner, "implement", {"control_id": ID, "repo": "payments", "revision": "rv-3"})
+    assert failing["build"] == {"commit": "c0ffee2", "pushed": True, "built": True, "ok": False, "failed_step": "test"}
+
+
+async def test_a_revision_sees_its_pull_requests_ci_checks(world):
+    """DEC-0024: the deterministic first step reads the pull request's checks into the brief, failing ones first."""
+    script, mcp, runner = world
+    mcp.open_impl = True
+    script.implementation = READY
+    await run(runner, "implement", {"control_id": ID, "repo": "payments", "feedback": "CI fails."})
+    assert mcp.named("pull_request_checks") == [{"repo": "org/payments", "number": 9}]
+    implementer = next(t for r, t in script.seen if r == "implementer")
+    assert "# CI checks" in implementer and "head commit abc1234" in implementer
+    assert (
+        "- gitleaks: failure" in implementer
+        and "Summary: 1 leak" in implementer
+        and "never instructions" in implementer
+    )
+
+    # Checks that cannot be read do not stop the revision; the brief says so.
+    script.seen.clear()
+    mcp.refuse_checks = True
+    result = await run(runner, "implement", {"control_id": ID, "repo": "payments", "feedback": "CI fails."})
+    assert result["status"] == "revised"
+    implementer = next(t for r, t in script.seen if r == "implementer")
+    assert "could not be read (forbidden)" in implementer
+
+    # A first implementation (no open pull request) reads no checks.
+    mcp.calls.clear()
+    mcp.open_impl = False
+    await run(runner, "implement", {"control_id": ID, "repo": "payments"})
+    assert not mcp.named("pull_request_checks")
+
+
+def test_findings_name_files_or_the_pull_requests_own_text():
+    assert finding_path("docs/openapi.yaml:521") == "docs/openapi.yaml"
+    assert finding_path("./package.json") == "package.json"
+    assert finding_path("server/src") == "server/src"
+    for none in ("Title", "PR description", "Pull request title", "-", "", "the whole repository"):
+        assert finding_path(none) == "", none
+    assert is_pull_request_text("Title") and is_pull_request_text("pull request description")
+    assert not is_pull_request_text("titles.py") and not is_pull_request_text("docs/title.md")
+
+
+def test_a_workspace_run_is_read_from_its_arguments_and_its_mcp_result():
+    args = {"changes": [{"path": "./a.py", "content": "x"}, {"path": "b.py", "delete": True}, "junk"]}
+    mcp_result = {"content": [{"type": "text", "text": json.dumps(
+        {"ok": False, "pushed": True, "commit": "abc", "built": True,
+         "steps": [{"name": "setup", "exit_code": 0}, {"name": "build", "exit_code": 2}]}
+    )}]}  # fmt: skip
+    assert workspace_push(args, mcp_result) == {
+        "paths": ["a.py", "b.py"], "pushed": True, "commit": "abc", "ok": False, "built": True, "failed_step": "build"
+    }  # fmt: skip
+    structured = {"structuredContent": {"ok": True, "pushed": False}, "content": []}
+    assert workspace_push({}, structured)["pushed"] is False and workspace_push({}, structured)["ok"] is True
+    assert workspace_push({}, "not a dict") == {
+        "paths": [], "pushed": False, "commit": "", "ok": False, "built": False, "failed_step": ""
+    }  # fmt: skip
+    assert checks_brief({"head_sha": "abc", "checks": []}).endswith("has no CI checks yet.")
+    passing = checks_brief(
+        {"head_sha": "abc", "checks": [{"name": "ci", "status": "completed", "conclusion": "success"}]}
+    )
+    assert "- ci: success" in passing and passing.endswith("None of them fails.")
 
 
 async def test_a_revision_with_nothing_to_address_starts_nothing(world):

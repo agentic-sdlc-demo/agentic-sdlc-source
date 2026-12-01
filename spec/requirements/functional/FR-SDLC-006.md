@@ -60,6 +60,11 @@ Changed by [DEC-0018](../../decisions/DEC-0018.md) (accepted): the plan exists o
 implementation only on ci_workflow_agent. `ci_plan` and DEC-0016's user implementation (the user's Code Workspace
 job) are retired.
 
+Depends on [DEC-0024](../../decisions/DEC-0024.md) (**proposed**): a revision would also read its pull request's CI
+checks, and its result would report a finding as addressed only when the revision's own pushes back it (never for the
+pull request's title or description). Built ahead of acceptance for review; the acceptance criteria above change
+when it is accepted.
+
 Corresponds to the playbook's Build stage (plan mode, `plan.md`, then implementation). The agent edits code and runs tests in the [Code Workspace](../../components/code-workspace.md), a Cloud Run job.
 
 # Citations
