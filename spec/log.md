@@ -1,5 +1,19 @@
+## 2026-12-01
+
+* **Update**: [DEC-0022](decisions/DEC-0022.md) accepted and revised the same day: sources reached by tags
+  (`tags` on sources, `knowledge_tags` on teams, roles and user groups; `everyone` in a team's context only when
+  the team lists it; sources on teams deprecated); ingest stamps tags on every record; Knowledge Search becomes
+  knowledge_mcp, an MCP server that knows no configuration and filters by tags; user_agent_mcp keeps the relay and
+  sends the readable tags; the knowledge-lookup skill; the design records its knowledge tags for the event agents.
+  NFR-ARCH-006, NFR-ARCH-004, FR-KNOW-001, FR-KNOW-002, FR-KNOW-003, FR-KNOW-004, FR-AUTHZ-004, FR-CFG-002,
+  FR-SKILL-001 and FR-SDLC-003 changed; AGENTS.md's fixed decisions updated. Nine milestones.
+  Open questions: the chat loads the skill on demand; event agents' knowledge is left to a later decision.
+
 ## 2026-11-30
 
+* **Create**: [DEC-0022](decisions/DEC-0022.md), proposed: Knowledge Search becomes knowledge_mcp, the third MCP
+  server, checking access itself; a global knowledge-lookup skill with its four tools; the relay removed from
+  user_agent_mcp; the graph lookup by words, search IDs and paths, with a hint on no match. Six milestones.
 * **Fix**: sdlc_ui's tool cards read MCP results from the `CallToolResult` ADK passes on (`structuredContent`, or the
   JSON in the first text block); every MCP card had shown 0 results, concepts or entries (FR-AGT-005).
 * **Update**: workflow questions say what is decided, about which document, and what happens next: a `summary`

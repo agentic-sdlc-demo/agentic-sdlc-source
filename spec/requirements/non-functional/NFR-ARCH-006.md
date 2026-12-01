@@ -22,6 +22,8 @@ The system shall have exactly two MCP servers, user_agent_mcp and event_agent_mc
 - The interactive agents (`interactive_agents/user_agent/`) call only user_agent_mcp ([FR-AGT-003](../functional/FR-AGT-003.md)); the event-based agents (`event_based_agents/`) call only event_agent_mcp ([FR-AGT-004](../functional/FR-AGT-004.md)). Each server refuses the other class's tokens.
 - A new caller is assigned to one of the two servers by its class; adding a third MCP server needs a new decision record.
 - Both share token verification, policy, audit and connector code through `libs/` ([DEC-0005](../../decisions/DEC-0005.md)).
+- Knowledge Search speaks MCP (knowledge_mcp, [DEC-0022](../../decisions/DEC-0022.md)) but is a knowledge backend, not a third server for agents:
+  only user_agent_mcp and event_agent_mcp call it, with the readable tags as the filter; no agent connects to it.
 
 # Notes
 

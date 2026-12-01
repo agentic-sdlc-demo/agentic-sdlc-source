@@ -24,6 +24,7 @@ for that team's chats and runs.
 - A team may replace the structure of the feature, design specification and implementation plan documents with
   its own templates; the skill's rules still apply, and a template that drops a heading they need is refused.
 - Fresh-context reviewers get the team's addition to their own skill, not the team's instructions addendum.
+- The knowledge-lookup skill is global and cannot be extended by a team ([DEC-0022](../../decisions/DEC-0022.md)).
 - A team's additions, instructions and templates are never served for another team's chat or run.
 - Skills use the latest stable SKILL.md package format.
 

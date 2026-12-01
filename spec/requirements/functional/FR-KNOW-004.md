@@ -15,7 +15,11 @@ The system shall search all knowledge the user may read in ad-hoc chat, limit a 
 
 # Acceptance criteria
 
-- In ad-hoc knowledge search and brainstorming ([FR-AGT-005](../functional/FR-AGT-005.md)), the scope is every source the user may read through any of their teams, never more ([FR-AUTHZ-004](../functional/FR-AUTHZ-004.md)).
+- In ad-hoc knowledge search and brainstorming ([FR-AGT-005](../functional/FR-AGT-005.md)), the scope is the tag
+  `everyone` plus every tag held by any of the user's teams, team roles or user groups, never more
+  ([FR-AUTHZ-004](../functional/FR-AUTHZ-004.md), [DEC-0022](../../decisions/DEC-0022.md)).
+- In a team's context, the scope is the tags held by that team and by the user's role in it; `everyone` only if
+  the team lists it.
 - When a predefined workflow starts, its team scope is set to the team the run is for (chosen or confirmed by the user) and kept for the whole run, including after resuming.
 - A change of team scope during a run, asked for by the user or proposed by the agent, takes effect only after the user explicitly confirms it in chat; the new team must be one of the user's teams.
 - Every scope change is recorded on the run and audited with the old and new team.

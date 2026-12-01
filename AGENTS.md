@@ -34,6 +34,9 @@ Conventions: [spec/conventions.md](spec/conventions.md). Start at [spec/index.md
 - Workflows, skills and tools are granted per team or user group. A team run gets the intersection of the
   starter's and the team's permissions, plus everyone's grants. Teams override only declared workflow
   parameters; no forks.
+- Knowledge sources carry `tags`; teams, team roles and user groups carry `knowledge_tags` (DEC-0022). The tag
+  `everyone` opens a source to broad context, and to a team's context only if the team lists it. Sources are no
+  longer listed on teams directly.
 - Sessions, runs, artifacts and secrets belong to one user and are visible to no one else.
 
 **Agents and MCP servers**
@@ -45,8 +48,11 @@ Conventions: [spec/conventions.md](spec/conventions.md). Start at [spec/index.md
   (DEC-0002) and `event_agent_mcp` for unattended runs (DEC-0007), internal ingress from the event deployment
   only, with system connection PATs as environment variables from Secret Manager. They enforce tool access
   themselves with shared code in `libs/` (DEC-0005), apply approximate rate limits on tool calls, and proxy
-  knowledge requests with a filter attribute; the user token never leaves user_agent_mcp. No tool accepts or
-  returns a secret. MCP: the current stable specification revision (2026-07-28).
+  knowledge requests with the caller's readable knowledge tags as the filter (DEC-0022); the user token never
+  leaves user_agent_mcp. No tool accepts or returns a secret. MCP: the current stable specification revision
+  (2026-07-28).
+- Knowledge lookup is the global `knowledge-lookup` skill with its tools (no team extension); a design
+  specification records the knowledge tags it was grounded in, for the event agents (DEC-0022).
 - ci_workflow_agent edits code and runs tests in a Cloud Run job (`code_workspace/`).
 
 **SDLC flow** (FR-SDLC-*, after the AI-native SDLC playbook and the Elephant-Goldfish Model; plan:
@@ -76,8 +82,9 @@ Conventions: [spec/conventions.md](spec/conventions.md). Start at [spec/index.md
   bucket, scoped per user; secrets are encrypted by user_agent_mcp with a key from Secret Manager; artifacts
   are deleted after 7 days; no Data Access logging or key rotation for now (DEC-0006). Every other secret:
   Secret Manager, as environment variables.
-- Knowledge: one ingest service identity; every record carries its `source_id`, which knowledge search
-  (internal-only ingress) filters on by team access. The first store is JSONL files built into the knowledge
+- Knowledge: one ingest service identity; every record carries its `source_id` and its source's tags. Knowledge
+  Search is an MCP server (knowledge_mcp, internal-only ingress, called only by the MCP servers) that knows no
+  configuration and filters plainly by the tags in each query, so ingest and search are replaceable (DEC-0022). The first store is JSONL files built into the knowledge
   search image by the build pipeline; PostgreSQL is the next upgrade.
 - Telemetry: standard OpenTelemetry, no step transcripts. Audit records: structured JSON with a unique tag in
   the standard Cloud Logging bucket, 30 days.

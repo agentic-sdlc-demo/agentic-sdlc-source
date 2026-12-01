@@ -19,3 +19,5 @@ The system shall show, for two configuration versions, which users and teams gai
 - The diff can be produced locally for any two versions.
 - The diff lists, per team, the instructions, skill additions and templates that changed
   ([DEC-0020](../../decisions/DEC-0020.md)).
+- Changes of source `tags` or of `knowledge_tags` show as the sources each user and team gains or loses
+  ([DEC-0022](../../decisions/DEC-0022.md)).
