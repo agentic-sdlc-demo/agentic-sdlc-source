@@ -1,3 +1,11 @@
+## 2026-12-02
+
+* **Update**: sdlc_ui follow-ups to the workspace redesign (FR-SURF-001, FR-WFL-009, NFR-ARCH-003): starters offered only when
+  the user's effective access in the scope has the tools their workflow starts from (`/api/me?team=`); a new chat
+  named after what the user typed (`title` on `POST /api/chats`, the session's `sdlc_title`); Roboto from a pinned
+  npm package through `next/font/local`, so builds fetch no fonts; "Working…" shown only while the chat's run is
+  active, on its latest turn. sdlc_ui concept updated (Responsibilities).
+
 ## 2026-12-01
 
 * **Update**: sdlc_ui workspace redesign (FR-SURF-001): a new shell with a searchable, starred chat list, starter

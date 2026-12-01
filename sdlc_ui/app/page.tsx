@@ -23,6 +23,7 @@ export default function ChatPage() {
   const {
     activeChatId,
     selectedTeam,
+    scopeTools,
     connectionsSummary,
     artifactComments,
     attachedArtifact,
@@ -37,7 +38,7 @@ export default function ChatPage() {
   const [draft, setDraft] = useState("");
   const [selectedStarterId, setSelectedStarterId] = useState<string | null>(null);
 
-  const starters = useMemo(() => startersFor(selectedTeam), [selectedTeam]);
+  const starters = useMemo(() => startersFor(selectedTeam, scopeTools), [selectedTeam, scopeTools]);
   const selectedStarter = useMemo(
     () => starters.find((s) => s.id === selectedStarterId) ?? null,
     [starters, selectedStarterId],
@@ -58,7 +59,8 @@ export default function ChatPage() {
     const artifactName = attachedArtifact?.name ?? null;
     setSelectedStarterId(null);
     clearAttachedArtifact();
-    void createAndSend(message, undefined, artifactName);
+    // The chat is named after what the user typed, not the composed prompt.
+    void createAndSend(message, undefined, artifactName, text);
   };
 
   const connectionsFooter = connectionsSummary ? (

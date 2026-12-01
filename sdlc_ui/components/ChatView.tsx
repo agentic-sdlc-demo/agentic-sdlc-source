@@ -306,18 +306,17 @@ export function ChatComposer({
 
 export function ChatHero({
   team,
-  starters: startersProp,
+  starters,
   selectedStarterId,
   onSelectStarter,
   composer,
 }: {
   team: string | null;
-  starters?: StarterSuggestion[];
+  starters: StarterSuggestion[];
   selectedStarterId: string | null;
   onSelectStarter: (starter: StarterSuggestion | null) => void;
   composer: React.ReactNode;
 }) {
-  const starters = startersProp ?? startersFor(team);
   const label = team ? formatTeamLabel(team) : "";
 
   return (
@@ -407,6 +406,7 @@ export function FigmaChatView(props: CopilotChatViewProps) {
   const {
     activeChatId,
     selectedTeam,
+    scopeTools,
     artifactComments,
     attachedArtifact,
     clearAttachedArtifact,
@@ -428,7 +428,7 @@ export function FigmaChatView(props: CopilotChatViewProps) {
   const isRunning = Boolean(props.isRunning);
   const isConnecting = Boolean(props.isConnecting);
 
-  const starters = useMemo(() => startersFor(selectedTeam), [selectedTeam]);
+  const starters = useMemo(() => startersFor(selectedTeam, scopeTools), [selectedTeam, scopeTools]);
   const selectedStarter = useMemo(
     () => starters.find((s) => s.id === selectedStarterId) ?? null,
     [starters, selectedStarterId],

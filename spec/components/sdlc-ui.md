@@ -29,7 +29,10 @@ UI:
   its comments to user_agent, which reads the artifact itself with `artifact_read`. Comments wait in the browser
   until then and are cleared from it once sent.
 - Chat: a workspace with the user's chats (searchable, starred), starter prompts for the chosen team scope, a
-  summary of the user's connections, and a light or dark theme.
+  summary of the user's connections, and a light or dark theme. A starter is offered only when the user's effective
+  access in that scope has every tool its workflow starts from; while the access is unknown, none is. A chat
+  started here is named after what the user typed, not the prompt composed around it (a starter, an attached
+  artifact and its comments).
 - Connections: let a user link and revoke their own accounts on downstream systems.
 - Team context: choose which of the user's teams a run is for.
 - Chats started on another surface (Gemini Enterprise, through the A2A router) appear in the chat list with that
@@ -42,7 +45,8 @@ BFF:
 - Sign the user in behind Identity-Aware Proxy and verify the signed IAP assertion (`x-goog-iap-jwt-assertion`: signature, issuer, audience) on every request. For now ([DEC-0010](../decisions/DEC-0010.md)) take the user's account ID and email from it, never from IAP's unsigned headers, and forward them as `X-SDLC-User-Id` and `X-SDLC-User-Email` to the agent runtime and user_agent_mcp, calling with the BFF's service account ID token. Never forward the assertion. The internal OAuth app of [DEC-0001](../decisions/DEC-0001.md) and [DEC-0009](../decisions/DEC-0009.md) is suspended until another surface needs user tokens.
 - Forward the user's identity on every backend call; never call a backend with a service credential on the user's behalf.
 - Shape backend APIs for the UI and relay the run event stream to the browser.
-- Serve the UI's static assets, so the browser talks to one origin only.
+- Serve the UI's static assets, so the browser talks to one origin only. Fonts are part of the build (no font
+  service at build or run time).
 
 # Out of scope
 

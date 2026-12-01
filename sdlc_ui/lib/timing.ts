@@ -35,6 +35,34 @@ export class RunClock {
   }
 }
 
+export type TurnMarks = {
+  /** Assistant messages that open a turn (the first after a user message): they carry the turn's header. */
+  firstOfTurn: Set<string>;
+  /** Assistant messages that close a turn (the last before the next user message, or the end). */
+  last: Set<string>;
+  /** The opening assistant message of the latest turn: the only one that may say the agent is working. */
+  latestFirst: string | null;
+};
+
+/** Where each turn starts and ends in the message list. */
+export function turnMarks(messages: { id: string; role?: string }[]): TurnMarks {
+  const firstOfTurn = new Set<string>();
+  const last = new Set<string>();
+  let latestFirst: string | null = null;
+  messages.forEach((m, i) => {
+    if (m.role === "user") latestFirst = null;
+    if (m.role !== "assistant") return;
+    const prev = messages[i - 1];
+    const next = messages[i + 1];
+    if (!prev || prev.role === "user") {
+      firstOfTurn.add(m.id);
+      latestFirst = m.id;
+    }
+    if (!next || next.role === "user") last.add(m.id);
+  });
+  return { firstOfTurn, last, latestFirst };
+}
+
 export function seconds(ms: number): string {
   const s = Math.max(0, ms) / 1000;
   if (s < 60) return `${s < 10 ? s.toFixed(1) : Math.round(s)} s`;

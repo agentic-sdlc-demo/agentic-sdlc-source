@@ -1,14 +1,18 @@
 import "./globals.css";
 
 import type { Metadata } from "next";
-import { Roboto } from "next/font/google";
+import localFont from "next/font/local";
 import type { ReactNode } from "react";
 
 import { WorkspaceProvider } from "@/components/WorkspaceContext";
 import { WorkspaceShell } from "@/components/WorkspaceShell";
 
-const roboto = Roboto({
-  subsets: ["latin"],
+// Roboto (variable weight, Latin; OFL-1.1) from the pinned @fontsource-variable/roboto package: the build fetches
+// nothing beyond npm, and the font is served from this origin like every other asset.
+const roboto = localFont({
+  src: "../node_modules/@fontsource-variable/roboto/files/roboto-latin-wght-normal.woff2",
+  weight: "100 900",
+  style: "normal",
   variable: "--font-roboto",
   display: "swap",
 });

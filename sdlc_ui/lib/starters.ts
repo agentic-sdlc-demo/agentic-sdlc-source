@@ -1,4 +1,8 @@
 // Home-screen starter suggestions and prompt assembly. No React: unit-tested in tests/starters.test.ts.
+//
+// A starter is offered only when the user may use every tool its workflow starts from (`needs`), in the scope it
+// is for: the tools come from user_agent_mcp's effective access (/api/me, with `?team=` for a team's scope), which
+// configuration declares. This only hides dead ends; user_agent_mcp still authorizes every call.
 
 export type StarterIconName =
   | "grid"
@@ -20,9 +24,18 @@ export type StarterSuggestion = {
   /** Short cue shown beside the attached suggestion chip in the composer. */
   contextHint: string;
   icon: StarterIconName;
+  /** The tools the starter's workflow starts from; all of them must be in the user's access for the scope. */
+  needs: readonly string[];
 };
 
-export function startersFor(team: string | null): StarterSuggestion[] {
+/** The starters the user may use in this scope; unknown access (`null`) offers none. */
+export function startersFor(team: string | null, tools: readonly string[] | null): StarterSuggestion[] {
+  if (!tools) return [];
+  const allowed = new Set(tools);
+  return allStarters(team).filter((s) => s.needs.every((t) => allowed.has(t)));
+}
+
+function allStarters(team: string | null): StarterSuggestion[] {
   if (team) {
     return [
       {
@@ -32,6 +45,7 @@ export function startersFor(team: string | null): StarterSuggestion[] {
         contextPlaceholder: "Describe the feature goal, target users, or problem to solve…",
         contextHint: "Add feature context to start",
         icon: "grid",
+        needs: ["artifact_save", "control_publish"],
       },
       {
         id: "draft-design",
@@ -40,6 +54,7 @@ export function startersFor(team: string | null): StarterSuggestion[] {
         contextPlaceholder: "Describe the component, requirements, or technical constraints…",
         contextHint: "Add design context to start",
         icon: "document",
+        needs: ["artifact_save", "control_publish"],
       },
       {
         id: "design-from-jira",
@@ -48,6 +63,7 @@ export function startersFor(team: string | null): StarterSuggestion[] {
         contextPlaceholder: "Enter the Jira feature key (e.g. PAY-142) and any scope notes…",
         contextHint: "Add Jira key or details to start",
         icon: "code",
+        needs: ["jira_get_issue", "artifact_save", "control_publish"],
       },
       {
         id: "implementation-plan",
@@ -56,6 +72,7 @@ export function startersFor(team: string | null): StarterSuggestion[] {
         contextPlaceholder: "Name the Jira feature key or design artifact to plan for…",
         contextHint: "Add feature or design ref to start",
         icon: "bolt",
+        needs: ["plan_publish"],
       },
       {
         id: "review-pr",
@@ -64,6 +81,7 @@ export function startersFor(team: string | null): StarterSuggestion[] {
         contextPlaceholder: "Paste the pull request URL or repository and PR number…",
         contextHint: "Add PR link or number to start",
         icon: "shield",
+        needs: ["repo_pull_requests"],
       },
       {
         id: "revise-pr",
@@ -72,6 +90,7 @@ export function startersFor(team: string | null): StarterSuggestion[] {
         contextPlaceholder: "Share the PR link and the changes or feedback to apply…",
         contextHint: "Add PR and feedback to start",
         icon: "git-branch",
+        needs: ["control_status"],
       },
       {
         id: "request-implementation",
@@ -80,6 +99,7 @@ export function startersFor(team: string | null): StarterSuggestion[] {
         contextPlaceholder: "Provide the merged feature PR or Jira feature key…",
         contextHint: "Add merged PR or Jira key to start",
         icon: "code",
+        needs: ["control_status"],
       },
       {
         id: "explore-team-knowledge",
@@ -88,6 +108,7 @@ export function startersFor(team: string | null): StarterSuggestion[] {
         contextPlaceholder: "Ask about a requirement, decision, service, or repository…",
         contextHint: "Add a question or topic to start",
         icon: "book",
+        needs: ["knowledge_search"],
       },
     ];
   }
@@ -100,6 +121,7 @@ export function startersFor(team: string | null): StarterSuggestion[] {
       contextPlaceholder: "Enter a requirement (e.g. FR-AUTHZ-004), decision, or topic…",
       contextHint: "Add a topic or ID to start",
       icon: "book",
+      needs: ["knowledge_search"],
     },
     {
       id: "draft-features",
@@ -108,6 +130,7 @@ export function startersFor(team: string | null): StarterSuggestion[] {
       contextPlaceholder: "Describe the feature idea, scope, and team context…",
       contextHint: "Add feature context to start",
       icon: "grid",
+      needs: ["artifact_save"],
     },
     {
       id: "draft-design",
@@ -116,6 +139,7 @@ export function startersFor(team: string | null): StarterSuggestion[] {
       contextPlaceholder: "Describe the system or feature to design and any constraints…",
       contextHint: "Add design context to start",
       icon: "document",
+      needs: ["artifact_save"],
     },
     {
       id: "review-pr",
@@ -124,6 +148,7 @@ export function startersFor(team: string | null): StarterSuggestion[] {
       contextPlaceholder: "Paste the pull request URL or repository and PR number…",
       contextHint: "Add PR link or number to start",
       icon: "git-branch",
+      needs: ["repo_pull_requests"],
     },
     {
       id: "search-jira",
@@ -132,6 +157,7 @@ export function startersFor(team: string | null): StarterSuggestion[] {
       contextPlaceholder: "Describe the feature, epic, bug, or Jira key to look up…",
       contextHint: "Add search details to start",
       icon: "search",
+      needs: ["jira_search"],
     },
   ];
 }

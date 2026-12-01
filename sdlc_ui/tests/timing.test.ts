@@ -1,7 +1,22 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { RunClock, seconds } from "../lib/timing.ts";
+import { RunClock, seconds, turnMarks } from "../lib/timing.ts";
+
+test("turn marks: each turn's first and last assistant message, and the latest turn's first", () => {
+  const marks = turnMarks([
+    { id: "u1", role: "user" },
+    { id: "a1", role: "assistant" },
+    { id: "a2", role: "assistant" },
+    { id: "u2", role: "user" },
+    { id: "a3", role: "assistant" },
+  ]);
+  assert.deepEqual([...marks.firstOfTurn], ["a1", "a3"]);
+  assert.deepEqual([...marks.last], ["a2", "a3"]);
+  assert.equal(marks.latestFirst, "a3");
+  // Only older turns answered so far: nothing in the latest turn may say it is working.
+  assert.equal(turnMarks([{ id: "u1", role: "user" }, { id: "a1", role: "assistant" }, { id: "u2", role: "user" }]).latestFirst, null);
+});
 
 test("messages of a turn show their time after the user's message, the last one the total", () => {
   const clock = new RunClock();
