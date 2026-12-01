@@ -52,7 +52,7 @@ def _text(path: Path, where: str, problems: list[str]) -> str | None:
         problems.append(f"{where}: larger than {MAX_FILE // 1024} KiB")
         return None
     try:
-        return data.decode("utf-8")
+        return data.decode("utf-8").replace("\r\n", "\n")  # the same text on every OS, so the same bundle
     except UnicodeDecodeError:
         problems.append(f"{where}: not UTF-8 text")
         return None

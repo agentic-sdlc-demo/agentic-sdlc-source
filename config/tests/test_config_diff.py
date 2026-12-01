@@ -152,7 +152,8 @@ def test_cli_reads_a_git_revision(config_dir, capsys):
     assert main(["diff", "--env", "example", "--dir", str(config_dir), "--base", "git:HEAD"]) == 0
     out = capsys.readouterr().out
     assert "Permission diff for env example: git:HEAD -> working tree" in out
-    assert "own runs, user_agent: - whoami" in out
+    assert "own runs, user_agent: - skill_get, team_context, whoami" in out
+    assert "Team context" not in out  # the same files in git and the working tree, whatever their line endings
 
 
 def test_cli_reports_an_unreadable_version(tmp_path, capsys):
