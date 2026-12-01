@@ -1,59 +1,125 @@
 # event_gateway
 
 Receives, verifies, deduplicates and triages events, and starts unattended runs
-([component](../spec/components/event-gateway.md), [DEC-0015](../spec/decisions/DEC-0015.md)). Cloud Run service.
+([component](../spec/components/event-gateway.md), [DEC-0015](../spec/decisions/DEC-0015.md),
+[DEC-0018](../spec/decisions/DEC-0018.md), [DEC-0019](../spec/decisions/DEC-0019.md)). One image, two
+deployments: the Cloud Run **service** (webhooks, simulations, A2A requests) and the Cloud Run **job**
+`sdlc-dev-event-runner`, which follows one run to its end.
 
-- `POST /webhooks/github` (public): the `X-Hub-Signature-256` HMAC is checked with `WEBHOOK_SECRET_GITHUB` before
-  anything else. A verified delivery is matched against `subscriptions.yaml` of the active configuration, for the
-  teams in `system.yaml` only. A match claims the delivery under `events/deliveries/` (create-if-absent: a
-  redelivery starts nothing) and queues its runs; the answer is `202` at once.
-- **Runs are named by facts** ([DEC-0018](../spec/decisions/DEC-0018.md)): a pull request's repository, number and
-  commit (the merge commit once merged, else the head), the subscription, and what a request added. Each run is
-  claimed once under `events/claims/`, so a webhook, a simulation and a request for the same facts start one run. A
-  subscription with a `repo` input (`ci_implement`) runs once per `features/<id>/plan-<repo>.md` in the merged
-  feature, read from the control repository with `SYSTEM_TOKEN_<PROVIDER>`.
-- `GET /simulate`, `POST /simulate` (sdlc_ui only; [DEC-0016](../spec/decisions/DEC-0016.md)): simulated events
-  until the webhooks are set up. sdlc_ui proves itself with its ID token for `PUBLIC_URL` and forwards the user, who
-  must be a member of a team in `simulation.teams` of `system.yaml`. `GET` lists the subscriptions they may send;
-  `POST` takes `{team, subscription, repository, number}` for a pull request event and reads its branches and merge
-  from the provider with `SYSTEM_TOKEN_<PROVIDER>`. The event, with a delivery ID `sim-<hash of its facts>`, then
-  takes the webhook's path, marked `simulated` with the user's ID.
-- **The event runner** ([DEC-0019](../spec/decisions/DEC-0019.md); Cloud Tasks are not used): each run is written to
-  `events/jobs/<run>.json` and handed to an execution of the Cloud Run job `RUNNER_JOB` (this image, command
-  `sdlc-event-gateway run-job`, with `RUN_JOB=jobs/<run>.json` as its only override). The execution creates the
-  run's session on the event agents' Agent Runtime once (kept under `events/runs/`, so a retried execution continues
-  it) with the team, subscription, run ID, event and inputs in its state, and follows the run to its end within the
-  subscription's minutes; a failed run exits non-zero and the job retries it. At most `MAX_RUNS_PER_TEAM` runs of a
-  team are in progress (`events/active/<team>/`); beyond that a webhook gets 429 and a request is rejected `busy`. A
-  run that could not be started is not claimed, so the next delivery or request starts it. The workflow's final output is kept, trimmed, as the run's result. When an implementation
-  opened or revised a pull request, the security and quality reviews of its new commit are queued.
-- `/a2a` (A2A 1.0 JSON-RPC; card at `/a2a/.well-known/agent-card.json`): runs a declared requester (a surface in
-  some subscription's `requesters`, today user_agent) asks for one of its users, proved by its ID token for
-  `PUBLIC_URL` and forwarding the user; `X-SDLC-Origin-Surface` is audited and must be a declared user surface. The
-  data part is `{skill: implement | review, repository, number, repo?, feedback?}`. The user must be in a team the
-  system identity acts for whose repository it is; the pull request's facts come from GitHub (`implement`: merged
-  by a person; `review`: open). The answer is a task, kept under `events/a2a/<user>/` for its requester only, whose
-  state follows the runs' records (working, then completed or failed) with one data artifact per finished run.
+## Architecture
+
+```mermaid
+flowchart LR
+  GH[GitHub webhook] -- "POST /webhooks/github<br/>HMAC signature" --> S
+  UI[sdlc_ui] -- "POST /simulate<br/>ID token + user" --> S
+  UA[user_agent] -- "POST /a2a (A2A 1.0)<br/>ID token + user" --> S
+  subgraph Service["event_gateway service"]
+    S[Verify] --> TR[Triage against<br/>subscriptions.yaml]
+    TR --> Q[Claim run, throttle,<br/>write job]
+  end
+  Q -- "jobs:run<br/>RUN_JOB=jobs/RUN.json" --> J
+  subgraph Job["event-runner job (same image)"]
+    J[run-job] --> RS[Create session once,<br/>stream to the end]
+    RS --> FO[Record result,<br/>follow-on reviews]
+  end
+  RS -- "Agent Runtime API" --> CI[ci_workflow_agent engine]
+  FO -- "jobs:run" --> J
+  Q & RS & FO -.-> EV[(Artifact bucket events/<br/>deliveries, claims, jobs,<br/>runs, active, a2a)]
+  CFG[(Active bundle)] -.-> TR
+```
+
+- **Webhooks** (`POST /webhooks/github`, public): `X-Hub-Signature-256` is checked with `WEBHOOK_SECRET_GITHUB`
+  before anything else. A verified delivery is matched against `subscriptions.yaml`, for the teams in `system.yaml`
+  only; a match claims the delivery under `events/deliveries/` (a redelivery starts nothing) and queues its runs;
+  the answer is `202` at once.
+- **Runs are named by facts**: a pull request's repository, number and commit (the merge commit once merged), the
+  subscription, and what a request added (`repo`, `feedback`, `revision`). Each run is claimed once under
+  `events/claims/`, so a webhook, a simulation and a request for the same facts start one run. `ci_implement` runs
+  once per `features/<id>/plan-<repo>.md` in the merged feature.
+- **Simulated events** (`GET|POST /simulate`, sdlc_ui only, [DEC-0016](../spec/decisions/DEC-0016.md)): sdlc_ui
+  proves itself with its ID token and forwards the user, who must be in a team in `simulation.teams`. `POST` takes
+  `{team, subscription, repository, number}`; the gateway reads the pull request from the provider and the event
+  takes the webhook's path, marked `simulated`.
+- **A2A requests** (`/a2a`, JSON-RPC; card at `/a2a/.well-known/agent-card.json`): a declared requester (a surface
+  in some subscription's `requesters`, today user_agent) asks for a user; `X-SDLC-Origin-Surface` is audited. Data
+  part: `{skill: implement | review, repository, number, repo?, feedback?, revision?}`. `implement` needs the
+  feature's pull request merged by a person; `review` an open one. The answer is a task under
+  `events/a2a/<user>/`, for its requester only, whose state follows the runs' records.
+- **The event runner** (no Cloud Tasks): each run is written to `events/jobs/<run>.json` and handed to an execution
+  of `RUNNER_JOB` with `RUN_JOB` as its only override. The execution creates the run's session on the event agents'
+  engine once (kept under `events/runs/`, so a retry continues it), streams the run within the subscription's
+  minutes, keeps the trimmed final output as the run's result, and exits non-zero on failure so the job retries.
+  After an implementation that opened or revised a pull request, it queues the security and quality reviews of the
+  new commit.
+- **Throttle**: at most `MAX_RUNS_PER_TEAM` runs of a team in progress (`events/active/<team>/`); beyond that a
+  webhook gets 429 and a request is rejected `busy`. A run that could not start is not claimed.
 
 Every delivery received, matched, ignored, duplicated or rejected, and every run started and finished, is audited
 with its metadata; payloads and secrets never are.
 
-Build and test from this folder: `uv run pytest`.
+## Configuration
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `PORT` | `8084` | Port to listen on (Cloud Run sets it) |
-| `SDLC_ENV` | `local` | Environment name |
-| `CONFIG_SOURCE` | - | Configuration bucket (`gs://...`) or folder; required |
-| `PUBLIC_URL` | - | This service's URL: the audience of callers' ID tokens (`/simulate`, `/a2a`); required |
-| `WEBHOOK_SECRET_<PROVIDER>` | - | A provider's webhook secret, for example `WEBHOOK_SECRET_GITHUB` (Secret Manager) |
-| `SYSTEM_TOKEN_<PROVIDER>` | - | The machine user's token, for example `SYSTEM_TOKEN_GITHUB`: reads pull requests for simulated events (Secret Manager) |
-| `EVENTS_BUCKET` | - | Bucket for `events/` (deliveries and runs); `EVENTS_DIR`, a folder, in the local environment only |
-| `TASKS_MODE` | `job` | `job` (an execution of `RUNNER_JOB` per run) or `inline` (in process, local environment only) |
-| `RUNNER_JOB` | - | `projects/<p>/locations/<r>/jobs/<prefix>-event-runner` |
+| `PORT` | `8084` | Port (Cloud Run sets it) |
+| `SDLC_ENV` | `local` | Environment |
+| `CONFIG_SOURCE` | required | Configuration bucket (`gs://...`) or folder |
+| `PUBLIC_URL` | required | This service's URL: audience of callers' ID tokens |
+| `AGENT_URL` | required | The event agents' engine: `https://<region>-aiplatform.googleapis.com/v1/projects/<p>/locations/<r>/reasoningEngines/<id>` |
+| `AGENT_AUTH` | `google` | `google`, or `none` locally |
+| `EVENTS_BUCKET` | required | Bucket for `events/`; `EVENTS_DIR`, a folder, locally only |
+| `TASKS_MODE` | `job` | `job` (an execution of `RUNNER_JOB` per run) or `inline` (in process, locally only) |
+| `RUNNER_JOB` | required in `job` mode | `projects/<p>/locations/<r>/jobs/<prefix>-event-runner` |
 | `MAX_RUNS_PER_TEAM` | `5` | Runs of one team in progress at once |
 | `RUN_JOB` | - | Set per execution of the event runner: `jobs/<run>.json` |
-| `AGENT_URL` | - | The event agents' engine: `https://<region>-aiplatform.googleapis.com/v1/projects/<p>/locations/<r>/reasoningEngines/<id>` |
-| `AGENT_AUTH` | `google` | `google`, or `none` in the local environment only |
+| `WEBHOOK_SECRET_<PROVIDER>` | - | `WEBHOOK_SECRET_GITHUB` (Secret Manager) |
+| `SYSTEM_TOKEN_<PROVIDER>` | - | `SYSTEM_TOKEN_GITHUB`: reads pull requests for simulations and requests (Secret Manager) |
 | `CONFIG_REFRESH_SECONDS` | `30` | How often the active bundle is re-checked |
 | `LOG_LEVEL` | `INFO` | Minimum log level |
+
+Commands: `sdlc-event-gateway` serves; `sdlc-event-gateway run-job` is the event runner (reads `RUN_JOB`).
+
+## Build and test
+
+```sh
+cd event_gateway && uv run pytest
+docker build -f event_gateway/Dockerfile -t event-gateway .   # from the repository root
+```
+
+## Run locally
+
+The tests cover the whole path with a faked Agent Runtime and Cloud Run API. ci_workflow_agent has no local runtime,
+so a gateway started by hand verifies, triages and claims, but its runs need a real engine in `AGENT_URL`:
+
+```sh
+SDLC_ENV=local CONFIG_SOURCE=.data/config PUBLIC_URL=http://localhost:8084 EVENTS_DIR=.data/events \
+TASKS_MODE=inline AGENT_URL=<an event agents engine URL> uv run sdlc-event-gateway
+```
+
+## Deploy to Google Cloud
+
+Terraform: [infra/gcp/events.tf](../infra/gcp/events.tf). The service and the job run as `sdlc-dev-event-gateway`,
+which may start the job with overrides (on that job only), read `events/` and the configuration, and use the event
+agents' engine. The service is public: webhooks carry no Google identity, and every other endpoint needs a declared
+caller's ID token.
+
+```sh
+TAG=$(git rev-parse --short=12 HEAD); REPO=europe-west3-docker.pkg.dev/<project>/sdlc-dev
+docker build -f event_gateway/Dockerfile -t $REPO/event-gateway:$TAG . && docker push $REPO/event-gateway:$TAG
+# infra/gcp/dev.tfvars: event_gateway_image = "$REPO/event-gateway:$TAG" (and event_agent_engine)
+terraform -chdir=infra/gcp plan -var-file=dev.tfvars -out=dev.tfplan && terraform -chdir=infra/gcp apply dev.tfplan
+```
+
+The webhook URL is `terraform output -raw event_gateway_webhook_url`; set the same secret as `webhook-github`.
+
+## Operations
+
+```sh
+gcloud run jobs executions list --job sdlc-dev-event-runner --region europe-west3 --limit 10
+gcloud storage ls gs://<artifact bucket>/events/active/ --recursive      # runs in progress
+gcloud storage cat gs://<artifact bucket>/events/runs/<run>.json         # a run's record and result
+gcloud logging read 'resource.labels.service_name="event-gateway" AND jsonPayload.log_type="sdlc_audit"'
+```
+
+A run's record keeps `status` and the workflow's `result` (for example `blocked` with a reason, or the pull request
+and review counts); user_agent's `run_status` reads the same through the A2A task.

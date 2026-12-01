@@ -2,6 +2,10 @@ site_name: Agentic SDLC v2 specification
 site_description: System specification for a platform that runs pre-defined agentic workflows for SDLC processes on behalf of users and teams.
 docs_dir: spec
 site_dir: site
+# Links from docs/ to code (component READMEs, schemas) open in the source browser (tools/mkdocs_okf.py).
+repo_url: https://github.com/shaheenks/agentic-sdlc-core
+extra:
+  source_branch: main-v2
 watch:
   - docs
 strict: true
@@ -260,4 +264,12 @@ nav:
   - Traceability: traceability.md
   - Change log: log.md
   - Docs:
+      - "Architecture": docs/architecture.md
+      - "Configuration": docs/configuration/README.md
+      - "Configuration reference": docs/configuration/reference.md
+      - "Configuration samples": docs/configuration/samples.md
+      - "Environment variables": docs/environment-variables.md
+      - "Deploying to Google Cloud": docs/gcp-deployment.md
+      - "Local development": docs/local-development.md
       - "Implementation plan": docs/plans/implementation-plan.md
+      - "Documentation": docs/README.md
