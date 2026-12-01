@@ -47,6 +47,8 @@ BFF:
 - Shape backend APIs for the UI and relay the run event stream to the browser.
 - Serve the UI's static assets, so the browser talks to one origin only. Fonts are part of the build (no font
   service at build or run time).
+- Send nothing to third parties: CopilotKit's usage telemetry is off in every environment, in the server and so in
+  the browser.
 
 # Out of scope
 

@@ -33,6 +33,10 @@ flowchart LR
   named after what the user typed (`title` on `POST /api/chats`, kept as the session's `sdlc_title`).
 - **Font**: Roboto (variable, Latin, OFL-1.1) from the pinned `@fontsource-variable/roboto` package through
   `next/font/local`, so the build fetches nothing beyond npm.
+- **No telemetry** (`instrumentation.ts`): CopilotKit's usage telemetry is off. `register()` sets
+  `COPILOTKIT_TELEMETRY_DISABLED=true` when a server instance starts (dev, `next start`, the image), before any
+  request; the runtime passes it on to CopilotKit's browser code (`telemetryDisabled` in `/api/copilotkit/info`).
+  Nothing to set per environment.
 - **Artifact comments** (`lib/artifactComments.ts`): the user comments on a selection or lines of an artifact and
   attaches one artifact to a chat. The next message carries the artifact's name and all its comments; user_agent
   reads the artifact with `artifact_read`. Once sent, the comments are cleared from the browser.

@@ -1,5 +1,9 @@
 ## 2026-12-02
 
+* **Update**: sdlc_ui sends no telemetry to CopilotKit (NFR-SEC-005): `instrumentation.ts` turns CopilotKit's
+  usage telemetry off when a server instance starts, in every environment, and the runtime tells the browser code.
+  sdlc_ui concept updated (BFF).
+
 * **Update**: sdlc_ui follow-ups to the workspace redesign (FR-SURF-001, FR-WFL-009, NFR-ARCH-003): starters offered only when
   the user's effective access in the scope has the tools their workflow starts from (`/api/me?team=`); a new chat
   named after what the user typed (`title` on `POST /api/chats`, the session's `sdlc_title`); Roboto from a pinned
