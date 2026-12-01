@@ -11,12 +11,24 @@ from sdlc_knowledge.embed import (
     normalise,
     tokens,
 )
-from sdlc_knowledge.records import Chunk, Edge, Entity, Store, StoreError, read_store, write_store
+from sdlc_knowledge.records import (
+    SOURCE_TAG,
+    Chunk,
+    Edge,
+    Entity,
+    Store,
+    StoreError,
+    read_store,
+    source_tags,
+    tags_of,
+    write_store,
+)
 
 __all__ = [
     "DEFAULT_LOCATION",
     "DOCUMENT",
     "QUERY",
+    "SOURCE_TAG",
     "Chunk",
     "Edge",
     "Embedder",
@@ -28,6 +40,8 @@ __all__ = [
     "embedder_from_env",
     "normalise",
     "read_store",
+    "source_tags",
+    "tags_of",
     "tokens",
     "write_store",
 ]

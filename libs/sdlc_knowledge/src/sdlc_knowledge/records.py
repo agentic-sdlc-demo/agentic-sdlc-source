@@ -1,7 +1,8 @@
 """The knowledge store's records and their JSONL files (Knowledge Store; DEC-0011).
 
 Every record carries `source_id` and `classification`; `read_store` refuses a file with a record that lacks
-either, so untagged data can never be served."""
+either, so untagged data can never be served. Every record also carries its source's knowledge `tags`, including the
+implicit `source:<id>` (DEC-0022); a record written before tags reads with none, and `tags_of` gives it its own."""
 
 import json
 import os
@@ -31,6 +32,7 @@ class Chunk:
     text: str
     file_hash: str
     embedding: tuple[float, ...] = ()
+    tags: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -43,6 +45,7 @@ class Entity:
     path: str = ""
     description: str = ""
     file_hash: str = ""
+    tags: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -53,6 +56,20 @@ class Edge:
     to_id: str
     kind: str  # contains, links_to, imports, mentions, or a relation Gemini extracted
     file_hash: str = ""
+    tags: tuple[str, ...] = ()
+
+
+SOURCE_TAG = "source:"
+
+
+def source_tags(source_id: str, source: Mapping[str, Any]) -> tuple[str, ...]:
+    """A source's knowledge tags as records carry them: its declared tags and its own `source:<id>` (DEC-0022)."""
+    return tuple(sorted({*(source.get("tags") or ()), f"{SOURCE_TAG}{source_id}"}))
+
+
+def tags_of(record: Chunk | Entity | Edge) -> tuple[str, ...]:
+    """A record's tags; one written before tags has only its source's own tag."""
+    return record.tags or (f"{SOURCE_TAG}{record.source_id}",)
 
 
 @dataclass
@@ -84,6 +101,8 @@ def _read(path: Path, kind: type) -> list:
             _tagged(raw, path.name, n)
             if "embedding" in raw:
                 raw["embedding"] = tuple(raw["embedding"])
+            if "tags" in raw:
+                raw["tags"] = tuple(raw["tags"])
             try:
                 records.append(kind(**raw))
             except TypeError as exc:

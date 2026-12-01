@@ -269,3 +269,52 @@ def test_a_read_token_signs_in_as_its_host_expects():
     dc = {"kind": "git", "location": "https://bitbucket.example.com/scm/p/r.git", "credential": "s"}
     assert authorization(dc | {"credential_scheme": "bearer"}, "tok") == "Authorization: Bearer tok"
     assert basic(authorization(dc, "tok")) == "x-access-token:tok"
+
+
+# Knowledge tags on every record (DEC-0022)
+
+
+def test_every_record_carries_its_sources_tags(root):
+    sources = {"docs": {**SOURCES["docs"], "tags": ["payments-code", "everyone"]}}
+    s = run(root, sources=sources).store
+    expected = ("everyone", "payments-code", "source:docs")
+    assert all(r.tags == expected for r in [*s.chunks, *s.entities, *s.edges])
+    assert s.manifest["sources"]["docs"]["tags"] == list(expected)
+
+
+def test_a_source_without_tags_carries_its_own(root):
+    s = run(root).store
+    assert {r.tags for r in [*s.chunks, *s.entities, *s.edges]} == {("source:docs",)}
+
+
+def test_a_tag_change_re_stamps_without_re_embedding(root):
+    embedder = CountingEmbedder()
+    first = run(root, embedder=embedder)
+    embedder.count = 0
+    retagged = {"docs": {**SOURCES["docs"], "tags": ["ledger"]}}
+    second = run(root, previous=Previous(first.store, first.extractions), embedder=embedder, sources=retagged)
+    assert embedder.count == 0
+    assert all(r.tags == ("ledger", "source:docs") for r in [*second.store.chunks, *second.store.edges])
+    assert [c.embedding for c in second.store.chunks] == [c.embedding for c in first.store.chunks]
+
+
+def test_records_carried_over_get_the_current_tags(root):
+    first = run(root)
+    retagged = {"docs": {**SOURCES["docs"], "tags": ["ledger"]}}
+    shutil.rmtree(root / "docs")  # the source fails: its previous records are kept
+    second = run(root, previous=Previous(first.store, first.extractions), sources=retagged)
+    assert second.failed == ["docs"] and second.store.chunks
+    assert {c.tags for c in second.store.chunks} == {("ledger", "source:docs")}
+    assert second.store.manifest["sources"]["docs"]["tags"] == ["ledger", "source:docs"]
+
+
+def test_tags_survive_writing_and_reading_the_store(root, tmp_path):
+    from knowledge_ingest.pipeline import write
+    from sdlc_knowledge import read_store, tags_of
+
+    result = run(root, sources={"docs": {**SOURCES["docs"], "tags": ["pci"]}})
+    write(tmp_path / "store", result)
+    back = read_store(tmp_path / "store")
+    assert back.chunks[0].tags == ("pci", "source:docs") and tags_of(back.edges[0]) == ("pci", "source:docs")
+    untagged = type(back.chunks[0])(**{**back.chunks[0].__dict__, "tags": ()})
+    assert tags_of(untagged) == ("source:docs",)  # a record written before tags

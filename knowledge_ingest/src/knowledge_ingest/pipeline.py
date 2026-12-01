@@ -17,7 +17,18 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from sdlc_knowledge import DOCUMENT, Chunk, Edge, Embedder, Entity, Store, StoreError, read_store, write_store
+from sdlc_knowledge import (
+    DOCUMENT,
+    Chunk,
+    Edge,
+    Embedder,
+    Entity,
+    Store,
+    StoreError,
+    read_store,
+    source_tags,
+    write_store,
+)
 
 from knowledge_ingest.chunking import CHUNKER, chunk
 from knowledge_ingest.extract import CachedExtraction, Extractor, concept_graph
@@ -69,6 +80,17 @@ class Result:
     store: Store
     extractions: list[CachedExtraction]
     failed: list[str]
+
+
+def _stamped(part: Store | tuple, tags: tuple[str, ...]) -> tuple[list[Chunk], list[Entity], list[Edge]]:
+    """A source's records with its current tags (DEC-0022): a change of tags reaches every record, reused or
+    carried, without re-embedding anything."""
+    chunks, entities, edges = (part.chunks, part.entities, part.edges) if isinstance(part, Store) else part[:3]
+    return (
+        [dataclasses.replace(c, tags=tags) for c in chunks],
+        [dataclasses.replace(e, tags=tags) for e in entities],
+        [dataclasses.replace(e, tags=tags) for e in edges],
+    )
 
 
 def _hash(text: str) -> str:
@@ -182,8 +204,9 @@ async def _ingest_source(
         "edges": len(edges),
         "extracted": extracted,
         "extraction_errors": errors,
+        "tags": list(source_tags(sid, source)),
     }
-    return Store({}, chunks, entities, edges), extractions, status
+    return Store({}, *_stamped((chunks, entities, edges), source_tags(sid, source))), extractions, status
 
 
 def _fetch(source: Mapping[str, Any], root: Path, read_secret: Callable[[str], str], gcs_client=None) -> Fetched:
@@ -214,10 +237,12 @@ async def ingest(
     statuses: dict[str, Any] = {}
     for sid in sorted(sources):
         source = sources[sid]
-        carried = previous.of(sid)
+        tags = source_tags(sid, source)
+        kept = previous.of(sid)
+        carried = (*_stamped(kept, tags), kept[3])  # a source not read this run still gets its current tags
         if only is not None and sid not in only:
             if (old.get("sources") or {}).get(sid):
-                statuses[sid] = old["sources"][sid]
+                statuses[sid] = {**old["sources"][sid], "tags": list(tags)}
                 _add(store, extractions, carried)
             continue
         try:
@@ -229,7 +254,13 @@ async def ingest(
             log.error("source %s failed: %s", sid, exc)
             failed.append(sid)
             before = (old.get("sources") or {}).get(sid) or {}
-            statuses[sid] = {**before, "status": "failed", "error": str(exc)[:300], "kind": source["kind"]}
+            statuses[sid] = {
+                **before,
+                "status": "failed",
+                "error": str(exc)[:300],
+                "kind": source["kind"],
+                "tags": list(tags),
+            }
             if reuse_chunks:
                 _add(store, extractions, carried)
             continue

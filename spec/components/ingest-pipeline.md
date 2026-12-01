@@ -67,6 +67,9 @@ Gives workflows a grounded view of a team's systems: code, designs, tickets, doc
   dimensions, europe-west3). Graph: the source, files (described by their title), Markdown sections, Python
   classes and functions, with `contains`, `links_to` and `imports` edges; and concepts with their relations,
   extracted per file by `gemini-3.8-flash` (in `eu`, where it is served), linked by `mentions`.
+- Tags ([DEC-0022](../decisions/DEC-0022.md)): every chunk, entity and edge carries its source's current tags (the
+  declared `tags` and `source:<id>`), as does each source's manifest entry. Tags are stamped on every run, on
+  reused and carried records too, so a change of a source's tags needs no re-embedding.
 - Incremental: an unchanged file keeps its chunks, embeddings and cached extraction from the previous store; a
   file that is gone is left out. A source that cannot be read keeps its previous records and is reported as
   failed, and the run exits 1. `manifest.json` records the run and each source's status

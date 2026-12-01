@@ -53,7 +53,8 @@ rows a user may not read.
 # Realisation
 
 - First version: JSONL files in a local directory set by `KNOWLEDGE_PATH`: chunks with their embeddings,
-  entities and edges, one record per line, each with `source_id` and classification. The ingest pipeline writes
+  entities and edges, one record per line, each with `source_id`, classification and its source's knowledge
+  `tags` (the declared tags and `source:<id>`, [DEC-0022](../decisions/DEC-0022.md)). The ingest pipeline writes
   them, and the directory is built into the Knowledge Search image, which reads it at start-up; vector search
   is done in memory. New or changed knowledge reaches search by re-running ingest, rebuilding the image and
   deploying it.

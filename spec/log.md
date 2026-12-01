@@ -1,5 +1,9 @@
 ## 2026-12-01
 
+* **Update**: [DEC-0022](decisions/DEC-0022.md) milestone 3 built: every chunk, entity and edge carries its
+  source's tags (declared and `source:<id>`), and each source's manifest entry lists them; tags are stamped on
+  every run, on reused and carried records too, so a tag change re-embeds nothing; records written before tags
+  read with their source's own tag. Ingest Pipeline and Knowledge Store concepts updated.
 * **Update**: [DEC-0022](decisions/DEC-0022.md) milestone 2 built: `tags` on sources and `knowledge_tags` on
   teams, team roles, user groups and `system.yaml`; sources compile with their implicit `source:<id>`; the effective
   policy gains `knowledge_tags` (broad: `everyone` and every held tag; team: the team's and the role's tags,
