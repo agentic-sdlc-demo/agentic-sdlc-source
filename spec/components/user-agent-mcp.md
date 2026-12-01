@@ -186,3 +186,8 @@ The MCP server for user calls ([DEC-0002](../decisions/DEC-0002.md), accepted; [
 - The control repository's rules (layout, approvals, `links.yaml`) moved to the shared
   [Control Repository](control-repository.md) library, which event_agent_mcp uses too
   ([DEC-0015](../decisions/DEC-0015.md)).
+- Team context ([DEC-0020](../decisions/DEC-0020.md), [DEC-0023](../decisions/DEC-0023.md)): `team_context`
+  returns the call's team's compiled context (instructions addendum, skill extensions, templates and the catalog of
+  its own skills: name, description, tools), and is empty without a team scope; `skill_get` returns a team skill's
+  files only for a skill of the call's team, in that team's context, and answers any other name as not found. Both
+  are in the `identity` tool group.

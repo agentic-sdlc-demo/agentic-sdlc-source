@@ -63,6 +63,41 @@ async def whoami(platform: "Platform", caller: "Caller", args: dict[str, Any]) -
     }
 
 
+def _team_context(caller: "Caller") -> dict[str, Any]:
+    """The compiled context of the call's team (DEC-0020, DEC-0023); empty without a team scope."""
+    team = caller.policy.team
+    if not team:
+        return {}
+    return ((caller.bundle.config.get("teams") or {}).get(team) or {}).get("context") or {}
+
+
+async def team_context(platform: "Platform", caller: "Caller", args: dict[str, Any]) -> dict[str, Any]:
+    """The team's instructions addendum, skill extensions, document templates and skill catalog, for the call's team
+    only (DEC-0020, DEC-0023). Without a team scope the context is empty: never another team's."""
+    context = _team_context(caller)
+    return {
+        "team": caller.policy.team,
+        "config_version": caller.bundle.version,
+        "instructions": context.get("instructions") or "",
+        "extensions": dict(context.get("extensions") or {}),
+        "templates": dict(context.get("templates") or {}),
+        "skills": [
+            {"name": name, "description": skill["description"], "tools": list(skill.get("tools") or [])}
+            for name, skill in sorted((context.get("skills") or {}).items())
+        ],
+    }
+
+
+async def skill_get(platform: "Platform", caller: "Caller", args: dict[str, Any]) -> dict[str, Any]:
+    """A team skill's package (its SKILL.md and reference files), only for a skill of the call's team, in that team's
+    context (DEC-0023). Any other name is not found."""
+    name = _str(args, "name")
+    skill = (_team_context(caller).get("skills") or {}).get(name)
+    if skill is None:
+        raise ToolError("not_found", "no such skill in this team's context")
+    return {"name": name, "team": caller.policy.team, "config_version": caller.bundle.version, "files": skill["files"]}
+
+
 # Knowledge (DEC-0011, DEC-0022) ------------------------------------------------------------------------
 
 MODES = ("hybrid", "vector", "keyword")
@@ -238,6 +273,21 @@ TOOLS: dict[str, Tool] = {
     tool.name: tool
     for tool in (
         Tool("whoami", "Show who you are: your user ID, teams, user groups and what you may use.", _schema(), whoami),
+        Tool(
+            "team_context",
+            "The run's team's instructions addendum, skill extensions, document templates and skill catalog (empty "
+            "outside a team's context).",
+            _schema(),
+            team_context,
+        ),
+        Tool(
+            "skill_get",
+            "The package of one of the run's team's own skills, by name, to load it.",
+            _schema(
+                {"name": {"type": "string", "description": "The team skill's name, from team_context."}}, ("name",)
+            ),
+            skill_get,
+        ),
         Tool("artifact_list", "List your own artifacts with their versions.", _schema(), artifact_list),
         Tool(
             "artifact_read",

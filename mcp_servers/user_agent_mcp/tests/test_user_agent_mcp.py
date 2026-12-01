@@ -1169,3 +1169,57 @@ def test_a_session_from_an_a2a_surface_gets_only_that_surfaces_tools(env):
         headers={**agent, **MCP_HEADERS, "Mcp-Method": "tools/list", "X-SDLC-Origin-Surface": "nowhere"},
     )
     assert unknown.status_code == 403
+
+
+# A team's context and skills (DEC-0020, DEC-0023) ----------------------------------------------------------------
+
+PAYMENTS_SKILL = {"description": "Card-data checklist.", "tools": [], "files": {"SKILL.md": "---\nname: x\n---\nBody"}}
+CONTEXT_CONFIG = {
+    **KNOWLEDGE_CONFIG,
+    "tool_groups": {
+        **KNOWLEDGE_CONFIG["tool_groups"],
+        "identity": {"description": "-", "tools": ["whoami", "team_context", "skill_get"]},
+    },
+    "teams": {
+        **KNOWLEDGE_CONFIG["teams"],
+        "payments": {
+            **KNOWLEDGE_CONFIG["teams"]["payments"],
+            "context": {
+                "instructions": "Money is in minor units.",
+                "extensions": {"review-security-code": "Also check PCI."},
+                "templates": {"design": "# <key>"},
+                "skills": {"payments-pci-review": PAYMENTS_SKILL},
+            },
+        },
+    },
+}
+
+
+def in_team(team=None):
+    return {**WHO["ada-agent"], **({"X-SDLC-Team": team} if team else {})}
+
+
+def test_the_team_context_is_served_for_the_calls_team_only(env):
+    client, *_ = env
+    publish(env[2], CONTEXT_CONFIG)
+    payments = tool(client, in_team("payments"), "team_context")
+    assert payments["team"] == "payments" and payments["instructions"] == "Money is in minor units."
+    assert payments["extensions"] == {"review-security-code": "Also check PCI."} and payments["templates"]["design"]
+    assert payments["skills"] == [{"name": "payments-pci-review", "description": "Card-data checklist.", "tools": []}]
+    assert "files" not in payments["skills"][0]  # the catalog only: the text comes with skill_get
+    for empty in (tool(client, in_team(), "team_context"), tool(client, in_team("platform"), "team_context")):
+        assert empty["instructions"] == "" and empty["skills"] == [] and empty["extensions"] == {}
+
+
+def get_skill(client, headers, skill):
+    return json.loads(kcall(client, headers, "skill_get", name=skill).json()["result"]["content"][0]["text"])
+
+
+def test_a_team_skill_is_served_only_in_its_teams_context(env):
+    client, *_ = env
+    publish(env[2], CONTEXT_CONFIG)
+    found = get_skill(client, in_team("payments"), "payments-pci-review")
+    assert found["files"] == PAYMENTS_SKILL["files"] and found["team"] == "payments"
+    for headers in (in_team(), in_team("platform")):
+        assert get_skill(client, headers, "payments-pci-review")["error"] == "not_found"
+    assert get_skill(client, in_team("payments"), "knowledge-lookup")["error"] == "not_found"

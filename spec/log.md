@@ -1,5 +1,9 @@
 ## 2026-12-01
 
+* **Update**: [DEC-0020](decisions/DEC-0020.md) and [DEC-0023](decisions/DEC-0023.md) milestone 2 built:
+  user_agent_mcp's `team_context` (the call's team's instructions, extensions, templates and skill catalog;
+  empty without a team) and `skill_get` (a team skill's files, only in its team's context), in the `identity`
+  tool group. event_agent_mcp's comes with the event agents (decided later). User Agent MCP concept updated.
 * **Update**: [DEC-0020](decisions/DEC-0020.md) milestone 1 and [DEC-0023](decisions/DEC-0023.md) milestone 1
   built: `sdlc-config` loads each team's context folder (instructions, extensions of global skills, team skills,
   templates), checks names, sizes, template headings (the design's `Knowledge tags` row included) and the tools a

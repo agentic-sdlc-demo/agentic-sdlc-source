@@ -4,8 +4,8 @@
 tool_groups:
   identity:
     everyone: true
-    description: The caller's identity and effective access.
-    tools: [whoami]
+    description: The caller's identity and effective access, and their team's context and skills.
+    tools: [whoami, team_context, skill_get]
   artifacts:
     everyone: true
     description: The user's own artifacts (FR-ART-001, FR-ART-002).
