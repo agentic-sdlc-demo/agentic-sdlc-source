@@ -25,4 +25,4 @@ hosted knowledge search service, reached through the MCP server, citing the sour
 - The graph is found by the words of a name (in any order, ignoring case and separators), by an entity ID, by a
   search result's ID or by a path; an empty answer carries a hint with similar names from visible records only.
 - The knowledge-lookup skill (global, not extendable by teams) says how to choose a mode, look up the graph, read
-  past a chunk and cite; it brings the four tools.
+  past a chunk and cite; it brings the four tools. Chat and workflow steps load it on demand ([DEC-0023](../../decisions/DEC-0023.md)).

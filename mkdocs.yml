@@ -164,6 +164,7 @@ nav:
           - Skills:
               - "FR-SKILL-001 Skill packages": requirements/functional/FR-SKILL-001.md
               - "FR-SKILL-002 Team context refresh": requirements/functional/FR-SKILL-002.md
+              - "FR-SKILL-003 Skills load on demand": requirements/functional/FR-SKILL-003.md
           - Connections:
               - "FR-CONN-001 Per-user connections": requirements/functional/FR-CONN-001.md
               - "FR-CONN-002 Reconnect instead of fail": requirements/functional/FR-CONN-002.md
@@ -262,6 +263,7 @@ nav:
       - "DEC-0020 Team context: an instructions addendum, global skill extensions and document templates per team, in config/": decisions/DEC-0020.md
       - "DEC-0021 A revision of an implementation addresses the agents' open review findings": decisions/DEC-0021.md
       - "DEC-0022 Knowledge reached by tags: tagged records, a tag-filtering knowledge MCP server behind user_agent_mcp, a knowledge-lookup skill, the graph lookup fixed": decisions/DEC-0022.md
+      - "DEC-0023 Skills load on demand: agents start with skill metadata only; teams add skills of their own, loaded in the team's context": decisions/DEC-0023.md
   - Traceability: traceability.md
   - Change log: log.md
   - Docs:

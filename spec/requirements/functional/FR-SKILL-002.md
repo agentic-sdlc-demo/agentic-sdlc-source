@@ -16,8 +16,9 @@ pick up a newly activated configuration within 5 minutes in open chats.
 
 # Acceptance criteria
 
-- When a chat's team scope is set or changed, the team's instructions, skill additions and templates are used from
-  the next model call on.
+- When a chat's team scope is set or changed, the team's instructions, skill additions, templates and skill
+  catalog are used from the next model call on; skills of the previous team that were loaded are put away
+  ([DEC-0023](../../decisions/DEC-0023.md)).
 - When the user returns a chat to broad scope, the team context is removed: the global instructions and skills are
   used, and knowledge search covers every source the user may read.
 - An open chat fetches the team context again when its copy is more than 5 minutes old.

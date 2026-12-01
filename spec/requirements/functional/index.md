@@ -81,6 +81,7 @@
 
 * [FR-SKILL-001: Skill packages](FR-SKILL-001.md) - Agent know-how ships as versioned global skill packages, which a team extends with its own additions, instructions and document templates.
 * [FR-SKILL-002: Team context refresh](FR-SKILL-002.md) - The team's instructions, skill additions and templates in use match the chat's current team scope and the active configuration.
+* [FR-SKILL-003: Skills load on demand](FR-SKILL-003.md) - Agents start with only the name and description of each skill they may use and load a skill's instructions and tools when they need it.
 
 # Connections
 

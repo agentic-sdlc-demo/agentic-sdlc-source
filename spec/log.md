@@ -1,5 +1,12 @@
 ## 2026-12-01
 
+* **Update**: [DEC-0023](decisions/DEC-0023.md) accepted (chat skills `knowledge-lookup` and `brainstorm`; team
+  skills not for the event agents yet): FR-SKILL-001, FR-SKILL-002, FR-TEAM-002, FR-CFG-004, FR-CFG-002 and
+  FR-KNOW-002 changed; FR-SKILL-003 (skills load on demand) added. Built after DEC-0020's milestones 1 and 2.
+* **Create**: [DEC-0023](decisions/DEC-0023.md), proposed: skills load on demand (agents start with each skill's
+  name and description; a workflow step keeps its own stage skill inline); teams add skills of their own
+  (`teams/<team>/skills/<team>-<name>/SKILL.md`), listed and loaded only in the team's context through a
+  per-team `SkillToolset`, fetched with a new `skill_get`; payments sample `payments-pci-review`.
 * **Update**: [DEC-0022](decisions/DEC-0022.md) milestones 1-8 live on development: configuration
   `b5017ccb480476cc` reaches sources by tags (`platform-code`, `tasklist`); knowledge-search
   `knowledge-search-00006-7gd` is knowledge_mcp over a tagged store; user-agent-mcp and sdlc-ui `011e0a4cf070`;

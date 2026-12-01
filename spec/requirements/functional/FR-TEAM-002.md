@@ -18,5 +18,6 @@ The system shall let a user choose the team a run is for, or none for a personal
 - A run records its team context, or none.
 - Only teams the user belongs to can be chosen.
 - The team context selects the workflows, skills and data declared for that team, and brings the team's
-  instructions addendum, skill additions and document templates ([DEC-0020](../../decisions/DEC-0020.md)).
+  instructions addendum, skill additions, document templates ([DEC-0020](../../decisions/DEC-0020.md)) and its own
+  skills ([DEC-0023](../../decisions/DEC-0023.md)).
 - A team run may use only what both the starter may use and the team (or everyone) is granted; anything denied to the starter personally stays denied in the run.
