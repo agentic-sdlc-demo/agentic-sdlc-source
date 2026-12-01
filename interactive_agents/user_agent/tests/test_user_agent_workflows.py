@@ -98,6 +98,8 @@ class FakeMcp:
     async def call(self, ctx: Any, name: str, arguments: dict | None = None) -> dict:
         arguments = arguments or {}
         self.calls.append((name, arguments, ctx.state.get(TEAM_KEY)))
+        if name == "team_context":  # an empty team context (DEC-0020)
+            return {"team": ctx.state.get(TEAM_KEY), "config_version": "v1", "instructions": "", "skills": []}
         if name == "team_systems":
             team = ctx.state.get(TEAM_KEY)
             if team == "risk":
@@ -327,7 +329,7 @@ async def test_a_design_from_the_users_own_feature_checks_nothing(world):
     script.calls["design mine"] = ("design_specification", {"team": "payments", "feature": "# My feature"})
     session = await start(runner)
     done = (await turn(runner, session, text="design mine"))["results"]["design_specification"]
-    assert done["status"] == "drafted" and mcp.names() == ["team_systems"]
+    assert done["status"] == "drafted" and mcp.names() == ["team_systems", "team_context"]
 
 
 DESIGN = """# Design
@@ -405,7 +407,8 @@ def test_reviewers_use_their_own_model_and_the_drafters_the_main_one():
         skill=skill,
         review_model=lambda: fast,
     )
-    review = next(n for n in build_workflows(kit)[0].graph.nodes if n.name == "features_review")
+    features = next(w for w in build_workflows(kit) if w.name == "features_and_stories")
+    review = next(n for n in features.graph.nodes if n.name == "features_review")
     agents = {n.name: n.model for n in review.graph.nodes if isinstance(n, Agent)}
     assert agents["features_review_reviser"] is main
     assert all(model is fast for name, model in agents.items() if name.startswith("review_"))
@@ -451,14 +454,14 @@ async def test_the_user_approves_the_feature_and_its_epic_then_branches_and_jira
     payload = request["payload"]
     assert payload["kind"] == "feature_approval" and payload["epics"][0]["key"] == "PAY-5"
     assert payload["proposed_epic"]["summary"] == "Payments 2027 (new)" and payload["stories"][0]["story_points"] == 3
-    assert mcp.names() == ["team_systems", "jira_search"]  # nothing written before the approval
+    assert mcp.names() == ["team_systems", "team_context", "jira_search"]  # nothing written before the approval
     assert mcp.calls[-1][1] == {"issue_type": "Epic", "open_only": True}
 
     done = (await turn(runner, session, answer=(interrupt, {"approve": True, "epic": "PAY-5"})))["results"]
     result = done["publish_feature"]
     assert result["status"] == "done" and result["branch"] == "agentic-sdlc/feature/F-20261126-refunds"
     assert result["epic"]["key"] == "PAY-5" and result["target_repositories"] == ["org/payments"]
-    assert mcp.names()[2:] == ["feature_open", "jira_create_feature", "feature_targets"]
+    assert mcp.names()[3:] == ["feature_open", "jira_create_feature", "feature_targets"]
     created = next(args for name, args, _ in mcp.calls if name == "jira_create_feature")
     assert created["epic"] == {"key": "PAY-5"} and created["stories"][0]["story_points"] == 3
 
@@ -632,3 +635,30 @@ async def test_a_rejected_request_says_why(world):
     session = await start(runner)
     stopped = (await turn(runner, session, text="review it"))["results"]["request_reviews"]
     assert stopped["code"] == "rejected" and "not a repository" in stopped["reason"]
+
+
+async def test_the_chat_returns_to_broad_search_or_takes_a_team_only_after_the_user_confirms(world):
+    """set_team_scope (DEC-0020, FR-KNOW-004): `none` clears the team and its context; a team is checked and its
+    context fetched; nothing changes on a no."""
+    script, mcp, runner = world
+    from user_agent.team import CONTEXT_KEY
+
+    script.calls["back to broad"] = ("set_team_scope", {"team": "none"})
+    script.calls["work for payments"] = ("set_team_scope", {"team": "payments"})
+    session = await start(runner, {TEAM_KEY: "payments"})
+    ((interrupt, request),) = (await turn(runner, session, text="back to broad"))["requests"]
+    assert request["payload"]["kind"] == "team_scope" and request["payload"]["to"] == "broad search"
+    assert "broad search" in request["payload"]["summary"]
+    done = (await turn(runner, session, answer=(interrupt, "yes")))["results"]["set_team_scope"]
+    state = await state_of(runner, session)
+    assert done["scope"] == "broad search" and not state.get(TEAM_KEY) and not state.get(CONTEXT_KEY)
+
+    ((interrupt, request),) = (await turn(runner, session, text="work for payments"))["requests"]
+    assert request["payload"]["from"] == "broad search" and request["payload"]["to"] == "payments"
+    done = (await turn(runner, session, answer=(interrupt, "yes")))["results"]["set_team_scope"]
+    state = await state_of(runner, session)
+    assert done["team"] == "payments" and state[TEAM_KEY] == "payments" and state[CONTEXT_KEY]["team"] == "payments"
+
+    ((interrupt, _),) = (await turn(runner, session, text="back to broad"))["requests"]
+    kept = (await turn(runner, session, answer=(interrupt, "no")))["results"]["set_team_scope"]
+    assert kept["status"] == "stopped" and (await state_of(runner, session))[TEAM_KEY] == "payments"

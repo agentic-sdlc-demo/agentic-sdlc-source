@@ -20,21 +20,21 @@ from google.adk.agents.context import Context
 from google.adk.workflow import Workflow
 from pydantic import BaseModel, Field
 
+from user_agent import team as team_context
 from user_agent.identity import TEAM_KEY
 from user_agent.mcp_client import StepError
 from user_agent.workflows import (
     DRAFT_RULES,
-    READ_TOOLS,
     Kit,
     _end,
     _node,
     _stop,
     _strip,
     approval_gate,
-    lookup,
     merge_gate,
     reading_budget,
     review_workflow,
+    step_tools,
     with_scope,
 )
 
@@ -114,8 +114,10 @@ def implementation_plan(kit: Kit) -> Workflow:
         name=f"{p}_drafter",
         model=kit.model(),
         mode="single_turn",
-        instruction=kit.skill("implementation-plan") + lookup(kit) + PLAN_RULES + DRAFT_RULES,
-        tools=[kit.toolset(READ_TOOLS)],
+        instruction=team_context.instruction(
+            lambda: kit.skill("implementation-plan"), skill="implementation-plan", rules=PLAN_RULES + DRAFT_RULES
+        ),
+        tools=step_tools(kit),
         before_tool_callback=reading_budget(reads),
     )
 

@@ -130,3 +130,13 @@ Elephant-Goldfish Model: it holds the whole conversation, and its documents are 
   reviewers and revisers are single-turn: they get the knowledge tools directly and the skill's text before the
   fixed rules. `hand_off_design` sends the design's `Knowledge tags` row to `control_publish`, which keeps the
   team's tags, and reports what was kept and dropped.
+- Team context and skills on demand ([DEC-0020](../decisions/DEC-0020.md), [DEC-0023](../decisions/DEC-0023.md)):
+  the session's team context is kept in state (`sdlc_team_context`, written only by the agent), fetched from
+  `team_context` when a scope is set and again when it is older than 5 minutes or of another team, and removed
+  in broad scope. Each instruction is composed at each model call: the global skill, the team's extension, the
+  team's template (drafters), the team's instructions (not reviewers), the fixed rules last. `TeamSkills` lists
+  the global skills offered (chat: `knowledge-lookup`, `brainstorm`; steps: `knowledge-lookup`) and the team's
+  own, by name and description, one ADK `SkillToolset` per team and configuration version; a skill's text and
+  tools come when the model loads it, and a scope change puts the previous team's loaded skills away. Workflow
+  steps keep their stage skill inline. `set_team_scope` sets a team or `none` (broad search) after the user
+  confirms.

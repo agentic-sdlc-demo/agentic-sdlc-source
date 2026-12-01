@@ -26,6 +26,7 @@ from google.adk.events import RequestInput
 from google.adk.workflow import START, FunctionNode, JoinNode, Workflow
 from pydantic import BaseModel, Field
 
+from user_agent import team as team_context
 from user_agent.identity import TEAM_KEY
 from user_agent.mcp_client import StepError
 from user_agent.questions import (
@@ -34,6 +35,7 @@ from user_agent.questions import (
     merge_question,
     review_question,
     reviewer_name,
+    scope_change_question,
     team_scope_question,
     title_of,
 )
@@ -59,10 +61,15 @@ def knowledge_tags_of(design: str) -> list[str]:
     return sorted({w.strip("`") for w in words if w.strip("`") and w.strip("`").lower() != "none"})
 
 
-def lookup(kit: "Kit") -> str:
-    """The knowledge-lookup skill's text for a single-turn step, which has the knowledge tools directly
-    (DEC-0022); the platform's fixed rules still come last."""
-    return "\n\n" + kit.skill("knowledge-lookup")
+KNOWLEDGE_TOOLS = ("knowledge_search", "knowledge_graph", "knowledge_read", "knowledge_sources")
+# A step's own tools: the knowledge tools come with the knowledge-lookup skill, loaded on demand (DEC-0023).
+STEP_TOOLS = [t for t in READ_TOOLS if t not in KNOWLEDGE_TOOLS]
+
+
+def step_tools(kit: "Kit") -> list:
+    """A drafting, reviewing or revising step's tools: its read tools and the skill catalog of the run's team
+    context (knowledge-lookup and the team's own skills), each loaded on demand (DEC-0023)."""
+    return [kit.toolset(STEP_TOOLS), *([kit.skills()] if kit.skills else [])]
 
 
 REVIEWERS = (
@@ -93,6 +100,7 @@ class Kit:
     toolset: Callable[[list[str]], Any]
     skill: Callable[[str], str]
     review_model: Callable[[], Any] | None = None  # the reviewers' model; the drafting model if not given
+    skills: Callable[[], Any] | None = None  # a step's skill catalog (team.TeamSkills), loaded on demand (DEC-0023)
     runs: Any = None  # the event gateway's A2A client (sdlc_adk.A2AClient), for runs of ci_workflow_agent (DEC-0018)
 
     def reviewer_model(self) -> Any:
@@ -215,6 +223,11 @@ def scope_nodes(kit: Kit, prefix: str, model: type[BaseModel]):
         except StepError as exc:
             ctx.state[TEAM_KEY] = previous
             return _stop(ctx, f"cannot work for team {team}: {exc.message or exc.code}", exc.code)
+        try:
+            await team_context.refresh(ctx, kit.caller.call, force=True)  # the run's team context (DEC-0020)
+        except StepError as exc:
+            ctx.state[TEAM_KEY] = previous
+            return _stop(ctx, f"cannot read team {team}'s context: {exc.message or exc.code}", exc.code)
         ctx.route = "go"
         return {"team": team, "systems": (systems.get("teams") or {}).get(team) or {}, **ctx.state[key]}
 
@@ -310,8 +323,10 @@ def review_workflow(kit: Kit, kind: str, drafting_skill: str, reviewers_of: tupl
             name=name.replace("-", "_"),
             model=kit.reviewer_model(),
             mode="single_turn",
-            instruction=kit.skill(name) + lookup(kit) + REVIEWER_RULES,
-            tools=[kit.toolset(READ_TOOLS)],
+            instruction=team_context.instruction(
+                lambda n=name: kit.skill(n), skill=name, reviewer=True, rules=REVIEWER_RULES
+            ),
+            tools=step_tools(kit),
         )
         for name in reviewers_of
     )
@@ -370,11 +385,13 @@ def review_workflow(kit: Kit, kind: str, drafting_skill: str, reviewers_of: tupl
         name=f"{p}_reviser",
         model=kit.model(),
         mode="single_turn",
-        instruction=kit.skill(drafting_skill)
-        + lookup(kit)
-        + "\n\nYou now revise an existing draft as the message asks. Keep everything else as it is. Return only the "
-        "complete Markdown document; do not save it.",
-        tools=[kit.toolset(READ_TOOLS)],
+        instruction=team_context.instruction(
+            lambda: kit.skill(drafting_skill),
+            skill=drafting_skill,
+            rules="\n\nYou now revise an existing draft as the message asks. Keep everything else as it is. Return "
+            "only the complete Markdown document; do not save it.",
+        ),
+        tools=step_tools(kit),
     )
 
     async def accept(ctx: Context, node_input: Any):
@@ -459,8 +476,10 @@ def features_and_stories(kit: Kit) -> Workflow:
         name=f"{p}_drafter",
         model=kit.model(),
         mode="single_turn",
-        instruction=kit.skill("features-and-stories") + lookup(kit) + DRAFT_RULES,
-        tools=[kit.toolset(READ_TOOLS)],
+        instruction=team_context.instruction(
+            lambda: kit.skill("features-and-stories"), skill="features-and-stories", rules=DRAFT_RULES
+        ),
+        tools=step_tools(kit),
         before_tool_callback=reading_budget(reads),
     )
 
@@ -557,8 +576,10 @@ def design_specification(kit: Kit) -> Workflow:
         name=f"{p}_drafter",
         model=kit.model(),
         mode="single_turn",
-        instruction=kit.skill("design-specification") + lookup(kit) + DRAFT_RULES,
-        tools=[kit.toolset(READ_TOOLS)],
+        instruction=team_context.instruction(
+            lambda: kit.skill("design-specification"), skill="design-specification", rules=DRAFT_RULES
+        ),
+        tools=step_tools(kit),
         before_tool_callback=reading_budget(reads),
     )
 
@@ -912,11 +933,82 @@ def hand_off_design(kit: Kit) -> Workflow:
     )
 
 
+class ScopeIn(BaseModel):
+    team: str = Field(description="One of the user's teams, or none to return the chat to broad knowledge search.")
+
+
+BROAD = ("none", "broad", "")
+
+
+def set_team_scope(kit: Kit) -> Workflow:
+    """The chat's team scope, set or cleared after the user confirms (FR-KNOW-004, FR-SKILL-002; DEC-0020)."""
+    p = "set_team_scope"
+    key = f"sdlc_wf:{p}:to"
+
+    async def ask(ctx: Context, node_input: ScopeIn):
+        wanted = node_input.team.strip()
+        wanted = "" if wanted.lower() in BROAD else wanted
+        current = ctx.state.get(TEAM_KEY) or ""
+        if wanted == current:
+            ctx.route = "same"
+            return {"status": "unchanged", "team": current or None}
+        ctx.state[key] = wanted
+        asked = scope_change_question(current, wanted)
+        ctx.route = "ask"
+        return {"from": current or "broad search", "to": wanted or "broad search", **asked}
+
+    async def confirm(ctx: Context, node_input: Any):
+        yield RequestInput(
+            message=node_input["message"],
+            payload={
+                "kind": "team_scope",
+                "summary": node_input["summary"],
+                "from": node_input["from"],
+                "to": node_input["to"],
+            },
+        )
+
+    async def apply(ctx: Context, node_input: Any):
+        if not _yes(node_input):
+            return _stop(ctx, "the user kept the chat's scope")
+        wanted, previous = ctx.state[key], ctx.state.get(TEAM_KEY)
+        ctx.state[TEAM_KEY] = wanted or None
+        try:
+            if wanted:
+                await kit.caller.call(ctx, "team_systems")  # the user must be in the team
+            await team_context.refresh(ctx, kit.caller.call, force=True)
+        except StepError as exc:
+            ctx.state[TEAM_KEY] = previous
+            return _stop(ctx, f"cannot work for team {wanted}: {exc.message or exc.code}", exc.code)
+        ctx.route = "done"
+        return {"status": "set", "team": wanted or None, "scope": f"team {wanted}" if wanted else "broad search"}
+
+    ask_n, confirm_n, apply_n, end = (
+        _node(ask, f"{p}_ask"),
+        _node(confirm, f"{p}_confirm"),
+        _node(apply, f"{p}_apply"),
+        _end(f"{p}_end"),
+    )
+    return Workflow(
+        name="set_team_scope",
+        description="Set the chat's team scope to one of the user's teams, or `none` to return to broad knowledge "
+        "search over every source the user may read. Asks the user to confirm. Use it only when the user asks.",
+        input_schema=ScopeIn,
+        edges=[
+            (START, ask_n),
+            (ask_n, {"ask": confirm_n, "same": end}),
+            (confirm_n, apply_n),
+            (apply_n, {"done": end, "stop": end}),
+        ],
+    )
+
+
 def build_workflows(kit: Kit) -> list[Workflow]:
     from user_agent.implementation import implementation_workflows
     from user_agent.runs import run_workflows
 
     return [
+        set_team_scope(kit),
         features_and_stories(kit),
         design_specification(kit),
         publish_feature(kit),

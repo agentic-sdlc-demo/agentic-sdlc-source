@@ -1,5 +1,12 @@
 ## 2026-12-01
 
+* **Update**: [DEC-0020](decisions/DEC-0020.md) and [DEC-0023](decisions/DEC-0023.md) milestone 3 built in
+  user_agent: the team context kept in session state and refreshed (scope set, team changed, 5 minutes);
+  instructions composed per model call (skill, extension, template, instructions, rules last); skills on
+  demand through `TeamSkills` (global and team skills by name and description, loaded on demand, put away on a
+  scope change); workflow steps keep their stage skill and load `knowledge-lookup` on demand; `set_team_scope`
+  with confirmation. User Agent concept updated. ci_workflow_agent (DEC-0020 milestone 4) waits for the event
+  agents' decision.
 * **Update**: [DEC-0020](decisions/DEC-0020.md) and [DEC-0023](decisions/DEC-0023.md) milestone 2 built:
   user_agent_mcp's `team_context` (the call's team's instructions, extensions, templates and skill catalog;
   empty without a team) and `skill_get` (a team skill's files, only in its team's context), in the `identity`

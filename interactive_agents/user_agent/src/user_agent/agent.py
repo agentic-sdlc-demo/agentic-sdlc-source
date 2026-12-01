@@ -11,8 +11,9 @@ from google.adk.models.google_llm import Gemini
 from google.adk.tools.mcp_tool import McpToolset, StreamableHTTPConnectionParams
 from sdlc_adk import A2AClient, gemini
 
+from user_agent import team as team_context
 from user_agent.identity import TITLE_KEY, header_provider, mcp_headers, tokens_from_env
-from user_agent.knowledge import KNOWLEDGE_TOOLS, knowledge_toolset, not_knowledge
+from user_agent.knowledge import CHAT_SKILLS, KNOWLEDGE_TOOLS, STEP_SKILLS, global_skill, not_knowledge
 from user_agent.mcp_client import McpCaller
 from user_agent.skills import skill
 from user_agent.workflows import Kit, build_workflows
@@ -25,8 +26,12 @@ DEFAULT_MODEL_LOCATION = "eu"
 INSTRUCTION = """You are user_agent, the assistant of an internal software delivery platform. You help the
 signed-in user find things out from the knowledge they may read, and think problems through with them.
 
-- For questions about systems, requirements, decisions, designs or code, load the knowledge-lookup skill
-  (load_skill) and follow it: it brings the knowledge tools and says how to search, explore, read and cite.
+- Your skills are listed below by name and description; load one (load_skill) when it applies and follow it.
+  For questions about systems, requirements, decisions, designs or code, load knowledge-lookup: it brings the
+  knowledge tools and says how to search, explore, read and cite. In a team's context the team's own skills are
+  listed too.
+- set_team_scope: only when the user asks to work in one of their teams' scope, or to go back to broad search
+  (`none`); it asks them to confirm.
 - Answer from what you found, citing each fact as [path](link). If the knowledge you can read does not answer
   the question, say so; never invent a source.
 - You see only the sources this user may read. Do not speculate about what else exists.
@@ -146,12 +151,26 @@ def build_agent() -> Agent:
         review_model=review_model,
         runs=runs_client(),
     )
-    # The knowledge tools come with the knowledge-lookup skill, loaded on demand (DEC-0022).
-    toolset = tools(not_knowledge)
+    # Skills on demand (DEC-0023): the catalog lists them by name and description; the knowledge tools come with
+    # knowledge-lookup, and a team's own skills join the catalog in its context.
+    caller = kit.caller
+    knowledge_tools = tools(KNOWLEDGE_TOOLS)
+    chat_skills = team_context.TeamSkills([global_skill(n) for n in CHAT_SKILLS], [knowledge_tools], caller.call)
+    step_skills = team_context.TeamSkills([global_skill(n) for n in STEP_SKILLS], [knowledge_tools], caller.call)
+    kit.skills = lambda: step_skills
+
+    async def refresh_team_context(callback_context) -> None:
+        """The kept team context, fetched again when the team changed or it is older than 5 minutes (DEC-0020)."""
+        try:
+            await team_context.refresh(callback_context, caller.call)
+        except Exception:  # a failed refresh keeps the last copy; the next turn tries again
+            return None
+        return None
+
     return Agent(
         name="user_agent",
         model=model(),
-        instruction=INSTRUCTION,
-        tools=[toolset, knowledge_toolset(tools(KNOWLEDGE_TOOLS)), *build_workflows(kit)],
-        before_agent_callback=title_from_first_message,
+        instruction=team_context.instruction(lambda: INSTRUCTION),
+        tools=[tools(not_knowledge), chat_skills, *build_workflows(kit)],
+        before_agent_callback=[title_from_first_message, refresh_team_context],
     )

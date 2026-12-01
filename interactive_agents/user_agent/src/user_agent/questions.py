@@ -96,6 +96,23 @@ def team_scope_question(current: str, wanted: str) -> dict:
     return {"summary": summary, "message": summary + " Reply “yes” to switch or “no” to stay."}
 
 
+def scope_change_question(current: str, wanted: str) -> dict:
+    """Setting, switching or clearing the chat's team scope (DEC-0020); empty means broad search."""
+    if not wanted:
+        summary = (
+            f"Return this chat from team {current}'s scope to broad search? Knowledge search will cover every source "
+            "you may read, and team instructions and skills no longer apply."
+        )
+    elif not current:
+        summary = (
+            f"Work in team {wanted}'s scope? Knowledge search, Jira and repositories will then be team {wanted}'s, "
+            "with its instructions and skills."
+        )
+    else:
+        return team_scope_question(current, wanted)
+    return {"summary": summary, "message": summary + " Reply \u201cyes\u201d or \u201cno\u201d."}
+
+
 def approval_question(doc_kind: str, data: dict[str, Any]) -> dict:
     """Approving a reviewed design or plan before it is committed to the feature's branch (DEC-0018)."""
     content = str(data.get("content") or "")
