@@ -151,6 +151,8 @@ function knowledge(name: string, args: Json, out: Json | null, running: boolean)
       meta: [str(n.kind), str(n.path)].filter(Boolean).join(" · "),
       text: clip(str(n.description), 200),
     })),
+    // nothing found: why, and names to try (DEC-0022)
+    ...(!running && !nodes.length && typeof out?.hint === "string" && out.hint ? { preview: clip(out.hint, 400) } : {}),
   };
 }
 

@@ -459,6 +459,8 @@ def kenv(tmp_path):
         received.append((request.url.path, body))
         if request.url.path == "/search":
             return httpx.Response(200, json={"results": [{"source_id": s} for s in body["filter"]["sources"]]})
+        if body.get("name") == "no such thing":
+            return httpx.Response(200, json={"seeds": [], "nodes": [], "edges": [], "hint": "No readable entity."})
         return httpx.Response(200, json={"seeds": [], "nodes": [], "edges": []})
 
     settings = Settings("test", str(config_root), tmp_path / "store", PUBLIC_URL, None, None, "1", 0)
@@ -518,6 +520,14 @@ def test_a_team_run_searches_only_its_teams_sources_and_arguments_cannot_widen_i
     kcall(client, headers, "knowledge_search", query="refunds", sources=["platform-repo"], filter={"sources": ["x"]})
     kcall(client, headers, "knowledge_graph", name="Ledger", depth=2)
     assert [body["filter"]["sources"] for _, body in received] == [["handbook", "payments-repo"]] * 2
+
+
+def test_the_graph_hint_reaches_the_agent(kenv):
+    client, _ = kenv
+    missed = kcall(client, WHO["ada-agent"], "knowledge_graph", name="no such thing")
+    assert json.loads(missed.json()["result"]["content"][0]["text"])["hint"] == "No readable entity."
+    found = kcall(client, WHO["ada-agent"], "knowledge_graph", name="Ledger")
+    assert "hint" not in json.loads(found.json()["result"]["content"][0]["text"])
 
 
 def test_a_team_the_user_is_not_in_is_refused(kenv, caplog):

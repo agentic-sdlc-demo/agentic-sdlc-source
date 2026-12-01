@@ -132,3 +132,12 @@ test("a refused MCP call shows as failed with its reason", () => {
   assert.equal(plain.status, "failed");
   assert.equal(plain.detail, "“q” · 0 results · the tool failed (boom)");
 });
+
+test("an empty graph lookup shows why and what to try", () => {
+  const hint = "No readable entity has all of: tasklist, app, architecture. Names sharing a word: Tasklist Application.";
+  const card = toolCard("knowledge_graph", { name: "Tasklist App architecture" }, "complete", mcp({ seeds: [], nodes: [], edges: [], hint }));
+  assert.equal(card.detail, "“Tasklist App architecture” · 0 concepts, 0 links");
+  assert.equal(card.preview, hint);
+  const found = toolCard("knowledge_graph", { name: "x" }, "complete", mcp({ nodes: [{ name: "X" }], edges: [], hint: "ignored" }));
+  assert.equal(found.preview, undefined);
+});

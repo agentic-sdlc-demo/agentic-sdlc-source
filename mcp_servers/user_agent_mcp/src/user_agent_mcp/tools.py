@@ -107,7 +107,10 @@ async def knowledge_graph(platform: "Platform", caller: "Caller", args: dict[str
     body = {"depth": _int_arg(args, "depth", 1, 1, 2), "filter": _scope(caller)}
     body |= {"entity": entity} if entity else {"name": name}
     found = await _knowledge(platform, "/graph", body)
-    return {"team": caller.policy.team, **{k: found.get(k, []) for k in ("seeds", "nodes", "edges")}}
+    out = {"team": caller.policy.team, **{k: found.get(k, []) for k in ("seeds", "nodes", "edges")}}
+    if isinstance(found.get("hint"), str) and found["hint"]:
+        out["hint"] = found["hint"]
+    return out
 
 
 # Artifacts -----------------------------------------------------------------------------------------------
@@ -535,8 +538,15 @@ TOOLS: dict[str, Tool] = {
             "and concepts, and how they link, within the sources you may read.",
             _schema(
                 {
-                    "name": {"type": "string", "description": "Part of an entity's name, e.g. a concept or file."},
-                    "entity": {"type": "string", "description": "An entity ID from an earlier answer."},
+                    "name": {
+                        "type": "string",
+                        "description": "One to three words of an entity's name, e.g. a concept, component or file "
+                        "(“task list”, “refund service”). Every word must appear; fewer words find more.",
+                    },
+                    "entity": {
+                        "type": "string",
+                        "description": "An entity ID, the id of a knowledge_search result, or a file path.",
+                    },
                     "depth": {"type": "integer", "minimum": 1, "maximum": 2, "description": "Default 1."},
                 },
             ),

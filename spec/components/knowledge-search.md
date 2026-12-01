@@ -63,8 +63,9 @@ The read side of the knowledge backend, isolated from the MCP servers ([NFR-ARCH
   reached by the two MCP servers through their VPC egress, with Cloud Run invoker granted to their service
   accounts alone.
 - Built ([DEC-0011](../decisions/DEC-0011.md)): `POST /search` (vector, keyword and hybrid by
-  reciprocal rank fusion), `POST /graph` (an entity's neighbourhood, found by ID, name or title, at most two
-  hops) and `POST /status` (the ingest run, for the readable sources). Each needs `filter.sources`; the store is
+  reciprocal rank fusion), `POST /graph` (an entity's neighbourhood, at most two hops, found by the words of a
+  name in any order, ignoring case and separators, or by an entity ID, a search result's ID or a file path; an empty
+  answer carries a `hint` with readable names sharing a word, [DEC-0022](../decisions/DEC-0022.md)) and `POST /status` (the ingest run, for the readable sources). Each needs `filter.sources`; the store is
   narrowed to those sources before anything is scored, keyword statistics included, and graph traversal never
   visits another source's nodes or edges.
 - Deployed to development as `knowledge-search` with internal ingress; `knowledge_ingest/cloudbuild.yaml`

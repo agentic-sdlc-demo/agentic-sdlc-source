@@ -1,5 +1,9 @@
 ## 2026-12-01
 
+* **Update**: [DEC-0022](decisions/DEC-0022.md) milestone 1 built: the graph lookup matches every word of a name in
+  any field (name, path, description), ignoring case and separators, with exact names first; accepts search
+  result IDs and file paths; an empty answer carries a `hint` with readable names sharing a word. user_agent_mcp
+  passes the hint on, and sdlc_ui's graph card shows it. Knowledge Search concept updated.
 * **Update**: [DEC-0022](decisions/DEC-0022.md) accepted and revised the same day: sources reached by tags
   (`tags` on sources, `knowledge_tags` on teams, roles and user groups; `everyone` in a team's context only when
   the team lists it; sources on teams deprecated); ingest stamps tags on every record; Knowledge Search becomes

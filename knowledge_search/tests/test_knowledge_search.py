@@ -173,3 +173,74 @@ def test_graph_finds_an_entity_by_its_title():
     s = store()
     s.entities.append(Entity("pay:file:svc.md", "pay", "internal", "file", "svc.md", "svc.md", "Refund Service"))
     assert Index(s).graph(["pay"], name="refund service")["seeds"] == ["pay:file:svc.md"]
+
+
+# The graph lookup (DEC-0022): by words, by search result IDs and paths, and a hint when nothing matches.
+
+
+TSX = "web/src/TaskList.tsx"
+
+
+def lookup_store() -> Store:
+    s = store()
+    s.entities.extend(
+        [
+            Entity("pay:file:web/src/TaskList.tsx", "pay", "internal", "file", TSX, TSX),
+            Entity("pay:concept:tasklist-app", "pay", "internal", "concept", "Tasklist App", "", "The task list app"),
+            Entity("pay:concept:task-list", "pay", "internal", "concept", "Task List", "", "A list of tasks"),
+            Entity("pay:symbol:addtask", "pay", "internal", "symbol", "AddTaskInput", "web/src/AddTaskInput.tsx"),
+            Entity("secret:concept:task-list-v2", "secret", "internal", "concept", "Task List v2", "", "Next version"),
+        ]
+    )
+    s.edges.append(Edge("pay", "internal", "pay:concept:tasklist-app", "pay:concept:task-list", "contains"))
+    return s
+
+
+@pytest.mark.parametrize(
+    "name, first",
+    [
+        ("task list", "pay:concept:task-list"),  # exact name first
+        ("tasklist", "pay:concept:task-list"),  # joined words find "Task List"
+        ("Task List app", "pay:concept:tasklist-app"),  # words in any field, any order
+        ("app task list", "pay:concept:tasklist-app"),
+        ("the task list app", "pay:concept:tasklist-app"),  # filler words dropped
+        ("list of tasks", "pay:concept:task-list"),  # a word only in the description counts
+        ("TaskList.tsx", "pay:file:web/src/TaskList.tsx"),  # separators ignored
+        ("add_task-input", "pay:symbol:addtask"),
+    ],
+)
+def test_names_are_matched_by_their_words(name, first):
+    result = Index(lookup_store()).graph(["pay"], name=name)
+    assert result["seeds"][0] == first and "hint" not in result
+
+
+def test_a_name_never_finds_or_suggests_an_unreadable_entity():
+    index = Index(lookup_store())
+    assert "secret:concept:task-list-v2" not in index.graph(["pay"], name="task list")["seeds"]
+    missing = index.graph(["pay"], name="task list v2")
+    assert missing["seeds"] == [] and missing["nodes"] == []
+    assert "Task List v2" not in missing["hint"] and "Task List" in missing["hint"]
+
+
+def test_an_empty_lookup_explains_itself():
+    result = Index(lookup_store()).graph(["pay"], name="Tasklist App architecture")
+    assert result["seeds"] == []
+    assert result["hint"].startswith("No readable entity has all of: tasklist, app, architecture.")
+    assert "Tasklist App" in result["hint"]
+    assert "hint" in Index(lookup_store()).graph(["pay"], name="--")
+
+
+def test_search_result_ids_and_paths_lead_to_the_file():
+    index = Index(lookup_store())
+    assert index.graph(["pay"], entity="pay:web/src/TaskList.tsx#L12")["seeds"] == ["pay:file:web/src/TaskList.tsx"]
+    assert index.graph(["pay"], entity="pay:refunds.md#L1-9")["seeds"] == ["pay:file:refunds.md"]
+    assert index.graph(["pay"], entity="web/src/TaskList.tsx")["seeds"] == ["pay:file:web/src/TaskList.tsx"]
+    hidden = index.graph(["pay"], entity="secret:plans.md#L1")
+    assert hidden["seeds"] == [] and hidden["nodes"] == [] and "hint" in hidden
+    assert index.graph(["pay"], entity="plans.md")["seeds"] == []  # the path exists only in another source
+
+
+def test_the_graph_route_returns_the_hint(c):
+    body = {"name": "no such thing anywhere", "filter": {"sources": ["pay"]}}
+    result = c.post("/graph", json=body).json()
+    assert result["seeds"] == [] and result["hint"].startswith("No readable entity has all of")
