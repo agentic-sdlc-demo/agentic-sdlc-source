@@ -1,5 +1,9 @@
 ## 2026-12-01
 
+* **Update**: [DEC-0020](decisions/DEC-0020.md) and [DEC-0023](decisions/DEC-0023.md) milestones 1-3 live on
+  development: user-agent-mcp `d96d9e30e611` (revision 00020, after a first revision failed its startup probe
+  while the Cloud Storage FUSE mounts took about 17 s), configuration `6d0f7e12f28d6ac1` with the payments
+  context, and the user_agent engine with team context and skills on demand.
 * **Update**: [DEC-0020](decisions/DEC-0020.md) and [DEC-0023](decisions/DEC-0023.md) milestone 3 built in
   user_agent: the team context kept in session state and refreshed (scope set, team changed, 5 minutes);
   instructions composed per model call (skill, extension, template, instructions, rules last); skills on
