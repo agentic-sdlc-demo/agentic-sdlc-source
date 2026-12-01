@@ -25,6 +25,22 @@ flowchart LR
   replays its history. Tool calls render as cards (`lib/toolcards.ts`); workflow questions as answerable cards.
 - **Backends** (`lib/backends.ts`): Agent Runtime with this service's access token; user_agent_mcp's HTTP API and the
   event gateway with its ID token and the user in `X-SDLC-User-Id` / `X-SDLC-User-Email`.
+- **Workspace** (`components/WorkspaceShell.tsx`, `WorkspaceContext.tsx`, `ChatView.tsx`): the sidebar (chat search,
+  starred chats, team scope, theme), the home screen with starter prompts (`lib/starters.ts`) and the connections
+  summary (`lib/connections.ts`). Chats started on another surface carry its name (`lib/client.ts`).
+- **Artifact comments** (`lib/artifactComments.ts`): the user comments on a selection or lines of an artifact and
+  attaches one artifact to a chat. The next message carries the artifact's name and all its comments; user_agent
+  reads the artifact with `artifact_read`. Once sent, the comments are cleared from the browser.
+
+The browser keeps a little per user, in `localStorage` under keys scoped by the user's account ID; nothing of it
+reaches a backend except in a message the user sends:
+
+| Key | What it holds |
+|---|---|
+| `sdlc_theme` | `light` or `dark`; unset follows the OS |
+| `sdlc_starred_chats:<user_id>` | Starred chat IDs |
+| `sdlc_session_artifacts:<user_id>` | The artifact attached to each chat (one per chat) |
+| `sdlc_artifact_comments:<user_id>` | Artifact comments not yet sent in a chat |
 
 | Page or route | What it is |
 |---|---|

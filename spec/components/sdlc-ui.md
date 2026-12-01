@@ -24,7 +24,12 @@ UI:
 - Run view: step-by-step progress of each node and its output when the node finishes, cancel and retry.
 - Run history: the user's own runs, from every surface; team visibility is considered later.
 - Inbox: human tasks (approvals, reviews, missing inputs) of the user's own runs.
-- Artifacts: browse, preview and download what runs produced.
+- Artifacts: browse, preview and download what runs produced. The user may comment on a selection or lines of an
+  artifact and attach one artifact per chat; the next message sent in that chat carries the artifact's name and all
+  its comments to user_agent, which reads the artifact itself with `artifact_read`. Comments wait in the browser
+  until then and are cleared from it once sent.
+- Chat: a workspace with the user's chats (searchable, starred), starter prompts for the chosen team scope, a
+  summary of the user's connections, and a light or dark theme.
 - Connections: let a user link and revoke their own accounts on downstream systems.
 - Team context: choose which of the user's teams a run is for.
 - Chats started on another surface (Gemini Enterprise, through the A2A router) appear in the chat list with that
@@ -61,7 +66,9 @@ BFF:
 
 # Owns
 
-- User sessions. Nothing else durable beyond per-browser preferences.
+- User sessions. Nothing else durable beyond what the browser keeps for one user, under keys scoped by the user's
+  account ID: the theme, starred chats, the artifact attached to each chat, and artifact comments not yet sent in a
+  chat. None of it reaches a backend except in a message the user sends.
 
 # Requirements
 
