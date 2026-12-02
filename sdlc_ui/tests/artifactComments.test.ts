@@ -10,9 +10,7 @@ import {
   findLineRange,
   formatArtifactReference,
   formatLineRange,
-  parseSessionArtifacts,
   parseStoredComments,
-  sessionArtifactsStorageKey,
   truncateExcerpt,
   updateCommentNote,
   withoutCommentsFor,
@@ -58,12 +56,10 @@ const OTHER_DOC_COMMENT: ArtifactComment = {
   createdAt: "2026-12-01T10:05:00Z",
 };
 
-test("comment and session-artifact storage keys are scoped by Subject ID", () => {
+test("comment storage keys are scoped by Subject ID", () => {
   assert.equal(commentsStorageKey("1001"), "sdlc_artifact_comments:1001");
   assert.equal(commentsStorageKey(""), null);
   assert.equal(commentsStorageKey(undefined), null);
-  assert.equal(sessionArtifactsStorageKey("1001"), "sdlc_session_artifacts:1001");
-  assert.equal(sessionArtifactsStorageKey(""), null);
 });
 
 test("findLineRange locates exact and Markdown-rendered excerpts", () => {
@@ -91,11 +87,6 @@ test("storage parsers ignore invalid JSON and malformed rows", () => {
   assert.deepEqual(parseStoredComments(null), []);
   assert.deepEqual(parseStoredComments("not-json"), []);
   assert.deepEqual(parseStoredComments(JSON.stringify([COMMENT_A, { id: 123 }])), [COMMENT_A]);
-  assert.deepEqual(parseSessionArtifacts(null), {});
-  assert.deepEqual(parseSessionArtifacts("[]"), {});
-  assert.deepEqual(parseSessionArtifacts(JSON.stringify({ chat1: "design.md", bad: 42 })), {
-    chat1: "design.md",
-  });
 });
 
 test("formatArtifactReference works with zero comments and includes all comments for that artifact only", () => {

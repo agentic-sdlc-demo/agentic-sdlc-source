@@ -8,9 +8,7 @@ import {
   type ArtifactSummary,
   type AttachedArtifact,
   commentsStorageKey,
-  parseSessionArtifacts,
   parseStoredComments,
-  sessionArtifactsStorageKey,
   updateCommentNote,
   withoutCommentsFor,
 } from "@/lib/artifactComments";
@@ -59,8 +57,6 @@ type WorkspaceContextValue = {
   setAttachedArtifact: (artifact: AttachedArtifact | null) => void;
   clearAttachedArtifact: () => void;
   useArtifactInChat: (artifact: AttachedArtifact) => void;
-  activeSessionArtifact: string | null;
-  markSessionArtifactUsed: (chatId: string, artifactName: string) => void;
   activeChatId: string | null;
   activeChat: Chat | null;
   selectChat: (id: string | null) => void;
@@ -110,7 +106,6 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const [artifacts, setArtifacts] = useState<ArtifactSummary[]>([]);
   const [artifactComments, setArtifactComments] = useState<ArtifactComment[]>([]);
   const [attachedArtifact, setAttachedArtifact] = useState<AttachedArtifact | null>(null);
-  const [sessionArtifacts, setSessionArtifacts] = useState<Record<string, string>>({});
   const [activeChatId, setActiveChatId] = useState<string | null>(null);
   const [selectedTeam, setSelectedTeamState] = useState<string | null>(null);
   const [pendingMessage, setPendingMessage] = useState<{ chatId: string; text: string } | null>(null);
@@ -136,7 +131,6 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
 
   const starredKey = useMemo(() => starredStorageKey(me?.user_id), [me?.user_id]);
   const commentsKey = useMemo(() => commentsStorageKey(me?.user_id), [me?.user_id]);
-  const sessionArtifactsKey = useMemo(() => sessionArtifactsStorageKey(me?.user_id), [me?.user_id]);
 
   // Initialize theme from browser storage
   useEffect(() => {
@@ -192,19 +186,6 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     }
   }, [commentsKey]);
 
-  // Load per-session used artifact map scoped to Subject ID (enforces 1 artifact per session)
-  useEffect(() => {
-    if (!sessionArtifactsKey) {
-      setSessionArtifacts({});
-      return;
-    }
-    try {
-      setSessionArtifacts(parseSessionArtifacts(window.localStorage.getItem(sessionArtifactsKey)));
-    } catch {
-      setSessionArtifacts({});
-    }
-  }, [sessionArtifactsKey]);
-
   const persistComments = useCallback(
     (next: ArtifactComment[]) => {
       if (!commentsKey) return;
@@ -217,36 +198,17 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     [commentsKey],
   );
 
-  const persistSessionArtifacts = useCallback(
-    (next: Record<string, string>) => {
-      if (!sessionArtifactsKey) return;
-      try {
-        window.localStorage.setItem(sessionArtifactsKey, JSON.stringify(next));
-      } catch {
-        /* ignore */
-      }
-    },
-    [sessionArtifactsKey],
-  );
-
-  // Called by both send paths once the prompt, with the artifact's comments in it, has been built: the comments now
-  // belong to that chat session, so they are cleared from this browser.
-  const markSessionArtifactUsed = useCallback(
-    (chatId: string, artifactName: string) => {
-      if (!chatId || !artifactName) return;
-      setSessionArtifacts((prev) => {
-        if (prev[chatId] === artifactName) return prev;
-        const next = { ...prev, [chatId]: artifactName };
-        persistSessionArtifacts(next);
-        return next;
-      });
+  // Called once a new chat's first prompt, with the attached artifact's comments in it, has been built: the comments
+  // now belong to that chat, so they are cleared from this browser.
+  const clearSentArtifactComments = useCallback(
+    (artifactName: string) => {
       setArtifactComments((prev) => {
         const next = withoutCommentsFor(prev, artifactName);
         if (next !== prev) persistComments(next);
         return next;
       });
     },
-    [persistComments, persistSessionArtifacts],
+    [persistComments],
   );
 
   const addArtifactComment = useCallback(
@@ -490,7 +452,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
           method: "POST",
           body: JSON.stringify({ ...(team ? { team } : {}), title: chatName }),
         });
-        if (attachedArtifactName) markSessionArtifactUsed(id, attachedArtifactName);
+        if (attachedArtifactName) clearSentArtifactComments(attachedArtifactName);
         setPendingMessage({ chatId: id, text });
         setActiveChatId(id);
         setChats((prev) => [
@@ -512,7 +474,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         setChatsError((e as Error).message);
       }
     },
-    [markSessionArtifactUsed, pathname, refreshChats, router, selectedTeam],
+    [clearSentArtifactComments, pathname, refreshChats, router, selectedTeam],
   );
 
   const consumePendingMessage = useCallback(
@@ -544,26 +506,16 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         }
         return next;
       });
-      setSessionArtifacts((prev) => {
-        if (!(id in prev)) return prev;
-        const { [id]: _, ...rest } = prev;
-        persistSessionArtifacts(rest);
-        return rest;
-      });
       if (id === activeChatId) {
         setActiveChatId(null);
         if (pathname === "/") window.history.replaceState(null, "", "/");
       }
     },
-    [activeChatId, pathname, persistSessionArtifacts, starredKey],
+    [activeChatId, pathname, starredKey],
   );
 
   const teams = useMemo(() => Object.keys(me?.teams ?? {}), [me]);
   const activeChat = useMemo(() => chats.find((c) => c.id === activeChatId) ?? null, [chats, activeChatId]);
-  const activeSessionArtifact = useMemo(
-    () => (activeChatId ? sessionArtifacts[activeChatId] ?? null : null),
-    [activeChatId, sessionArtifacts],
-  );
 
   // The tools the user may use in the current scope (an open chat's team, else the chosen team, else their own),
   // as user_agent_mcp works them out from configuration. Kept with the team they are for, so an answer for an
@@ -609,8 +561,6 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       setAttachedArtifact,
       clearAttachedArtifact,
       useArtifactInChat,
-      activeSessionArtifact,
-      markSessionArtifactUsed,
       activeChatId,
       activeChat,
       selectChat,
@@ -655,8 +605,6 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       attachedArtifact,
       clearAttachedArtifact,
       useArtifactInChat,
-      activeSessionArtifact,
-      markSessionArtifactUsed,
       activeChatId,
       activeChat,
       selectChat,

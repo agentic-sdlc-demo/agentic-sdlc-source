@@ -1,3 +1,8 @@
+## 2026-12-03
+
+* [sdlc_ui](components/sdlc-ui.md): the browser no longer keeps the artifact attached to each chat; an artifact is
+  attached only before a chat starts, so nothing reads it.
+
 ## 2026-12-02
 
 * [sdlc_ui](components/sdlc-ui.md): an artifact is attached only to a new chat, before it starts; the artifact picker

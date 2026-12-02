@@ -38,12 +38,6 @@ export function commentsStorageKey(userId: string | null | undefined): string | 
   return id ? `sdlc_artifact_comments:${id}` : null;
 }
 
-/** Browser storage key tracking the single artifact used per chat session, scoped by Subject ID. */
-export function sessionArtifactsStorageKey(userId: string | null | undefined): string | null {
-  const id = userId?.trim();
-  return id ? `sdlc_session_artifacts:${id}` : null;
-}
-
 /** Parse persisted comments safely, dropping any malformed entries. */
 export function parseStoredComments(raw: string | null): ArtifactComment[] {
   if (!raw) return [];
@@ -63,22 +57,6 @@ export function parseStoredComments(raw: string | null): ArtifactComment[] {
     });
   } catch {
     return [];
-  }
-}
-
-/** Parse persisted chatId -> artifactName map safely. */
-export function parseSessionArtifacts(raw: string | null): Record<string, string> {
-  if (!raw) return {};
-  try {
-    const parsed = JSON.parse(raw);
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
-    const out: Record<string, string> = {};
-    for (const [k, v] of Object.entries(parsed)) {
-      if (typeof k === "string" && typeof v === "string" && k && v) out[k] = v;
-    }
-    return out;
-  } catch {
-    return {};
   }
 }
 

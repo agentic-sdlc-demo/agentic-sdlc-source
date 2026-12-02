@@ -74,8 +74,7 @@ BFF:
 # Owns
 
 - User sessions. Nothing else durable beyond what the browser keeps for one user, under keys scoped by the user's
-  account ID: the theme, starred chats, the artifact attached to each chat, and artifact comments not yet sent in a
-  chat. None of it reaches a backend except in a message the user sends.
+  account ID: the theme, starred chats, and artifact comments not yet sent in a chat. None of it reaches a backend except in a message the user sends.
 
 # Requirements
 
