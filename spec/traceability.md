@@ -124,6 +124,7 @@ tags: [meta, generated]
 | [NFR-OPS-001](requirements/non-functional/NFR-OPS-001.md) Reproducible images | should | planned | [A2A Router](components/a2a-router.md), [event_agent_mcp](components/event-agent-mcp.md), [Gemini Enterprise Agent](components/gemini-enterprise-agent.md), [sdlc_ui](components/sdlc-ui.md), [user_agent_mcp](components/user-agent-mcp.md) |
 | [NFR-OPS-002](requirements/non-functional/NFR-OPS-002.md) Local Docker Compose environment | must | planned | [Agent Runtime](components/agent-runtime.md), [event_agent_mcp](components/event-agent-mcp.md), [Event Gateway](components/event-gateway.md), [Ingest Pipeline](components/ingest-pipeline.md), [Knowledge Search](components/knowledge-search.md), [sdlc_ui](components/sdlc-ui.md), [Secrets](components/secrets.md), [user_agent_mcp](components/user-agent-mcp.md), [Workflow Engine](components/workflow-engine.md) |
 | [NFR-OPS-003](requirements/non-functional/NFR-OPS-003.md) Revoke and replace a leaked system connection PAT | must | planned | [event_agent_mcp](components/event-agent-mcp.md), [Secrets](components/secrets.md) |
+| [NFR-OPS-004](requirements/non-functional/NFR-OPS-004.md) Self-contained build packages for a regulated environment | must | built | [Build Packaging](components/build-packaging.md) |
 
 # Gaps
 

@@ -45,6 +45,7 @@
 
 # Platform
 
+* [Build Packaging](build-packaging.md) - Packages each deployable component, from one commit, as a self-contained build folder laid out as it runs, for deployment in a regulated environment without direct access to the repository.
 * [GCP Foundation](gcp-foundation.md) - The Google Cloud base every component runs on - projects per environment, networking, IAM and service accounts, regions and the Terraform that defines them.
 * [Observability](observability.md) - Traces, metrics and logs across a run - from trigger through agent steps and tool calls to data stores - without sensitive content.
 * [Secrets](secrets.md) - Keeps users' connection secrets encrypted under the artifact bucket's secrets/users/ prefix, and every other secret in GCP Secret Manager delivered as environment variables; never returned to agents or logs.

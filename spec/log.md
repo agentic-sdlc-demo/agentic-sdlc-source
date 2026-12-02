@@ -1,5 +1,17 @@
 ## 2026-12-02
 
+* **Proposed**: [DEC-0025](decisions/DEC-0025.md), self-contained build packages for deploying in a regulated
+  environment without direct access to the repository. New requirement
+  [NFR-OPS-004](requirements/non-functional/NFR-OPS-004.md) and component
+  [Build Packaging](components/build-packaging.md) (`tools/stage_build.py`), built ahead of acceptance. Each package
+  is plain source laid out as it runs in `/app`: agents have `app/` with `agent_app.py`, other components have
+  `main.py`. Third-party dependencies are pinned in `pyproject.toml`, and sdlc_ui is copied as it is.
+  ci_workflow_agent and operations_agent gained Dockerfiles. NFR-ARCH-003 and both event-agent concepts note it.
+  All components of a commit go into `agentic-sdlc-<commit>/`. The target environment has a private Python index
+  and npm registry mirroring every public package, and runs the agents on Agent Runtime. Packages therefore install
+  their dependencies and uv from `PYTHON_INDEX_URL`, and sdlc_ui's Dockerfile takes `NPM_CONFIG_REGISTRY`; both
+  default to the public registries.
+
 * **Proposed**: [DEC-0024](decisions/DEC-0024.md), a revision sees its pull request's CI and reports only what it
   pushed (FR-SDLC-006), after the revisions of `app-source#7` on 2026-12-01 worked around a failing check without
   seeing it and reported a title change no revision can make. Built in ci_workflow_agent and the `implementation`

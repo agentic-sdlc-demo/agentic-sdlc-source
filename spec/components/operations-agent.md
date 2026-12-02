@@ -74,3 +74,5 @@ Handles deployment and platform events ([FR-TRIG-005](../requirements/functional
   previous ready revision in development is the first candidate, once diagnoses prove reliable.
 - Python Google ADK agent in `event_based_agents/operations_agent/`, deployed with the other event agents to their own Agent Runtime deployment in
   europe-west3 ([DEC-0007](../decisions/DEC-0007.md)), separate from the interactive deployment.
+- A Dockerfile in the same form as the other components, so [Build Packaging](build-packaging.md) packages it
+  ([DEC-0025](../decisions/DEC-0025.md), **proposed**). Its image runs `main()`, which is a skeleton for now.

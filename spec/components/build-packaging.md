@@ -1,0 +1,77 @@
+---
+type: Component
+title: Build Packaging
+description: Packages each deployable component, from one commit, as a self-contained build folder laid out as it runs, for deployment in a regulated environment without direct access to the repository.
+tags: [component, platform, delivery]
+status: draft
+x-layer: platform
+x-folder: tools/
+x-depends-on: []
+x-satisfies: [/requirements/non-functional/NFR-OPS-004]
+---
+
+# Purpose
+
+Lets a regulated environment that cannot reach the platform's repository or Google Cloud projects receive, review,
+build and deploy the platform's components. Each component becomes one folder that builds its image on its own.
+
+# Responsibilities
+
+- Package one, several or all deployable components from a commit into `agentic-sdlc-<commit>/`, one subfolder
+  per component, refusing uncommitted changes unless told otherwise.
+- Python components: copy the source of the component's package and of every library it depends on (read from
+  the lock file, transitively) as plain files. Copy the files its Dockerfile ships (for example the skills or the
+  knowledge store) to the paths that Dockerfile gives them. Write a launcher that calls the component's `main()`.
+  - Agents: the folder is the image's `/`, with `app/` holding the source and `agent_app.py`.
+  - Other components: the folder is the image's `/app`, with `main.py`.
+- Write `pyproject.toml` with the third-party dependencies pinned from the lock file. The Dockerfile installs them,
+  and uv at the version of the component's own build, from the index in the build argument `PYTHON_INDEX_URL`
+  (PyPI by default, the environment's private index in a regulated environment).
+- Write a Dockerfile made from the component's own. It keeps the base image, system packages, variables, user, port
+  and health check. It replaces the workspace build stage with copying the folder and installing the dependencies,
+  and starts the launcher.
+- sdlc_ui: copy every file git sees in its folder, unchanged, with its own Dockerfile, whose build argument
+  `NPM_CONFIG_REGISTRY` names the npm registry.
+- Add the component's README to each subfolder, and the repository's README to `agentic-sdlc-<commit>/`, for
+  reference only.
+
+# Out of scope
+
+- Building, signing, transferring or deploying the packages: the regulated environment's own pipeline does that.
+- The Agent Runtime source packages that the agents' `deploy.py` stages for the development project.
+- The regulated environment's private package index, npm registry and container registry.
+- Deploying the agents to Agent Runtime in the regulated environment (an open question in DEC-0025).
+
+# Interfaces
+
+- Command: `uv run python tools/stage_build.py <component folder>... | --all [--out DIR] [--allow-dirty]`.
+- Output: `agentic-sdlc-<commit>/` under `.build/` (or `--out`), with one subfolder per component and the
+  repository's README.
+- Build arguments of the packages: `PYTHON_INDEX_URL` (Python components), `NPM_CONFIG_REGISTRY` (sdlc_ui).
+- Input contract: a Python component's Dockerfile has a `FROM ... AS build` stage followed by the runtime stage, and
+  its `CMD` names a console script or `python -m <package>`; packaging stops with an error otherwise.
+
+# Depends on
+
+- None. It reads the repository (components' folders, libraries, the lock file); it calls no platform service.
+
+# Owns
+
+- The package layout and the generated Dockerfile, launcher and `pyproject.toml`.
+
+# Requirements
+
+- [NFR-OPS-004: Self-contained build packages for a regulated environment](../requirements/non-functional/NFR-OPS-004.md)
+
+# Realisation
+
+- `tools/stage_build.py` ([DEC-0025](../decisions/DEC-0025.md), **proposed**, built ahead of acceptance). Every
+  package of the eleven deployable components builds with `docker build` from its folder alone; each image starts
+  its component, which then stops on its own missing configuration as the original image does.
+- ci_workflow_agent and operations_agent gained a Dockerfile, in the same form as the other components, so they are
+  packaged like the rest.
+
+# Open questions
+
+- See [DEC-0025](../decisions/DEC-0025.md): what the regulated environment's Agent Runtime deployment takes from an
+  agent package, and checksums or signatures for handing packages over.

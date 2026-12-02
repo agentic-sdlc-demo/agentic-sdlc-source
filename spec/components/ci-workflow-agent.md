@@ -97,3 +97,6 @@ Picks up the work once a person merges a feature's pull request into main: imple
   result counts a finding as addressed only when a push of the revision backs it: never for the pull request's title
   or description, never without a push, and, for a finding that names a file, only when that file was pushed. The
   result also carries `build`, the last `workspace_run`'s outcome.
+- A Dockerfile in the same form as the other components, shipping the skills, so
+  [Build Packaging](build-packaging.md) packages it ([DEC-0025](../decisions/DEC-0025.md), **proposed**). Its image
+  runs `main()`, which only logs that the agent runs on Agent Runtime.

@@ -2,6 +2,9 @@
 FROM node:24-slim AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
+# The npm registry: npmjs, or an environment's private registry that mirrors it (npm then fetches the lock file's
+# packages from it).
+ARG NPM_CONFIG_REGISTRY=https://registry.npmjs.org/
 RUN npm ci
 COPY . .
 RUN npm run build

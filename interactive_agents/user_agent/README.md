@@ -81,6 +81,27 @@ docker compose --env-file compose/local.env up --build user-agent-mcp user-agent
 # or: SDLC_MCP_URL=http://127.0.0.1:8080/mcp SDLC_CALLER_AUTH=none GOOGLE_CLOUD_PROJECT=<project> uv run python -m user_agent
 ```
 
+## Self-contained build
+
+[tools/stage_build.py](../../tools/stage_build.py) stages this folder's image as a folder that builds without the
+repository. The folder is laid out as the image's `/`:
+- `app/` holds the package and its workspace libraries as plain source (no wheels), `skills/`, and `agent_app.py`,
+  which calls `main()`.
+- `pyproject.toml` lists the third-party dependencies, pinned from `uv.lock`.
+
+Its Dockerfile copies the folder to `/`, installs those dependencies from the build argument `PYTHON_INDEX_URL`
+(default PyPI) and runs `python /app/agent_app.py`. In Google Cloud the agent runs on Agent Runtime (below).
+
+```sh
+uv run python tools/stage_build.py interactive_agents/user_agent    # → .build/agentic-sdlc-<commit>/user_agent
+docker build -t sdlc-user-agent [--build-arg PYTHON_INDEX_URL=<index>] .build/agentic-sdlc-<commit>/user_agent
+docker run -p 8085:8085 -v ~/.config/gcloud:/gcloud:ro \
+  -e GOOGLE_APPLICATION_CREDENTIALS=/gcloud/application_default_credentials.json \
+  -e GOOGLE_CLOUD_PROJECT=<project> -e SDLC_MCP_URL=<user_agent_mcp>/mcp -e SDLC_CALLER_AUTH=none sdlc-user-agent
+```
+
+The server needs Application Default Credentials at startup, and it runs in the local environment only.
+
 ## Deploy to Google Cloud
 
 [deploy.py](deploy.py) stages the package with its libraries and the skills under `.build/agent_runtime/` and creates

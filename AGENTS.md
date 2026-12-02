@@ -102,6 +102,20 @@ Conventions: [spec/conventions.md](spec/conventions.md). Start at [spec/index.md
   uses as plain dependencies. Its image builds from the repository root
   (`docker build -f <component>/Dockerfile .`) with `uv sync --frozen --no-dev --no-editable --package <name>`.
   `sdlc_ui` builds from its own folder.
+- Packages for a regulated environment without repository access (NFR-OPS-004, DEC-0025):
+  `uv run python tools/stage_build.py <component>|--all` writes `.build/agentic-sdlc-<commit>/`, with one
+  self-contained build folder per component, laid out as in the image.
+  - The source of the component and its libraries (plain files, no wheels) and the files its Dockerfile copies
+    always run from `/app`.
+  - Agents (interactive and event-based): the folder is `/`, with `app/` holding the source and `agent_app.py`.
+  - Other components: the folder is `/app`, with `main.py` beside the source.
+  - Both launchers call the component's `main()`.
+  - A `pyproject.toml` lists the third-party dependencies pinned from `uv.lock`.
+  - The staged Dockerfile only copies the folder, installs those dependencies (and uv) from the build argument
+    `PYTHON_INDEX_URL` (default PyPI), sets the variables and runs the launcher. It is generated from the
+    component's own, which keeps a `FROM ... AS build` stage followed by the runtime stage and a versioned uv image.
+  - `sdlc_ui` is copied as it is (every file git sees in its folder, its own Dockerfile with the build argument
+    `NPM_CONFIG_REGISTRY`).
 - Every dependent service URL is an environment variable, listed in the component's README.
 - Local testing uses Docker Compose with environment-variable profiles; any component can point at the
   development Google Cloud environment instead of a local container.

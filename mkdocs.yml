@@ -93,6 +93,7 @@ nav:
           - "Artifact Store": components/artifact-store.md
           - "Audit Log": components/audit-log.md
       - Platform:
+          - "Build Packaging": components/build-packaging.md
           - "GCP Foundation": components/gcp-foundation.md
           - "Observability": components/observability.md
           - "Secrets": components/secrets.md
@@ -239,6 +240,7 @@ nav:
               - "NFR-OPS-001 Reproducible images": requirements/non-functional/NFR-OPS-001.md
               - "NFR-OPS-002 Local Docker Compose environment": requirements/non-functional/NFR-OPS-002.md
               - "NFR-OPS-003 Revoke and replace a leaked system connection PAT": requirements/non-functional/NFR-OPS-003.md
+              - "NFR-OPS-004 Self-contained build packages for a regulated environment": requirements/non-functional/NFR-OPS-004.md
   - Decisions:
       - decisions/index.md
       - "DEC-0001 sdlc_ui sign-in: Identity-Aware Proxy plus an internal OAuth app": decisions/DEC-0001.md
@@ -265,6 +267,7 @@ nav:
       - "DEC-0022 Knowledge reached by tags: tagged records, a tag-filtering knowledge MCP server behind user_agent_mcp, a knowledge-lookup skill, the graph lookup fixed": decisions/DEC-0022.md
       - "DEC-0023 Skills load on demand: agents start with skill metadata only; teams add skills of their own, loaded in the team's context": decisions/DEC-0023.md
       - "DEC-0024 A revision sees its pull request's CI and reports only what it pushed": decisions/DEC-0024.md
+      - "DEC-0025 Self-contained build packages for a regulated environment": decisions/DEC-0025.md
   - Traceability: traceability.md
   - Change log: log.md
   - Docs:

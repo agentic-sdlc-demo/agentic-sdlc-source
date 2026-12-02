@@ -1,0 +1,329 @@
+"""Stage a component as a self-contained folder laid out exactly as it runs, with a Dockerfile that only copies it.
+
+    uv run python tools/stage_build.py <component folder>... [--out DIR] [--allow-dirty]
+    uv run python tools/stage_build.py --all [--out DIR] [--allow-dirty]
+    docker build -t <name> <staged folder>
+
+The source always runs from /app, where the components' own Dockerfiles put their files, so no path changes:
+
+- agents (interactive_agents/, event_based_agents/): the staged folder is the image's /, with pyproject.toml beside
+  `app/`, which holds the source and `agent_app.py`, calling the component's main();
+- every other component: the staged folder is /app itself, with `main.py` beside the source, calling main().
+
+Python puts a script's own folder on sys.path, so either launcher imports the source beside it.
+
+The source is the component's package and every workspace library under libs/ it depends on (transitively, from
+uv.lock), as plain files (nothing is built into a wheel), with the files its Dockerfile copies (such as skills/ or
+knowledge/) at the destination that Dockerfile gives them. `pyproject.toml` lists the third-party dependencies,
+pinned from uv.lock. The Dockerfile copies the folder, installs those dependencies from the package index given by
+the build argument PYTHON_INDEX_URL (default PyPI; a private index that mirrors it in a regulated environment, with
+uv itself installed from it too), sets the component's variables and starts the launcher. Base image, system
+packages, user, port and health check come from the component's own Dockerfile.
+
+`--all` stages every Python component with a Dockerfile, and sdlc_ui. sdlc_ui already builds from its own folder,
+so it is copied as it is: every file git sees there, unchanged, with its own Dockerfile (whose build argument
+NPM_CONFIG_REGISTRY names the npm registry). All components go into one folder, agentic-sdlc-<commit>/, under
+.build/ or `--out`, one subfolder per component. Files the repository's .dockerignore excludes are left out. For
+reference, each subfolder gets the component's README.md and agentic-sdlc-<commit>/ the repository's README.md;
+neither goes into an image.
+"""
+
+import argparse
+import fnmatch
+import json
+import re
+import shutil
+import subprocess
+import sys
+import tomllib
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+AGENT_FOLDERS = ("interactive_agents/", "event_based_agents/")
+AS_IS = ("sdlc_ui",)  # components that already build from their own folder: copied unchanged
+BUILD_DIR = "/app"  # where the components' own Dockerfiles put the build stage's files
+CODE_DIR = "/app"  # where the staged source runs, so the paths in those Dockerfiles stay as they are
+DEFAULT_INDEX = "https://pypi.org/simple"
+UV_IMAGE = re.compile(r"COPY --from=(\S*astral-sh/uv\S*) /uv /bin/uv")
+
+
+def run(*args: str) -> str:
+    return subprocess.run(list(args), cwd=ROOT, capture_output=True, text=True, check=True).stdout.strip()
+
+
+def require_clean(allow_dirty: bool) -> str:
+    if run("git", "status", "--porcelain") and not allow_dirty:
+        sys.exit("uncommitted changes: commit first (the folder is named after its commit)")
+    return run("git", "rev-parse", "--short=12", "HEAD")
+
+
+def pyproject(folder: Path) -> dict:
+    return tomllib.loads((folder / "pyproject.toml").read_text(encoding="utf-8"))
+
+
+def all_components() -> list[Path]:
+    """Every workspace member with a Dockerfile."""
+    members = pyproject(ROOT)["tool"]["uv"]["workspace"]["members"]
+    return [ROOT / m for m in members if (ROOT / m / "Dockerfile").is_file()]
+
+
+def workspace_packages(uv_package: str) -> list[str]:
+    """Folders of the package and of every workspace package it depends on, transitively, from uv.lock."""
+    lock = tomllib.loads((ROOT / "uv.lock").read_text(encoding="utf-8"))
+    packages = {p["name"]: p for p in lock["package"]}
+    found: list[str] = []
+    seen: set[str] = set()
+    pending = [uv_package]
+    while pending:
+        name = pending.pop()
+        if name in seen or name not in packages:
+            continue
+        seen.add(name)
+        path = packages[name].get("source", {}).get("editable")
+        if path is None:
+            continue  # third-party: in pyproject.toml's dependencies
+        found.append(path)
+        pending.extend(d["name"] for d in packages[name].get("dependencies", []))
+    return sorted(found)
+
+
+def source_packages(folder: Path) -> list[Path]:
+    """The import packages a workspace project ships (its wheel's `packages`, by default src/<name>)."""
+    project = pyproject(folder)
+    wheel = project.get("tool", {}).get("hatch", {}).get("build", {}).get("targets", {}).get("wheel", {})
+    return [folder / p for p in wheel.get("packages", ["src/" + project["project"]["name"].replace("-", "_")])]
+
+
+def dockerignore() -> list[str]:
+    path = ROOT / ".dockerignore"
+    lines = path.read_text(encoding="utf-8").splitlines() if path.is_file() else []
+    return [line.strip().rstrip("/") for line in lines if line.strip() and not line.startswith("#")]
+
+
+def ignored(rel: str, patterns: list[str]) -> bool:
+    """A path, or any folder above it, matches a .dockerignore pattern."""
+    parts = rel.split("/")
+    prefixes = ["/".join(parts[: i + 1]) for i in range(len(parts))]
+    return any(
+        fnmatch.fnmatch(p, pat) or fnmatch.fnmatch(p, pat.removeprefix("**/")) for p in prefixes for pat in patterns
+    )
+
+
+def copy_into(source: Path, target: Path, patterns: list[str]) -> None:
+    """A repository file or folder to a path in the staged folder, leaving out what .dockerignore excludes."""
+    if not source.exists():
+        sys.exit(f"the Dockerfile copies {source.relative_to(ROOT).as_posix()}, which does not exist")
+    files = [source] if source.is_file() else sorted(p for p in source.rglob("*") if p.is_file())
+    for path in files:
+        if ignored(path.relative_to(ROOT).as_posix(), patterns):
+            continue
+        destination = target if source.is_file() else target / path.relative_to(source)
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(path, destination)
+
+
+def instructions(text: str) -> list[str]:
+    """The Dockerfile's instructions, continuation lines joined, comments dropped."""
+    result: list[str] = []
+    current = ""
+    for line in text.splitlines():
+        if not current and (not line.strip() or line.lstrip().startswith("#")):
+            continue
+        current += line
+        if line.endswith("\\"):
+            current += "\n"
+            continue
+        result.append(current)
+        current = ""
+    return result
+
+
+class Runtime:
+    """What the staged Dockerfile keeps from the component's own runtime stage."""
+
+    def __init__(self, dockerfile: str) -> None:
+        all_lines = instructions(dockerfile)
+        starts = [i for i, line in enumerate(all_lines) if line.upper().startswith("FROM ")]
+        if len(starts) < 2:
+            sys.exit("the Dockerfile needs a build stage and a runtime stage")
+        # The uv version of the component's own build, installed from the package index rather than its image.
+        uv_image = next((m.group(1) for line in all_lines if (m := UV_IMAGE.match(line))), None)
+        if not uv_image or ":" not in uv_image:
+            sys.exit("the Dockerfile's build stage copies no versioned uv image (ghcr.io/astral-sh/uv:<version>)")
+        self.uv_version = uv_image.rpartition(":")[2]
+        stage = all_lines[starts[-1] :]
+        self.base = stage[0].split()[1]
+        self.system: list[str] = []  # RUN: system packages
+        self.copies: list[tuple[str, str]] = []  # (repository path, destination)
+        self.env: dict[str, str] = {}
+        self.tail: list[str] = []  # USER, EXPOSE, HEALTHCHECK
+        self.cmd: list[str] = []
+        for line in stage[1:]:
+            word, _, rest = line.partition(" ")
+            word = word.upper()
+            if word == "RUN":
+                self.system.append(line)
+            elif word == "COPY":
+                self._copy(rest.split())
+            elif word == "ENV":
+                for pair in rest.split():
+                    key, _, value = pair.partition("=")
+                    self.env[key] = value
+            elif word in ("USER", "EXPOSE", "HEALTHCHECK"):
+                self.tail.append(line)
+            elif word in ("CMD", "ENTRYPOINT"):
+                self.cmd = json.loads(rest)
+
+    def _copy(self, words: list[str]) -> None:
+        flags = [w for w in words if w.startswith("--")]
+        *sources, destination = [w for w in words if not w.startswith("--")]
+        build = any(f == "--from=build" for f in flags)
+        for source in sources:
+            if build and source.rstrip("/") == f"{BUILD_DIR}/.venv":
+                continue  # replaced by installing from pyproject.toml
+            # The build stage copied the repository to /app, so /app/<path> is the repository's <path>.
+            repo = source.removeprefix(f"{BUILD_DIR}/") if build else source
+            self.copies.append((repo.rstrip("/"), destination.rstrip("/")))
+
+
+LAUNCHER = '''"""Starts {name}: its source and libraries are next to this file, in /app."""
+
+from {module} import {function}
+
+if __name__ == "__main__":
+    raise SystemExit({function}())
+'''
+
+
+def entry_point(cmd: list[str], scripts: dict[str, str]) -> tuple[str, str, list[str]]:
+    """The module and function a Dockerfile's CMD runs, and its arguments: a console script (`module:function`) or
+    `python -m <package>` (its __main__.main). ("", "", []) for anything else."""
+    if cmd and cmd[0] in scripts:
+        module, _, function = scripts[cmd[0]].partition(":")
+        return module, function, cmd[1:]
+    if len(cmd) >= 3 and cmd[0] in ("python", "python3") and cmd[1] == "-m":
+        return f"{cmd[2]}.__main__", "main", cmd[3:]
+    return "", "", []
+
+
+def stage(component: Path, commit: str, folder: Path) -> Path:
+    """Agents: the folder is the image's /, with pyproject.toml beside app/, which holds the source and agent_app.py.
+    Other components: the folder is /app itself, with main.py beside the source. Either way the source and its
+    launcher are in /app, where the component's own Dockerfile put its files, so no path in it changes."""
+    source = component.relative_to(ROOT).as_posix()
+    agent = source.startswith(AGENT_FOLDERS)
+    root, code = ("/", folder / "app") if agent else (CODE_DIR, folder)
+    launcher = "agent_app.py" if agent else "main.py"
+    runtime = Runtime((component / "Dockerfile").read_text(encoding="utf-8"))
+    project = pyproject(component)["project"]
+    module, function, arguments = entry_point(runtime.cmd, project.get("scripts", {}))
+    if not module:
+        sys.exit(f"{source}/Dockerfile's CMD is neither a console script nor `python -m`: {runtime.cmd}")
+    patterns = dockerignore()
+    if folder.exists():
+        shutil.rmtree(folder)
+    code.mkdir(parents=True)
+
+    for path in workspace_packages(project["name"]):
+        for package in source_packages(ROOT / path):
+            shutil.copytree(package, code / package.name, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+    for repo, destination in runtime.copies:
+        if not destination.startswith(CODE_DIR + "/"):
+            sys.exit(f"{source}/Dockerfile copies {repo} to {destination}, outside {CODE_DIR}")
+        copy_into(ROOT / repo, code / destination.removeprefix(CODE_DIR + "/"), patterns)
+
+    requirements = run(
+        shutil.which("uv") or "uv",
+        *("export", "--package", project["name"], "--no-dev", "--no-hashes", "--no-emit-workspace", "--frozen"),
+        *("--no-header", "--no-annotate"),
+    ).splitlines()
+    dependencies = "".join(f"    {json.dumps(r.strip())},\n" for r in requirements if r.strip())
+    (folder / "pyproject.toml").write_text(
+        f"# Staged by tools/stage_build.py from {source} (commit {commit}): the third-party dependencies, pinned\n"
+        f"# from uv.lock. The source runs as it is, started by {launcher}; this project is never built.\n"
+        "[project]\n"
+        f'name = "{project["name"]}"\n'
+        f'version = "{project["version"]}"\n'
+        f'requires-python = "{project.get("requires-python", ">=3.12")}"\n'
+        f"dependencies = [\n{dependencies}]\n",
+        encoding="utf-8",
+    )
+
+    text = LAUNCHER.format(name=component.name, module=module, function=function)
+    (code / launcher).write_text(text, encoding="utf-8")
+    base = root.rstrip("/")
+    command = ["python", f"{CODE_DIR}/{launcher}", *arguments]
+    env = {k: v for k, v in runtime.env.items() if not (k == "PATH" and ".venv" in v)}
+
+    lines = [
+        f"# Self-contained build of {component.name}, staged by tools/stage_build.py from {source}/Dockerfile",
+        f"# (commit {commit}). Build context: this folder, which is {root} in the image (source in {CODE_DIR}):",
+        f"#   docker build -t {project['name']} .",
+        f"FROM {runtime.base}",
+        *runtime.system,
+        f"WORKDIR {CODE_DIR}",
+        f"COPY . {root}",
+        "# The Python package index: PyPI, or the environment's private index that mirrors it.",
+        f"ARG PYTHON_INDEX_URL={DEFAULT_INDEX}",
+        "RUN PIP_INDEX_URL=$PYTHON_INDEX_URL pip install --no-cache-dir --root-user-action=ignore "
+        f"uv=={runtime.uv_version} \\",
+        f"    && UV_DEFAULT_INDEX=$PYTHON_INDEX_URL uv pip install --system --no-cache --compile-bytecode "
+        f"-r {base}/pyproject.toml \\",
+        "    && pip uninstall --yes --root-user-action=ignore uv",
+        *([f"ENV {' '.join(f'{k}={v}' for k, v in env.items())}"] if env else []),
+        *runtime.tail,
+        f"ENTRYPOINT {json.dumps(command)}",
+    ]
+    (folder / "Dockerfile").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    if (component / "README.md").is_file():  # reference only: kept out of the image
+        shutil.copy2(component / "README.md", folder / "README.md")
+    (folder / ".dockerignore").write_text("Dockerfile\n.dockerignore\nREADME.md\n**/__pycache__\n", encoding="utf-8")
+    return folder
+
+
+def copy_as_is(component: Path, folder: Path) -> Path:
+    """A component that already builds from its own folder, copied unchanged: every file git sees there (tracked, or
+    new and not ignored), so local output such as node_modules/ and .next/ stays out."""
+    if folder.exists():
+        shutil.rmtree(folder)
+    source = component.relative_to(ROOT).as_posix()
+    for rel in run("git", "ls-files", "--cached", "--others", "--exclude-standard", "--", source).splitlines():
+        path = ROOT / rel
+        if path.is_file():  # a tracked file deleted in the working tree is left out
+            target = folder / Path(rel).relative_to(source)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(path, target)
+    return folder
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("components", nargs="*", type=Path, help="component folders, such as a2a_router")
+    parser.add_argument("--all", action="store_true", help="every Python component with a Dockerfile")
+    parser.add_argument("--out", type=Path, help="where agentic-sdlc-<commit>/ is written; default: .build")
+    parser.add_argument("--allow-dirty", action="store_true", help="stage uncommitted code (tests only)")
+    args = parser.parse_args(argv)
+
+    known = all_components() + [ROOT / c for c in AS_IS]
+    if args.all:
+        components = known
+    else:
+        components = [c if c.is_absolute() else (ROOT / c).resolve() for c in args.components]
+        if not components or any(c not in known for c in components):
+            names = ", ".join(c.relative_to(ROOT).as_posix() for c in known)
+            sys.exit(f"give component folders or --all; components with a Dockerfile: {names}")
+    commit = require_clean(args.allow_dirty)
+    parent = (args.out.resolve() if args.out else ROOT / ".build") / f"agentic-sdlc-{commit}"
+    for component in components:
+        folder = parent / component.name
+        if component.relative_to(ROOT).as_posix() in AS_IS:
+            copy_as_is(component, folder)
+        else:
+            stage(component, commit, folder)
+        print(f"{component.relative_to(ROOT).as_posix()}: staged {folder}")
+    shutil.copy2(ROOT / "README.md", parent / "README.md")  # the repository's README, for reference
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -30,4 +30,4 @@
 * [Observability](non-functional/index.md#observability) - 3
 * [Reliability](non-functional/index.md#reliability) - 2
 * [Performance](non-functional/index.md#performance) - 1
-* [Operability](non-functional/index.md#operability) - 3
+* [Operability](non-functional/index.md#operability) - 4
