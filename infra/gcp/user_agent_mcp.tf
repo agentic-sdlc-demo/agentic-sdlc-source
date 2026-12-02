@@ -104,7 +104,12 @@ resource "google_cloud_run_v2_service" "user_agent_mcp" {
         }
       }
 
+      # Cloud Storage FUSE mounts can take 15-20 s before the app starts (docs/gcp-deployment.md, Known issues):
+      # allow up to 2 minutes instead of the default 30 s.
       startup_probe {
+        period_seconds    = 10
+        timeout_seconds   = 3
+        failure_threshold = 12
         http_get {
           path = "/healthz"
         }

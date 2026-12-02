@@ -350,7 +350,6 @@ function ArtifactPickerModal() {
     artifactComments,
     attachedArtifact,
     setAttachedArtifact,
-    activeSessionArtifact,
     activeChatId,
   } = useWorkspace();
   const [query, setQuery] = useState("");
@@ -408,16 +407,7 @@ function ArtifactPickerModal() {
           Select one document for this session. Any saved comments inside it will be included automatically.
         </p>
 
-        {activeSessionArtifact ? (
-          <div className="comment-picker-empty">
-            <DocumentIcon size={22} className="empty-icon" />
-            <strong>Artifact already used in this session</strong>
-            <p>
-              <strong>{activeSessionArtifact}</strong> was already attached in this session. Start a
-              new chat to attach a different artifact.
-            </p>
-          </div>
-        ) : artifacts.length === 0 ? (
+        {artifacts.length === 0 ? (
           <div className="comment-picker-empty">
             <DocumentIcon size={22} className="empty-icon" />
             <strong>No artifacts available</strong>

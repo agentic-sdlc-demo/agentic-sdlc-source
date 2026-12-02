@@ -231,8 +231,9 @@ Seen on 2026-12-01 deploying user-agent-mcp `d96d9e30e611`.
   ```
   Then check `status.latestReadyRevisionName` and the traffic. Afterwards Terraform shows a harmless drift
   (`client = "gcloud"`, `client_version`), which the next apply to that service clears.
-- **Not done yet:** a lasting fix would make the startup probe more tolerant (more failures allowed, or a longer
-  initial delay) in `infra/gcp/user_agent_mcp.tf`, through a reviewed plan and apply.
+- **Fixed on 2026-12-02:** user_agent_mcp and event_agent_mcp, the two services with Cloud Storage mounts, now allow
+  their startup probe 12 failures 10 s apart with a 3 s timeout, about 2 minutes instead of 30 s
+  (`infra/gcp/user_agent_mcp.tf`, `infra/gcp/events.tf`). The workaround stays for a mount slower than that.
 
 ## Rolling back
 
