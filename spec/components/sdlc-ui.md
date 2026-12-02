@@ -25,9 +25,10 @@ UI:
 - Run history: the user's own runs, from every surface; team visibility is considered later.
 - Inbox: human tasks (approvals, reviews, missing inputs) of the user's own runs.
 - Artifacts: browse, preview and download what runs produced. The user may comment on a selection or lines of an
-  artifact and attach one artifact per chat; the next message sent in that chat carries the artifact's name and all
-  its comments to user_agent, which reads the artifact itself with `artifact_read`. Comments wait in the browser
-  until then and are cleared from it once sent.
+  artifact and attach one artifact to a new chat before it starts (not to a running one); the chat's first message
+  carries the artifact's name and all its comments to user_agent, which reads the artifact itself with
+  `artifact_read`. Comments wait in the browser until then and are cleared from it once sent. The artifact picker
+  links each artifact to its comments (`/artifacts?artifact=<name>&comments=1`).
 - Chat: a workspace with the user's chats (searchable, starred), starter prompts for the chosen team scope, a
   summary of the user's connections, and a light or dark theme. A starter is offered only when the user's effective
   access in that scope has every tool its workflow starts from; while the access is unknown, none is. A chat

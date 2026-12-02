@@ -9,7 +9,6 @@ import {
 } from "@copilotkit/react-core/v2";
 import { type ComponentProps, createContext, useContext } from "react";
 
-import { TerminalIcon } from "@/components/Icons";
 import { formatTeamLabel, useWorkspace } from "@/components/WorkspaceContext";
 import { RunClock, type TurnMarks, turnMarks } from "@/lib/timing";
 
@@ -33,10 +32,24 @@ export function clockFor(chatId: string): RunClock {
   return clock;
 }
 
+// The prompt as a plain bubble, without CopilotKit's copy and edit toolbar.
+function EmptyUserToolbar() {
+  return null;
+}
+
+function FigmaUserMessageBubble({ content }: { content: string }) {
+  return <div className="figma-user-bubble-content">{content}</div>;
+}
+
 function FigmaUserMessage(props: UserProps) {
   return (
     <div className="figma-user-row">
-      <CopilotChatUserMessage {...props} className="figma-user-bubble" />
+      <CopilotChatUserMessage
+        {...props}
+        className="figma-user-bubble"
+        messageRenderer={FigmaUserMessageBubble}
+        toolbar={EmptyUserToolbar}
+      />
     </div>
   );
 }
@@ -48,24 +61,15 @@ function TimedAssistant(props: AssistantProps) {
   const label = timings && id ? timings.clock.label(id, timings.last.has(id)) : "";
   const showHeader = !timings || !id || timings.firstOfTurn.has(id);
   const working = timings ? timings.running && id === timings.latestFirst : Boolean(props.isRunning);
+  const statusText = working ? (selectedTeam ? `Working with ${formatTeamLabel(selectedTeam)}` : "Working…") : label;
 
   return (
     <div className="timed figma-assistant-turn">
-      {showHeader && (
+      {showHeader && statusText && (
         <div className="assistant-head">
-          <span className="assistant-avatar" aria-hidden="true">
-            <TerminalIcon size={13} />
+          <span className="assistant-sub" title={working ? undefined : "Time after your message"}>
+            {statusText}
           </span>
-          <strong>Agentic</strong>
-          {working ? (
-            <span className="assistant-sub">
-              · {selectedTeam ? `Working with ${formatTeamLabel(selectedTeam)}` : "Working…"}
-            </span>
-          ) : label ? (
-            <span className="assistant-sub" title="Time after your message">
-              · {label}
-            </span>
-          ) : null}
         </div>
       )}
       <CopilotChatAssistantMessage {...props} />

@@ -1,6 +1,16 @@
 "use client";
 
-import { type KeyboardEvent, type MouseEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import {
+  type KeyboardEvent,
+  type MouseEvent,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import Markdown from "react-markdown";
 
 import {
@@ -49,7 +59,20 @@ type CommentDraft = {
 };
 
 // The user's own artifacts (FR-ART-001, FR-ART-002), read through user_agent_mcp as the signed-in user.
+// `?artifact=<name>` opens that artifact; `&comments=1` also opens its comments drawer.
 export default function ArtifactsPage() {
+  // useSearchParams needs a Suspense boundary for the static build.
+  return (
+    <Suspense fallback={null}>
+      <ArtifactsPageContent />
+    </Suspense>
+  );
+}
+
+function ArtifactsPageContent() {
+  const searchParams = useSearchParams();
+  const requestedArtifact = searchParams.get("artifact");
+  const requestedComments = searchParams.get("comments") === "1" || searchParams.get("comments") === "true";
   const {
     artifactComments,
     addArtifactComment,
@@ -73,6 +96,10 @@ export default function ArtifactsPage() {
   const [editNoteText, setEditNoteText] = useState("");
   const [anchorLine, setAnchorLine] = useState<number | null>(null);
   const [focusedCommentId, setFocusedCommentId] = useState<string | null>(null);
+  const [loadingArtifact, setLoadingArtifact] = useState<string | null>(requestedArtifact);
+  // The artifact being shown or loaded, and the latest view request: a slower, older response is dropped.
+  const activeArtifactRef = useRef<string | null>(null);
+  const viewReqRef = useRef(0);
 
   const readerBodyRef = useRef<HTMLDivElement>(null);
   const docContentRef = useRef<HTMLDivElement>(null);
@@ -99,6 +126,8 @@ export default function ArtifactsPage() {
     }
     return map;
   }, [artifactComments]);
+  const commentsByArtifactRef = useRef(commentsByArtifact);
+  commentsByArtifactRef.current = commentsByArtifact;
 
   const openComments = useMemo(
     () => (open ? commentsByArtifact.get(open.name) ?? [] : []),
@@ -126,10 +155,15 @@ export default function ArtifactsPage() {
   const isMarkdown = open?.content_type === "text/markdown";
   const effectiveMode: "preview" | "lines" = isMarkdown ? viewMode : "lines";
 
-  const view = async (name: string) => {
+  const view = useCallback(async (name: string, options?: { openCommentsDrawer?: boolean; fromUrl?: boolean }) => {
+    const reqId = ++viewReqRef.current;
+    activeArtifactRef.current = name;
+    setLoadingArtifact(name);
     try {
       const doc = await api<Read>(`/api/artifacts/${encodeURIComponent(name)}`);
+      if (reqId !== viewReqRef.current) return;
       setOpen(doc);
+      setLoadingArtifact(null);
       setViewMode(doc.content_type === "text/markdown" ? "preview" : "lines");
       setFloatingSel(null);
       setDraft(null);
@@ -138,11 +172,29 @@ export default function ArtifactsPage() {
       setEditNoteText("");
       setAnchorLine(null);
       setFocusedCommentId(null);
-      setCommentsOpen((commentsByArtifact.get(doc.name)?.length ?? 0) > 0);
+      setCommentsOpen(
+        options?.openCommentsDrawer ?? (commentsByArtifactRef.current.get(doc.name)?.length ?? 0) > 0,
+      );
+      if (!options?.fromUrl) {
+        window.history.replaceState(null, "", `/artifacts?artifact=${encodeURIComponent(doc.name)}`);
+      }
     } catch (e) {
+      if (reqId !== viewReqRef.current) return;
+      activeArtifactRef.current = null;
+      setLoadingArtifact(null);
       setError((e as Error).message);
     }
-  };
+  }, []);
+
+  // Open the artifact named in the URL (the artifact picker's Comments link, a shared link, back and forward).
+  useEffect(() => {
+    if (!requestedArtifact) return;
+    if (activeArtifactRef.current === requestedArtifact) {
+      if (requestedComments) setCommentsOpen(true);
+      return;
+    }
+    void view(requestedArtifact, { openCommentsDrawer: requestedComments ? true : undefined, fromUrl: true });
+  }, [requestedArtifact, requestedComments, view]);
 
   const remove = async (name: string) => {
     if (!window.confirm(`Delete ${name}?`)) return;
@@ -150,7 +202,10 @@ export default function ArtifactsPage() {
       setError(e.message),
     );
     clearArtifactCommentsFor(name);
-    if (open?.name === name) {
+    if (open?.name === name || activeArtifactRef.current === name) {
+      activeArtifactRef.current = null;
+      setLoadingArtifact(null);
+      window.history.replaceState(null, "", "/artifacts");
       setOpen(null);
       setDraft(null);
       setEditingCommentId(null);
@@ -387,7 +442,7 @@ export default function ArtifactsPage() {
             <ul className="artifacts-list">
               {items.map((a) => {
                 const cCount = commentsByArtifact.get(a.name)?.length ?? 0;
-                const active = open?.name === a.name;
+                const active = open?.name === a.name || loadingArtifact === a.name;
                 const metaParts: string[] = [];
                 if (a.created_at) metaParts.push(formatWhen(a.created_at));
                 if (cCount > 0) metaParts.push(`${cCount} comment${cCount === 1 ? "" : "s"}`);
@@ -765,6 +820,14 @@ export default function ArtifactsPage() {
                   </aside>
                 )}
               </div>
+            </div>
+          ) : loadingArtifact ? (
+            <div className="artifacts-empty-hero">
+              <div className="hero-emblem" aria-hidden="true">
+                <DocumentIcon size={26} />
+              </div>
+              <h2>Opening {loadingArtifact}…</h2>
+              <p>Loading document and comments.</p>
             </div>
           ) : (
             <div className="artifacts-empty-hero">

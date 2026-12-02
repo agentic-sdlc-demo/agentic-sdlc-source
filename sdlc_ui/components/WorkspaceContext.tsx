@@ -411,6 +411,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     (id: string | null) => {
       setActiveChatId(id);
       setAttachedArtifact(null);
+      setArtifactModalOpen(false);
       setMobileSidebarOpen(false);
       if (id) {
         const found = chats.find((c) => c.id === id);

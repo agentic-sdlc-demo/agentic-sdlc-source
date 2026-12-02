@@ -25,11 +25,7 @@ import {
   UsersIcon,
 } from "@/components/Icons";
 import { formatTeamLabel, useWorkspace } from "@/components/WorkspaceContext";
-import {
-  type AttachedArtifact,
-  buildPromptMessage,
-  commentsForArtifact,
-} from "@/lib/artifactComments";
+import { type AttachedArtifact, buildPromptMessage } from "@/lib/artifactComments";
 import {
   startersFor,
   type StarterIconName,
@@ -65,7 +61,6 @@ export function ChatComposer({
   attachedArtifact = null,
   attachedArtifactCommentCount = 0,
   onOpenArtifactPicker,
-  artifactLockedName = null,
   footerRight,
 }: {
   value: string;
@@ -80,7 +75,6 @@ export function ChatComposer({
   attachedArtifact?: AttachedArtifact | null;
   attachedArtifactCommentCount?: number;
   onOpenArtifactPicker?: () => void;
-  artifactLockedName?: string | null;
   footerRight?: React.ReactNode;
 }) {
   const areaRef = useRef<HTMLTextAreaElement>(null);
@@ -144,33 +138,9 @@ export function ChatComposer({
 
   const compact = !onOpenTeamPicker;
   const hasAttachments = Boolean(selectedStarter);
-  const artifactLocked = Boolean(artifactLockedName);
 
   const actions = (
     <div className="composer-right">
-      {compact && onOpenArtifactPicker && (
-        <button
-          type="button"
-          className={`composer-attach-btn ${attachedArtifact ? "selected" : ""}`}
-          disabled={artifactLocked}
-          onClick={onOpenArtifactPicker}
-          aria-label={
-            artifactLocked
-              ? `Artifact already attached in this session (${artifactLockedName})`
-              : "Attach artifact"
-          }
-          title={
-            artifactLocked
-              ? `Only one artifact per session (already attached: ${artifactLockedName})`
-              : attachedArtifact
-                ? `Attached: ${attachedArtifact.name}`
-                : "Attach artifact"
-          }
-        >
-          <PaperclipIcon size={15} />
-          {attachedArtifact && <span className="composer-attach-count">1</span>}
-        </button>
-      )}
       {isRunning ? (
         <button
           type="button"
@@ -407,12 +377,6 @@ export function FigmaChatView(props: CopilotChatViewProps) {
     activeChatId,
     selectedTeam,
     scopeTools,
-    artifactComments,
-    attachedArtifact,
-    clearAttachedArtifact,
-    activeSessionArtifact,
-    markSessionArtifactUsed,
-    setArtifactModalOpen,
     pendingMessage,
     consumePendingMessage,
     refreshChats,
@@ -432,12 +396,6 @@ export function FigmaChatView(props: CopilotChatViewProps) {
   const selectedStarter = useMemo(
     () => starters.find((s) => s.id === selectedStarterId) ?? null,
     [starters, selectedStarterId],
-  );
-  const effectiveArtifact = activeSessionArtifact ? null : attachedArtifact;
-  const attachedCommentCount = useMemo(
-    () =>
-      effectiveArtifact ? commentsForArtifact(artifactComments, effectiveArtifact.name).length : 0,
-    [artifactComments, effectiveArtifact],
   );
 
   // Auto-submit the first prompt when a user starts typing from the hero screen
@@ -465,12 +423,9 @@ export function FigmaChatView(props: CopilotChatViewProps) {
   }, [messages.length, isRunning]);
 
   const handleSend = (text: string) => {
-    const full = buildPromptMessage(selectedStarter, effectiveArtifact, artifactComments, text);
+    // Artifacts are attached only before a session starts (app/page.tsx), never in a running chat.
+    const full = buildPromptMessage(selectedStarter, null, [], text);
     if (!full) return;
-    if (effectiveArtifact && chatId) {
-      markSessionArtifactUsed(chatId, effectiveArtifact.name);
-      clearAttachedArtifact();
-    }
     setSelectedStarterId(null);
     props.onSubmitMessage?.(full);
     setTimeout(refreshChats, 1500);
@@ -487,10 +442,6 @@ export function FigmaChatView(props: CopilotChatViewProps) {
       team={selectedTeam}
       selectedStarter={selectedStarter}
       onClearStarter={() => setSelectedStarterId(null)}
-      attachedArtifact={effectiveArtifact}
-      attachedArtifactCommentCount={attachedCommentCount}
-      onOpenArtifactPicker={() => setArtifactModalOpen(true)}
-      artifactLockedName={activeSessionArtifact}
     />
   );
 
@@ -525,15 +476,6 @@ export function FigmaChatView(props: CopilotChatViewProps) {
 
           {waitingForFirstChunk && (
             <div className="agent-working-turn">
-              <div className="assistant-head">
-                <span className="assistant-avatar">
-                  <TerminalIcon size={13} />
-                </span>
-                <strong>Agentic</strong>
-                <span className="assistant-sub">
-                  · {selectedTeam ? `Working with ${formatTeamLabel(selectedTeam)}` : "Thinking…"}
-                </span>
-              </div>
               <div className="working-card">
                 <div className="working-card-head">
                   <div>

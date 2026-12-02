@@ -10,6 +10,7 @@ import {
   ChatIcon,
   CheckIcon,
   ChevronDownIcon,
+  CommentIcon,
   DocumentIcon,
   DotsIcon,
   ExternalAiIcon,
@@ -350,6 +351,7 @@ function ArtifactPickerModal() {
     attachedArtifact,
     setAttachedArtifact,
     activeSessionArtifact,
+    activeChatId,
   } = useWorkspace();
   const [query, setQuery] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
@@ -375,7 +377,8 @@ function ArtifactPickerModal() {
     return artifacts.filter((a) => a.name.toLowerCase().includes(q));
   }, [artifacts, query]);
 
-  if (!artifactModalOpen) return null;
+  // Artifacts are attached only before a session starts.
+  if (!artifactModalOpen || activeChatId) return null;
 
   const choose = (artifact: { name: string } | null) => {
     setAttachedArtifact(artifact);
@@ -470,30 +473,41 @@ function ArtifactPickerModal() {
                   const active = attachedArtifact?.name === artifact.name;
                   const cCount = commentCounts.get(artifact.name) ?? 0;
                   return (
-                    <button
-                      type="button"
-                      key={artifact.name}
-                      className={`team-option ${active ? "selected" : ""}`}
-                      onClick={() => choose({ name: artifact.name })}
-                    >
-                      <span className="team-option-icon">
-                        <DocumentIcon size={16} />
-                      </span>
-                      <span className="team-option-body">
-                        <strong>{artifact.name}</strong>
-                        <span>
-                          {cCount > 0
-                            ? `${cCount} ${cCount === 1 ? "comment" : "comments"} · included automatically`
-                            : "No comments"}
-                          {artifact.created_at ? ` · ${formatWhen(artifact.created_at)}` : ""}
+                    <div key={artifact.name} className={`artifact-picker-row ${active ? "selected" : ""}`}>
+                      <button
+                        type="button"
+                        className="artifact-picker-select"
+                        onClick={() => choose({ name: artifact.name })}
+                      >
+                        <span className="team-option-icon">
+                          <DocumentIcon size={16} />
                         </span>
-                      </span>
+                        <span className="team-option-body">
+                          <strong>{artifact.name}</strong>
+                          <span>
+                            {cCount > 0
+                              ? `${cCount} ${cCount === 1 ? "comment" : "comments"} · included automatically`
+                              : "No comments"}
+                            {artifact.created_at ? ` · ${formatWhen(artifact.created_at)}` : ""}
+                          </span>
+                        </span>
+                      </button>
+                      <Link
+                        href={`/artifacts?artifact=${encodeURIComponent(artifact.name)}&comments=1`}
+                        className="artifact-picker-comments-btn"
+                        onClick={() => setArtifactModalOpen(false)}
+                        title={`Open ${artifact.name} comments`}
+                        aria-label={`Open comments for ${artifact.name}`}
+                      >
+                        <CommentIcon size={13} />
+                        <span>Comments</span>
+                      </Link>
                       {active && (
                         <span className="team-option-check">
                           <CheckIcon size={16} />
                         </span>
                       )}
-                    </button>
+                    </div>
                   );
                 })
               )}
@@ -501,7 +515,7 @@ function ArtifactPickerModal() {
           </>
         )}
 
-        <p className="modal-footnote">Only one artifact can be attached per session.</p>
+        <p className="modal-footnote">Only one artifact can be attached, before starting a session.</p>
       </div>
     </div>
   );

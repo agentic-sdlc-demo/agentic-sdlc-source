@@ -1,5 +1,7 @@
 ## 2026-12-02
 
+* [sdlc_ui](components/sdlc-ui.md): an artifact is attached only to a new chat, before it starts; the artifact picker
+  links each artifact to its comments on the Artifacts page.
 * **Proposed**: [DEC-0025](decisions/DEC-0025.md), self-contained build packages for deploying in a regulated
   environment without direct access to the repository. New requirement
   [NFR-OPS-004](requirements/non-functional/NFR-OPS-004.md) and component
