@@ -23,9 +23,3 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/a2a_router"]
-
-[tool.uv.sources]
-sdlc-identity = { workspace = true }
-sdlc-config-store = { workspace = true }
-sdlc-logging = { workspace = true }
-sdlc-adk = { workspace = true }
