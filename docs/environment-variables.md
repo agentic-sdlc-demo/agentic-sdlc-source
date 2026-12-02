@@ -161,7 +161,7 @@ Set by [deploy.py](../interactive_agents/user_agent/deploy.py) from its flags an
 | `artifact_retention_days`, `subnet_cidr` | Lifecycle of `artifacts/`, `events/`, `a2a/` (7 days); the platform subnet |
 | `user_agent_mcp_image`, `user_agent_mcp_ingress` | Image; ingress (all until sdlc_ui is the only caller) |
 | `sdlc_ui_image`, `sdlc_ui_url`, `sdlc_ui_users`, `sdlc_ui_testers` | sdlc_ui; who passes IAP; who may impersonate it for testing |
-| `iap_oauth_client_id`, `iap_oauth_client_secret` | IAP's own OAuth client (secret via `TF_VAR_iap_oauth_client_secret`) |
+| `iap_oauth_client_id` | IAP's own OAuth client (its secret: Secret Manager `iap-oauth-client-secret`) |
 | `agent_engine` | user_agent's engine resource name |
 | `event_agent_mcp_image`, `event_agent_mcp_ingress`, `code_workspace_image` | Unattended runs' MCP server and job |
 | `event_gateway_image`, `event_agent_engine` | The gateway (and the event runner job) and ci_workflow_agent's engine |

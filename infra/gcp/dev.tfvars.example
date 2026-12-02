@@ -19,7 +19,7 @@ knowledge_refreshers = [] # ["user:you@example.test"]
 agent_engine  = "" # projects/<number>/locations/europe-west3/reasoningEngines/<id>
 sdlc_ui_image = "" # europe-west3-docker.pkg.dev/<project>/sdlc-dev/sdlc-ui:<commit>
 sdlc_ui_users = [] # ["user:you@example.test"] or ["domain:example.test"]
-# IAP's own OAuth client when users are outside the project's organisation (secret: TF_VAR_iap_oauth_client_secret).
+# IAP's own OAuth client when users are outside the project's organisation (its secret: Secret Manager sdlc-dev-iap-oauth-client-secret, added first).
 iap_oauth_client_id = ""
 
 # Phase 5: unattended runs (DEC-0015, DEC-0019). Images first, then the event agents' engine

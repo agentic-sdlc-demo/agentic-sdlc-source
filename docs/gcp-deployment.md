@@ -65,7 +65,8 @@ Every `apply` is reviewed as a plan first; apply the saved plan file so what run
 
 ## 2. Secrets
 
-Terraform creates the containers only, so no secret value is ever in its state. Add each value by hand:
+Terraform creates the containers only; add each value by hand. Only `iap-oauth-client-secret` is read by Terraform
+itself, so its value is in the state.
 
 ```sh
 printf '%s' "$VALUE" | gcloud secrets versions add sdlc-dev-<name> --data-file=-
@@ -75,6 +76,7 @@ printf '%s' "$VALUE" | gcloud secrets versions add sdlc-dev-<name> --data-file=-
 |---|---|---|
 | `data-encryption-key` | 32 random bytes, base64 (`python -c "import base64,os;print(base64.b64encode(os.urandom(32)).decode())"`) | user_agent_mcp |
 | `sdlc-ui-oauth-client`, `sdlc-ui-cookie-key` | Reserved for sdlc_ui's own sign-in | sdlc_ui |
+| `iap-oauth-client-secret` | The secret of IAP's own OAuth client (`iap_oauth_client_id`); add it before setting that variable | Terraform (IAP settings) |
 | `webhook-github` (and `-bitbucket`, `-jira`) | The webhook's shared secret, also set on the provider's webhook | event_gateway |
 | `system-pat-github` (and `-bitbucket`) | The machine user's token: contents and pull requests read/write on the teams' repositories | event_agent_mcp, code_workspace, event_gateway |
 | `system-pat-jira` | The system Jira account's API token (classic, unscoped; its email is `machine_users.jira_cloud`) | event_agent_mcp |
@@ -178,8 +180,8 @@ The first time, set `knowledge_search_image` to the image it built and apply (st
 ## 8. Surfaces
 
 - **sdlc_ui**: users and groups in `sdlc_ui_users` pass IAP; each must also be in `users.yaml` with an allowed
-  domain. For users outside the project's organisation, set `iap_oauth_client_id` (secret through
-  `TF_VAR_iap_oauth_client_secret`).
+  domain. For users outside the project's organisation, add the client's secret to
+  `sdlc-dev-iap-oauth-client-secret`, then set `iap_oauth_client_id`.
 - **Gemini Enterprise**: register an A2A agent with the card at `terraform output -raw a2a_router_url` +
   `/.well-known/agent-card.json` and an OAuth client; put the client ID under `identity.clients.gemini_enterprise`
   and publish the configuration.

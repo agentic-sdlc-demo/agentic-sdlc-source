@@ -80,16 +80,9 @@ variable "sdlc_ui_users" {
 }
 
 variable "iap_oauth_client_id" {
-  description = "IAP's own OAuth client, for users outside the project's organisation. Empty: the Google-managed client."
+  description = "IAP's own OAuth client, for users outside the project's organisation; its secret is in Secret Manager (iap-oauth-client-secret). Empty: the Google-managed client."
   type        = string
   default     = ""
-}
-
-variable "iap_oauth_client_secret" {
-  description = "The secret of iap_oauth_client_id (kept in state)."
-  type        = string
-  default     = ""
-  sensitive   = true
 }
 
 variable "event_agent_mcp_image" {

@@ -109,7 +109,14 @@ resource "google_iap_web_cloud_run_service_iam_member" "sdlc_ui_users" {
 
 # IAP signs in with our own OAuth client when one is given: the Google-managed client admits only accounts of
 # the project's own organisation. Its redirect URI is
-# https://iap.googleapis.com/v1/oauth/clientIds/<client id>:handleRedirect. The secret ends up in state.
+# https://iap.googleapis.com/v1/oauth/clientIds/<client id>:handleRedirect. Its secret is the latest version of
+# the iap-oauth-client-secret secret, which must exist before iap_oauth_client_id is set; it ends up in state.
+data "google_secret_manager_secret_version" "iap_oauth_client" {
+  count   = local.sdlc_ui_on && var.iap_oauth_client_id != "" ? 1 : 0
+  project = var.project_id
+  secret  = google_secret_manager_secret.platform["iap-oauth-client-secret"].secret_id
+}
+
 resource "google_iap_settings" "sdlc_ui" {
   count = local.sdlc_ui_on && var.iap_oauth_client_id != "" ? 1 : 0
   name  = "projects/${data.google_project.this.number}/iap_web/cloud_run-${var.region}/services/${local.sdlc_ui_name}"
@@ -117,7 +124,7 @@ resource "google_iap_settings" "sdlc_ui" {
   access_settings {
     oauth_settings {
       client_id     = var.iap_oauth_client_id
-      client_secret = var.iap_oauth_client_secret
+      client_secret = data.google_secret_manager_secret_version.iap_oauth_client[0].secret_data
     }
   }
 
