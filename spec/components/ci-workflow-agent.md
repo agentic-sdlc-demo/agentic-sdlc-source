@@ -91,3 +91,9 @@ Picks up the work once a person merges a feature's pull request into main: imple
   the findings at or above the team's `jira_min_severity` and gives them to the implementer, as data, under
   *Review findings*; its result lists each as addressed or not. With no feedback and no findings it stops
   (`nothing_to_revise`).
+- [DEC-0024](../decisions/DEC-0024.md) (**proposed**, built ahead of acceptance for review): a revision's first step
+  also reads the pull request's CI checks (`pull_request_checks`) into the brief, under *CI checks*. An after-tool
+  callback records each `workspace_run` (the change set's paths, pushed, commit, built, ok, the failed step), and the
+  result counts a finding as addressed only when a push of the revision backs it: never for the pull request's title
+  or description, never without a push, and, for a finding that names a file, only when that file was pushed. The
+  result also carries `build`, the last `workspace_run`'s outcome.

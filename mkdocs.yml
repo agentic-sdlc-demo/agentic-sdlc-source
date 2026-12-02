@@ -264,6 +264,7 @@ nav:
       - "DEC-0021 A revision of an implementation addresses the agents' open review findings": decisions/DEC-0021.md
       - "DEC-0022 Knowledge reached by tags: tagged records, a tag-filtering knowledge MCP server behind user_agent_mcp, a knowledge-lookup skill, the graph lookup fixed": decisions/DEC-0022.md
       - "DEC-0023 Skills load on demand: agents start with skill metadata only; teams add skills of their own, loaded in the team's context": decisions/DEC-0023.md
+      - "DEC-0024 A revision sees its pull request's CI and reports only what it pushed": decisions/DEC-0024.md
   - Traceability: traceability.md
   - Change log: log.md
   - Docs:

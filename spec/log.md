@@ -1,5 +1,12 @@
 ## 2026-12-02
 
+* **Proposed**: [DEC-0024](decisions/DEC-0024.md), a revision sees its pull request's CI and reports only what it
+  pushed (FR-SDLC-006), after the revisions of `app-source#7` on 2026-12-01 worked around a failing check without
+  seeing it and reported a title change no revision can make. Built in ci_workflow_agent and the `implementation`
+  skill ahead of acceptance; ci-workflow-agent concept and FR-SDLC-006 note it.
+* **Update**: development configuration `b8fc6d6cf05cbd34` active: `app-source` declares its `workspace` commands
+  (`npm ci`, `npm run build`, `npm test`), so the Code Workspace builds and tests its changes before pushing.
+
 * **Update**: sdlc_ui sends no telemetry to CopilotKit (NFR-SEC-005): `instrumentation.ts` turns CopilotKit's
   usage telemetry off when a server instance starts, in every environment, and the runtime tells the browser code.
   sdlc_ui concept updated (BFF).
