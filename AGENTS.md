@@ -96,7 +96,12 @@ Conventions: [spec/conventions.md](spec/conventions.md). Start at [spec/index.md
 
 - Each deployable component lives in its own root folder (`sdlc_ui/`, `mcp_servers/user_agent_mcp/`,
   `mcp_servers/event_agent_mcp/`, `a2a_router/`, `interactive_agents/`, `event_based_agents/`, `knowledge_search/`, `knowledge_ingest/`, `event_gateway/`, `code_workspace/`, `config/`, `infra/`; shared libraries in
-  `libs/`) and builds and tests from that folder alone. No imports from another component's folder.
+  `libs/`). No imports from another component's folder; code shared between components goes in a library.
+- Python components and libraries are members of one uv workspace (root `pyproject.toml`, one root `uv.lock`;
+  add each new one to `members` and `[tool.uv.sources]` there). A component declares the `sdlc-*` libraries it
+  uses as plain dependencies. Its image builds from the repository root
+  (`docker build -f <component>/Dockerfile .`) with `uv sync --frozen --no-dev --no-editable --package <name>`.
+  `sdlc_ui` builds from its own folder.
 - Every dependent service URL is an environment variable, listed in the component's README.
 - Local testing uses Docker Compose with environment-variable profiles; any component can point at the
   development Google Cloud environment instead of a local container.
