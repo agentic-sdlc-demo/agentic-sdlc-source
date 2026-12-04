@@ -503,6 +503,17 @@ def simulate(client, number=5, team="payments", subscription="ci_implement", hea
     return client.post("/simulate", json={**body, **form}, headers=headers or as_user())
 
 
+def test_each_review_of_an_open_pull_request_can_be_simulated_once(env):
+    client, queue, *_ = env
+    security = simulate(client, number=11, subscription="ci_security_review", repository="org/payments")
+    quality = simulate(client, number=11, subscription="ci_quality_review", repository="org/payments")
+    assert security.status_code == 202 and quality.status_code == 202, quality.text
+    assert len(queue.jobs("ci_security_review")) == 1 and len(queue.jobs("ci_quality_review")) == 1
+    again = simulate(client, number=11, subscription="ci_quality_review", repository="org/payments")
+    assert again.status_code == 200 and again.json()["duplicate"] is True
+    assert len(queue.jobs("ci_quality_review")) == 1
+
+
 def test_the_events_page_offers_only_the_teams_simulation_allows_and_the_user_is_in(env):
     client, *_ = env
     offered = client.get("/simulate", headers=as_user()).json()

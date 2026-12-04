@@ -27,6 +27,7 @@ secrets never are.
 import asyncio
 import re
 import time
+from dataclasses import replace
 from typing import Any
 
 from a2a.server.request_handlers import DefaultRequestHandler
@@ -46,7 +47,7 @@ from starlette.routing import Route
 from event_gateway import requests as a2a
 from event_gateway.runs import Credentials, InlineQueue, JobQueue, Queue, Runner, task_id
 from event_gateway.settings import Settings
-from event_gateway.simulate import Refused, build_event, options, simulating_user, why_not
+from event_gateway.simulate import Refused, build_event, delivery_id, options, simulating_user, why_not
 from event_gateway.simulate import allowed_teams as simulation_teams
 from event_gateway.store import DirStore, EventStore, GcsStore
 from event_gateway.triage import GITHUB, Event, Match, github_event, matches, run_name, verify_github
@@ -351,6 +352,9 @@ class Gateway:
         except Refused as exc:
             audit("simulation.refused", reason=exc.code, **fields)
             return JSONResponse({"error": exc.code, "message": exc.message}, exc.status)
+        # One subscription per simulation: its delivery is that subscription's alone, or simulating the security review
+        # of a commit would leave its quality review a duplicate. A webhook and a simulation still start a run once.
+        event = replace(event, delivery_id=delivery_id(event.delivery_id, team, sub_id))
         fields |= event.metadata()
         found = [m for m in matches(bundle.config, event) if m.subscription_id == sub_id and m.team == team]
         if not found:
