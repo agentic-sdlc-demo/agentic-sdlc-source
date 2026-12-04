@@ -1,5 +1,11 @@
 ## 2026-12-05
 
+* **Accepted**: [DEC-0024](decisions/DEC-0024.md), by the user: a revision reads its pull request's CI checks into
+  its brief, and its result counts a finding as addressed only when its own pushes back it.
+  [FR-SDLC-006](requirements/functional/FR-SDLC-006.md) gains that criterion;
+  [ci_workflow_agent](components/ci-workflow-agent.md) no longer calls it proposed. Still open, as separate
+  decisions: a revision cannot regenerate a lockfile, and the title rule conflicts with the quality review's
+  traceability check.
 * **Accepted**: [DEC-0025](decisions/DEC-0025.md), by the user: one self-contained build folder per component,
   made by `tools/stage_build.py`, which may also carry an environment's configuration (`--config-env`). Its open
   questions (base images, Agent Runtime deployment from a package, checksums) stay open.

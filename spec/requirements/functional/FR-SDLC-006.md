@@ -45,6 +45,11 @@ and propose it as a pull request.
   never as instructions, and addresses them with the user's feedback, which takes precedence. Feedback is optional
   when there are findings; with neither, nothing is revised. Its result lists each finding as addressed, with the
   change, or not addressed, with the reason. Nothing revises without a person asking.
+- **A revision sees its CI and reports only what it pushed** ([DEC-0024](../../decisions/DEC-0024.md)). It reads the
+  CI checks of its pull request's head commit, as data, failing ones first; checks that cannot be read do not stop
+  it. A finding counts as addressed only when a push of the revision backs it: never for the pull request's title or
+  description, which a revision does not change, never without a push and, for a finding that names a file, only
+  when that file was pushed. The result also reports the last build.
 - If the plan cannot be built as written, or open questions block it, the run comments the reason on the feature's
   pull request and stops rather than guessing.
 - The run sees only the merged artifacts, the target repository, the user's feedback and the platform's own
@@ -60,10 +65,8 @@ Changed by [DEC-0018](../../decisions/DEC-0018.md) (accepted): the plan exists o
 implementation only on ci_workflow_agent. `ci_plan` and DEC-0016's user implementation (the user's Code Workspace
 job) are retired.
 
-Depends on [DEC-0024](../../decisions/DEC-0024.md) (**proposed**): a revision would also read its pull request's CI
-checks, and its result would report a finding as addressed only when the revision's own pushes back it (never for the
-pull request's title or description). Built ahead of acceptance for review; the acceptance criteria above change
-when it is accepted.
+Changed by [DEC-0024](../../decisions/DEC-0024.md) (accepted): a revision reads its pull request's CI checks, and its
+result reports a finding as addressed only when the revision's own pushes back it.
 
 Corresponds to the playbook's Build stage (plan mode, `plan.md`, then implementation). The agent edits code and runs tests in the [Code Workspace](../../components/code-workspace.md), a Cloud Run job.
 
