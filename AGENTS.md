@@ -86,7 +86,7 @@ Conventions: [spec/conventions.md](spec/conventions.md). Start at [spec/index.md
   Search is an MCP server (knowledge_mcp, internal-only ingress, called only by the MCP servers) that knows no
   configuration and filters plainly by the tags in each query, so ingest and search are replaceable (DEC-0022). The first store is JSONL files that the
   knowledge ingest job (by hand or on a schedule) publishes to the knowledge bucket and Knowledge Search loads from
-  there without a rebuild (DEC-0026, proposed); PostgreSQL is the next upgrade.
+  there without a rebuild (DEC-0026); PostgreSQL is the next upgrade.
 - Telemetry: standard OpenTelemetry, no step transcripts. Audit records: structured JSON with a unique tag in
   the standard Cloud Logging bucket, 30 days.
 - Environments for now: local Docker Compose and the Google Cloud development project.

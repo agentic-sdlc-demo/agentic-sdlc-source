@@ -4,7 +4,7 @@ Ingests the knowledge sources declared in the active configuration into the JSON
 ([Ingest Pipeline](../spec/components/ingest-pipeline.md); FR-KNOW-001, FR-KNOW-003,
 [DEC-0011](../spec/decisions/DEC-0011.md)). In Google Cloud it runs as the Cloud Run job
 `sdlc-dev-knowledge-ingest`, by hand or on its schedule, and publishes each new store to the knowledge bucket,
-where Knowledge Search picks it up ([DEC-0026](../spec/decisions/DEC-0026.md), proposed). It is not a service.
+where Knowledge Search picks it up ([DEC-0026](../spec/decisions/DEC-0026.md)). It is not a service.
 
 ## Architecture
 

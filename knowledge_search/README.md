@@ -60,7 +60,7 @@ source's tags and the implicit `source:<id>` (stamped by ingest).
 cd knowledge_search && uv run pytest
 ```
 
-The image holds no knowledge ([DEC-0026](../spec/decisions/DEC-0026.md), proposed). In Google Cloud the service
+The image holds no knowledge ([DEC-0026](../spec/decisions/DEC-0026.md)). In Google Cloud the service
 loads the store the knowledge bucket's `current.json` names at start-up and checks `current.json` every
 `KNOWLEDGE_REFRESH_SECONDS`; a store that [knowledge_ingest](../knowledge_ingest/README.md) publishes is loaded
 beside the one in use and then replaces it, with no restart. Before the first publish it finds nothing.

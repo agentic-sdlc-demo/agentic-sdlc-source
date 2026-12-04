@@ -1,3 +1,12 @@
+## 2026-12-05
+
+* **Accepted**: [DEC-0026](decisions/DEC-0026.md), by the user, after the ingest job published a new store on
+  development and Knowledge Search loaded it without a restart. [FR-KNOW-001](requirements/functional/FR-KNOW-001.md)
+  gains the criterion: keeping the store in step means running the ingest job; no image is rebuilt.
+  [DEC-0011](decisions/DEC-0011.md) notes the part DEC-0026 supersedes (the store built into the image).
+  [Ingest Pipeline](components/ingest-pipeline.md), [Knowledge Search](components/knowledge-search.md) and
+  [Knowledge Store](components/knowledge-store.md) no longer call it proposed.
+
 ## 2026-12-04
 
 * **Proposed**: [DEC-0026](decisions/DEC-0026.md), knowledge refreshed by an ingest job into the knowledge bucket and

@@ -25,6 +25,11 @@ The system shall ingest every knowledge source declared in configuration, tag ea
 - A private `git` source on GitHub, Bitbucket Cloud or Bitbucket Data Center is read with its token signing in as
   the source declares (`credential_scheme`, `credential_username`) or as its host expects by default ([DEC-0014](../../decisions/DEC-0014.md)).
 
+- Keeping the store in step with its sources means running the ingest job, by hand or on its schedule; it publishes
+  a new store only when every source succeeded, and Knowledge Search loads it without a new image or a restart
+  ([DEC-0026](../../decisions/DEC-0026.md)).
+
 # Notes
 
-For now the knowledge store is JSONL files built into the knowledge search image, so keeping it in step with a source means re-running ingest and deploying a new image.
+For now the knowledge store is JSONL files in the knowledge bucket, published by the ingest job and read by Knowledge
+Search ([DEC-0026](../../decisions/DEC-0026.md)); PostgreSQL is the next upgrade.

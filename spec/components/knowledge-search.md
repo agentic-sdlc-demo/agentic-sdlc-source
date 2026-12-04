@@ -59,7 +59,7 @@ The read side of the knowledge backend, isolated from the MCP servers ([NFR-ARCH
 
 # Realisation
 
-- The image holds no knowledge ([DEC-0026](../decisions/DEC-0026.md), **proposed**, built ahead of acceptance): in
+- The image holds no knowledge ([DEC-0026](../decisions/DEC-0026.md)): in
   Google Cloud the service reads the knowledge bucket (`KNOWLEDGE_STORE`) with its own account, loads the store
   `current.json` names at start-up (before the first publish it finds nothing) and checks `current.json` every
   `KNOWLEDGE_REFRESH_SECONDS` (300); a new store is loaded beside the one in use and then replaces it, with no

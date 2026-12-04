@@ -56,7 +56,7 @@ Gives workflows a grounded view of a team's systems: code, designs, tickets, doc
 
 - Folder `knowledge_ingest/`, self-contained, separate from the MCP servers and from Knowledge Search; the only
   writer of the Knowledge Store. In Google Cloud it runs as the Cloud Run job `<prefix>-knowledge-ingest`
-  ([DEC-0026](../decisions/DEC-0026.md), **proposed**, built ahead of acceptance), by hand or on its Cloud Scheduler
+  ([DEC-0026](../decisions/DEC-0026.md)), by hand or on its Cloud Scheduler
   schedule (nightly by default): with `KNOWLEDGE_STORE` (or `--publish`) it starts from the store the knowledge
   bucket's `current.json` names, writes the new store to a temporary folder and publishes it (`stores/<id>/`, then
   `current.json`) only when every source succeeded; a failed run publishes nothing. Locally it writes a folder

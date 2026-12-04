@@ -56,8 +56,7 @@ rows a user may not read.
   entities and edges, one record per line, each with `source_id`, classification and its source's knowledge
   `tags` (the declared tags and `source:<id>`, [DEC-0022](../decisions/DEC-0022.md)). The ingest pipeline writes
   them; vector search is done in memory.
-- Published in the knowledge bucket ([DEC-0026](../decisions/DEC-0026.md), **proposed**, built ahead of
-  acceptance): each store in its own `stores/<id>/`, written once (the manifest last), and `current.json` naming the
+- Published in the knowledge bucket ([DEC-0026](../decisions/DEC-0026.md)): each store in its own `stores/<id>/`, written once (the manifest last), and `current.json` naming the
   one in use, rewritten only after the store is complete, so a reader never sees a store being written. Publishing
   keeps the newest three stores. Knowledge Search loads the current store and picks up a new one without a restart;
   no image is rebuilt. Locally the store is a plain folder.

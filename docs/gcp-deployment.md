@@ -172,7 +172,7 @@ Skills ship inside the engine: a change under `skills/` needs the engine redeplo
 
 The knowledge ingest job ingests the sources of the active configuration, starting from the published store, and
 publishes the new store to the knowledge bucket (`stores/<id>/`, then `current.json`) only when every source
-succeeded ([knowledge_ingest](../knowledge_ingest/README.md), [DEC-0026](../spec/decisions/DEC-0026.md), proposed).
+succeeded ([knowledge_ingest](../knowledge_ingest/README.md), [DEC-0026](../spec/decisions/DEC-0026.md)).
 Knowledge Search loads it within `knowledge_refresh_seconds` (300), without a restart. It runs on its own at
 `knowledge_refresh_schedule` (nightly at 03:00 Europe/Berlin; `""` for by hand only); members of
 `knowledge_refreshers` start it by hand:
