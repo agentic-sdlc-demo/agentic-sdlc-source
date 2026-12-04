@@ -44,7 +44,7 @@ the component can be packaged and deployed in a regulated environment without di
 
 # Notes
 
-Decided in [DEC-0025](../../decisions/DEC-0025.md) (**proposed**, built ahead of acceptance). Related:
+Decided in [DEC-0025](../../decisions/DEC-0025.md). Related:
 [NFR-ARCH-003](NFR-ARCH-003.md) (each component builds and tests on its own in the repository) and
 [NFR-OPS-001](NFR-OPS-001.md) (reproducible images): an image built from a package is built in the regulated
 environment, from the same commit, not promoted from the development project.

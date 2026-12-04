@@ -1,5 +1,11 @@
 ## 2026-12-05
 
+* **Accepted**: [DEC-0025](decisions/DEC-0025.md), by the user: one self-contained build folder per component,
+  made by `tools/stage_build.py`, which may also carry an environment's configuration (`--config-env`). Its open
+  questions (base images, Agent Runtime deployment from a package, checksums) stay open.
+  [Build Packaging](components/build-packaging.md), [ci_workflow_agent](components/ci-workflow-agent.md),
+  [operations_agent](components/operations-agent.md), [NFR-OPS-004](requirements/non-functional/NFR-OPS-004.md) and
+  [NFR-ARCH-003](requirements/non-functional/NFR-ARCH-003.md) no longer call it proposed.
 * **Accepted**: [DEC-0026](decisions/DEC-0026.md), by the user, after the ingest job published a new store on
   development and Knowledge Search loaded it without a restart. [FR-KNOW-001](requirements/functional/FR-KNOW-001.md)
   gains the criterion: keeping the store in step means running the ingest job; no image is rebuilt.

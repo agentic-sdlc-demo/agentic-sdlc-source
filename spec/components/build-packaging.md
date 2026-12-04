@@ -78,7 +78,7 @@ build and deploy the platform's components. Each component becomes one folder th
 
 # Realisation
 
-- `tools/stage_build.py` ([DEC-0025](../decisions/DEC-0025.md), **proposed**, built ahead of acceptance). Every
+- `tools/stage_build.py` ([DEC-0025](../decisions/DEC-0025.md)). Every
   package of the eleven deployable components builds with `docker build` from its folder alone; each image starts
   its component, which then stops on its own missing configuration as the original image does.
 - ci_workflow_agent and operations_agent gained a Dockerfile, in the same form as the other components, so they are

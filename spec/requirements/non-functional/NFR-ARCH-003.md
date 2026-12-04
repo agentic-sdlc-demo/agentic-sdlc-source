@@ -33,5 +33,4 @@ in `x-folder`.
 
 In the repository the Python components and libraries are one uv workspace, and their images build from the
 repository root. For a regulated environment without access to the repository, each component is also packaged as
-a folder that builds on its own ([NFR-OPS-004](NFR-OPS-004.md), [DEC-0025](../../decisions/DEC-0025.md),
-**proposed**).
+a folder that builds on its own ([NFR-OPS-004](NFR-OPS-004.md), [DEC-0025](../../decisions/DEC-0025.md)).
