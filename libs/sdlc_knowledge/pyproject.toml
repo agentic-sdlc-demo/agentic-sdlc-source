@@ -1,9 +1,9 @@
 [project]
 name = "sdlc-knowledge"
 version = "0.0.0"
-description = "The knowledge store's JSONL records, and the embedders that ingest and search share (DEC-0011)."
+description = "The knowledge store's JSONL records, its published form in the knowledge bucket, and the embedders that ingest and search share (DEC-0011, DEC-0026)."
 requires-python = ">=3.12"
-dependencies = ["google-genai>=1.20"]
+dependencies = ["google-genai>=1.20", "google-cloud-storage>=3.4"]
 
 [build-system]
 requires = ["hatchling"]

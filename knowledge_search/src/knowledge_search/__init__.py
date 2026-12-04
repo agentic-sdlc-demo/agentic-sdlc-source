@@ -4,20 +4,30 @@
 Only declared callers (the MCP servers' service accounts, proven by a Google ID token minted for this service)
 may call it, at `/mcp`. Every tool takes `filter.tags`, the knowledge tags the calling MCP server resolved for its
 user, and refuses a call without it; a record is visible when it carries one of those tags. The server reads no
-configuration and knows no users or teams, so any engine that filters by tags can replace it. The store is read
-once at start-up from `KNOWLEDGE_PATH`."""
+configuration and knows no users or teams, so any engine that filters by tags can replace it.
+
+The store comes from the knowledge bucket (`KNOWLEDGE_STORE`, DEC-0026): the one `current.json` names is loaded at
+start-up, and `current.json` is checked every `KNOWLEDGE_REFRESH_SECONDS`; a newly published store is loaded beside
+the one in use and then replaces it, with no restart. Before the first publish nothing is found. Without
+`KNOWLEDGE_STORE` (the local environment), the folder `KNOWLEDGE_PATH` is read once at start-up."""
 
 import json
 import logging
 import os
+import shutil
+import tempfile
+import threading
+import time
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 import mcp_types as types
 from mcp.server.lowlevel import Server
 from mcp.server.transport_security import TransportSecuritySettings
 from sdlc_identity import GoogleTokens, Rejected
-from sdlc_knowledge import QUERY, Embedder, StoreError, embedder_from_env, read_store
+from sdlc_knowledge import QUERY, Embedder, Store, StoreError, embedder_from_env, read_store
+from sdlc_knowledge.published import Location, current, fetch, location_from_url
 from sdlc_service import health_routes
 from starlette.applications import Starlette
 from starlette.datastructures import Headers
@@ -38,6 +48,8 @@ log = logging.getLogger(SERVICE)
 class Settings:
     env: str
     knowledge_path: str
+    knowledge_store: str  # folder or gs://<knowledge bucket>; empty: read knowledge_path once
+    refresh_seconds: int
     public_url: str
     allowed_callers: frozenset[str]
     caller_auth: str  # id_token, or none (local only)
@@ -48,6 +60,8 @@ class Settings:
         settings = cls(
             env=e.get("SDLC_ENV", LOCAL_ENV),
             knowledge_path=e.get("KNOWLEDGE_PATH", "/app/knowledge"),
+            knowledge_store=e.get("KNOWLEDGE_STORE", "").strip(),
+            refresh_seconds=max(10, int(e.get("KNOWLEDGE_REFRESH_SECONDS", "300"))),
             public_url=e.get("PUBLIC_URL", f"http://localhost:{e.get('PORT', DEFAULT_PORT)}").rstrip("/"),
             allowed_callers=frozenset(a.strip().lower() for a in e.get("ALLOWED_CALLERS", "").split(",") if a.strip()),
             caller_auth=e.get("CALLER_AUTH", "id_token"),
@@ -153,9 +167,64 @@ def _int(args: dict[str, Any], key: str, default: int, low: int, high: int) -> i
     return value
 
 
+class Knowledge:
+    """The index in use. Each tool call takes it once, so a call never mixes two stores."""
+
+    def __init__(self, index: Index, store_id: str = "") -> None:
+        self.index, self.store_id = index, store_id
+
+
+class PublishedKnowledge(Knowledge):
+    """The store `current.json` names in the knowledge bucket, checked again every `refresh_seconds`."""
+
+    def __init__(self, location: Location, refresh_seconds: int) -> None:
+        super().__init__(Index(Store()))
+        self.location, self.refresh_seconds = location, refresh_seconds
+        self.stamp = ""
+        if not self.check():
+            log.warning("no knowledge published in %s yet: nothing is found until it is", location.describe())
+
+    def check(self) -> bool:
+        """Load the store current.json names when it changed; True when a store was loaded."""
+        found = current(self.location)
+        if found is None:
+            return False
+        pointer, stamp = found
+        if stamp == self.stamp:
+            return False
+        if pointer["store"] == self.store_id:
+            self.stamp = stamp
+            return False
+        folder = Path(tempfile.mkdtemp(prefix="knowledge-"))
+        try:
+            fetch(self.location, pointer["store"], folder)
+            index = Index(read_store(folder))
+        finally:
+            shutil.rmtree(folder, ignore_errors=True)
+        self.index, self.store_id, self.stamp = index, pointer["store"], stamp
+        log.info(
+            "knowledge store loaded",
+            extra={"store": self.store_id, "chunks": len(index.chunks), "published_at": pointer.get("published_at")},
+        )
+        return True
+
+    def watch(self) -> None:
+        """Check in the background for as long as the process runs; a failed check keeps the store in use."""
+
+        def loop() -> None:
+            while True:
+                time.sleep(self.refresh_seconds)
+                try:
+                    self.check()
+                except Exception:  # noqa: BLE001 - keep serving the store in use
+                    log.exception("knowledge store check failed; keeping store %s", self.store_id or "(none)")
+
+        threading.Thread(target=loop, name="knowledge-store", daemon=True).start()
+
+
 class Tools:
-    def __init__(self, index: Index, embedder: Embedder) -> None:
-        self.index, self.embedder = index, embedder
+    def __init__(self, knowledge: Knowledge, embedder: Embedder) -> None:
+        self.knowledge, self.embedder = knowledge, embedder
 
     async def call(self, name: str, args: dict[str, Any]) -> dict[str, Any]:
         tags = _tags(args)
@@ -175,12 +244,15 @@ class Tools:
         if not query or mode not in MODES:
             raise ToolError("invalid_argument", f"query is 1 to {MAX_QUERY} characters; mode is one of {MODES}")
         limit = _int(args, "limit", 10, 1, 50)
+        index = self.knowledge.index
+        if not index.chunks:
+            return {"results": []}  # nothing published yet
         vector = None
         if mode != KEYWORD:
-            if self.embedder.model != self.index.embedding_model:
+            if self.embedder.model != index.embedding_model:
                 raise ToolError("embedding_model_mismatch", "the store was embedded with another model")
             vector = (await self.embedder.embed([query], QUERY))[0]
-        hits = self.index.search(mode, tags, limit, query, vector)
+        hits = index.search(mode, tags, limit, query, vector)
         return {
             "results": [
                 {
@@ -204,21 +276,22 @@ class Tools:
         if not entity and not name:
             raise ToolError("invalid_argument", "give a name or an entity ID")
         depth, limit = _int(args, "depth", 1, 1, 2), _int(args, "limit", 50, 1, 200)
-        return self.index.graph(tags, entity=entity, name=name, depth=depth, limit=limit)
+        return self.knowledge.index.graph(tags, entity=entity, name=name, depth=depth, limit=limit)
 
     async def read(self, tags: list[str], args: dict[str, Any]) -> dict[str, Any]:
         ref, path, source = _str(args, "id", 500), _str(args, "path", 500), _str(args, "source", 100)
         if bool(ref) == bool(path):
             raise ToolError("invalid_argument", "give either id (a search result) or path")
-        found = self.index.read(tags, ref=ref, path=path, source=source)
+        found = self.knowledge.index.read(tags, ref=ref, path=path, source=source)
         if found is None:
             raise ToolError("not_found", "nothing readable has that id or path")
         return found
 
     async def sources(self, tags: list[str], args: dict[str, Any]) -> dict[str, Any]:
-        m = self.index.manifest
+        index = self.knowledge.index
+        m = index.manifest
         return {
-            "sources": self.index.sources(tags),
+            "sources": index.sources(tags),
             "ingested_at": m.get("finished_at"),
             "embedding": m.get("embedding"),
         }
@@ -298,7 +371,7 @@ class CallerMiddleware:
 
 def create_app(
     settings: Settings | None = None,
-    index: Index | None = None,
+    index: Index | Knowledge | None = None,
     embedder: Embedder | None = None,
     tokens: GoogleTokens | None = None,
 ) -> Starlette:
@@ -306,7 +379,8 @@ def create_app(
     if index is None:
         return Starlette(routes=health_routes(SERVICE))
     assert settings is not None and embedder is not None
-    app = mcp_server(Tools(index, embedder)).streamable_http_app(
+    knowledge = index if isinstance(index, Knowledge) else Knowledge(index)
+    app = mcp_server(Tools(knowledge, embedder)).streamable_http_app(
         streamable_http_path="/mcp",
         stateless_http=True,
         json_response=True,
@@ -317,9 +391,18 @@ def create_app(
     return app
 
 
-def load(settings: Settings) -> Index:
+def load(settings: Settings) -> Knowledge:
+    """The published store, watched for new ones; or, locally, the folder read once."""
+    if settings.knowledge_store:
+        location = location_from_url(settings.knowledge_store)
+        try:
+            knowledge = PublishedKnowledge(location, settings.refresh_seconds)
+        except (OSError, ValueError, StoreError) as exc:
+            raise SystemExit(f"knowledge store in {location.describe()} is unusable: {exc}") from exc
+        knowledge.watch()
+        return knowledge
     try:
-        return Index(read_store(settings.knowledge_path))
+        return Knowledge(Index(read_store(settings.knowledge_path)))
     except StoreError as exc:
         raise SystemExit(f"knowledge store at {settings.knowledge_path} is unusable: {exc}") from exc
 

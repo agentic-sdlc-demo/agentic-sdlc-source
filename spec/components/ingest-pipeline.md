@@ -55,14 +55,18 @@ Gives workflows a grounded view of a team's systems: code, designs, tickets, doc
 # Realisation
 
 - Folder `knowledge_ingest/`, self-contained, separate from the MCP servers and from Knowledge Search; the only
-  writer of the Knowledge Store. For now it runs as a step of the build pipeline, before the Knowledge Search image is built, and writes the JSONL
-  directory into that image's build input; a refresh is a new ingest run followed by a new image.
+  writer of the Knowledge Store. In Google Cloud it runs as the Cloud Run job `<prefix>-knowledge-ingest`
+  ([DEC-0026](../decisions/DEC-0026.md), **proposed**, built ahead of acceptance), by hand or on its Cloud Scheduler
+  schedule (nightly by default): with `KNOWLEDGE_STORE` (or `--publish`) it starts from the store the knowledge
+  bucket's `current.json` names, writes the new store to a temporary folder and publishes it (`stores/<id>/`, then
+  `current.json`) only when every source succeeded; a failed run publishes nothing. Locally it writes a folder
+  (`--out`).
 - Built ([DEC-0011](../decisions/DEC-0011.md)): `sdlc-knowledge-ingest` reads the sources of the
   active configuration bundle. A `git` source is shallow-cloned at its ref, with a read token from Secret
   Manager passed in an HTTP header through git's environment for a private repository (Basic with the host's
   username, `x-token-auth` for bitbucket.org and `x-access-token` elsewhere, or the declared `credential_username`;
   or Bearer with `credential_scheme: bearer`, [DEC-0014](../decisions/DEC-0014.md)); a `folder` source is a
-  path under the build checkout or a `gs://` prefix. Text files only, filtered by include and exclude patterns.
+  path under `--root` (locally) or a `gs://` prefix (the job has no repository checkout). Text files only, filtered by include and exclude patterns.
 - Chunks: Markdown by heading, other files by 60-line windows; embedded with `gemini-embedding-001` (768
   dimensions, europe-west3). Graph: the source, files (described by their title), Markdown sections, Python
   classes and functions, with `contains`, `links_to` and `imports` edges; and concepts with their relations,

@@ -8,12 +8,15 @@ user_agent_mcp_image = ""
 # Development only: who may impersonate sdlc_ui's service account to test user_agent_mcp.
 sdlc_ui_testers = [] # ["user:you@example.test"]
 
-# Empty until the first knowledge refresh has built an image:
-# europe-west3-docker.pkg.dev/<project>/sdlc-dev/knowledge-search:<tag>
+# Knowledge: the ingest job publishes stores to the knowledge bucket; Knowledge Search reads them from there.
+# europe-west3-docker.pkg.dev/<project>/sdlc-dev/knowledge-ingest:<commit> and .../knowledge-search:<commit>
+knowledge_ingest_image = ""
 knowledge_search_image = ""
 
-# Who may run the knowledge refresh (knowledge_ingest/cloudbuild.yaml) as the ingest service account.
-knowledge_refreshers = [] # ["user:you@example.test"]
+# Who may start the knowledge ingest job by hand; when it runs on its own (cron; "" for by hand only).
+knowledge_refreshers        = [] # ["user:you@example.test"]
+knowledge_refresh_schedule  = "0 3 * * *"
+knowledge_refresh_time_zone = "Europe/Berlin"
 
 # Phase 3: user_agent on Agent Runtime (printed by interactive_agents/user_agent/deploy.py) and sdlc_ui's image.
 agent_engine  = "" # projects/<number>/locations/europe-west3/reasoningEngines/<id>

@@ -1,5 +1,13 @@
 ## 2026-12-04
 
+* **Proposed**: [DEC-0026](decisions/DEC-0026.md), knowledge refreshed by an ingest job into the knowledge bucket and
+  read by Knowledge Search without a rebuild; built ahead of acceptance. The job (`<prefix>-knowledge-ingest`, by
+  hand or nightly through Cloud Scheduler) publishes `stores/<id>/` and then `current.json`, only when every source
+  succeeded; Knowledge Search loads the current store at start-up and checks every `KNOWLEDGE_REFRESH_SECONDS`.
+  [Ingest Pipeline](components/ingest-pipeline.md), [Knowledge Store](components/knowledge-store.md) and
+  [Knowledge Search](components/knowledge-search.md) describe it; the Cloud Build refresh
+  (`knowledge_ingest/cloudbuild.yaml`) is gone. [FR-KNOW-001](requirements/functional/FR-KNOW-001.md) changes on
+  acceptance.
 * [Build Packaging](components/build-packaging.md): `tools/stage_build.py --config-env <env>` (repeatable) stages
   each environment's configuration in its own folder, `config/<env>/`: the compiled bundle, already activated, in the
   configuration bucket's layout (`store/`), and the YAML it came from (`source/`). It now depends on the

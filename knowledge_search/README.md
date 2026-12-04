@@ -17,7 +17,8 @@ flowchart LR
     F --> H[Hybrid: embeddings + keywords]
     F --> G[Graph: entities, edges]
   end
-  ST[(Store in the image<br/>chunks, entities, edges,<br/>manifest)] -.-> F
+  KB[(Knowledge bucket<br/>current.json, stores/ID/)] -- "at start-up, then<br/>every 5 min if changed" --> ST[Store in memory<br/>chunks, entities, edges,<br/>manifest]
+  ST -.-> F
   H -. query embedding .-> V[(Vertex AI)]
 ```
 
@@ -41,7 +42,9 @@ source's tags and the implicit `source:<id>` (stamped by ingest).
 | Variable | Default | Meaning |
 |---|---|---|
 | `PORT` | `8083` | Port (Cloud Run sets it) |
-| `KNOWLEDGE_PATH` | `/app/knowledge` | The store's folder |
+| `KNOWLEDGE_STORE` | - | The published stores: `gs://<knowledge bucket>` (Google Cloud) or a folder; empty: read `KNOWLEDGE_PATH` |
+| `KNOWLEDGE_REFRESH_SECONDS` | `300` | How often `current.json` is checked for a new store (at least 10) |
+| `KNOWLEDGE_PATH` | `/app/knowledge` | Without `KNOWLEDGE_STORE` (locally): the store's folder, read once at start-up |
 | `PUBLIC_URL` | `http://localhost:$PORT` | Audience of callers' ID tokens |
 | `ALLOWED_CALLERS` | required with `id_token` | Comma-separated service accounts of the MCP servers |
 | `CALLER_AUTH` | `id_token` | `none` skips the check, locally only |
@@ -57,8 +60,10 @@ source's tags and the implicit `source:<id>` (stamped by ingest).
 cd knowledge_search && uv run pytest
 ```
 
-The image includes the store from `knowledge_search/knowledge/` (git-ignored), which
-[knowledge_ingest](../knowledge_ingest/README.md) writes just before the build.
+The image holds no knowledge ([DEC-0026](../spec/decisions/DEC-0026.md), proposed). In Google Cloud the service
+loads the store the knowledge bucket's `current.json` names at start-up and checks `current.json` every
+`KNOWLEDGE_REFRESH_SECONDS`; a store that [knowledge_ingest](../knowledge_ingest/README.md) publishes is loaded
+beside the one in use and then replaces it, with no restart. Before the first publish it finds nothing.
 
 ## Run locally
 
@@ -73,9 +78,14 @@ curl -X POST localhost:8083/search -H 'content-type: application/json' \
 ## Deploy to Google Cloud
 
 Terraform: [infra/gcp/knowledge.tf](../infra/gcp/knowledge.tf). Internal ingress; runs as
-`sdlc-dev-knowledge-search`; `ALLOWED_CALLERS` is the MCP servers' accounts. Images come from the knowledge refresh,
-which builds and rolls out a new image each time ([knowledge_ingest](../knowledge_ingest/README.md)); Terraform
-creates the service from the first one (`knowledge_search_image`) and ignores later image changes.
+`sdlc-dev-knowledge-search`, which may read the knowledge bucket; `ALLOWED_CALLERS` is the MCP servers' accounts.
+Build and deploy it like any other service: build and push the image, set `knowledge_search_image`, plan, apply.
+
+```sh
+docker build -f knowledge_search/Dockerfile -t $REPO/knowledge-search:$TAG . && docker push $REPO/knowledge-search:$TAG
+```
+
+The log line `knowledge store loaded` names the store in use after each load.
 
 ## Operations
 

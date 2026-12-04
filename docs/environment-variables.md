@@ -77,7 +77,9 @@ Common to every Python service:
 
 | Variable | Default | GCP | Meaning |
 |---|---|---|---|
-| `KNOWLEDGE_PATH` | `/app/knowledge` | built into the image | The store's folder |
+| `KNOWLEDGE_STORE` | - | `gs://<knowledge bucket>` | The published stores; empty: read `KNOWLEDGE_PATH` once |
+| `KNOWLEDGE_REFRESH_SECONDS` | `300` | `knowledge_refresh_seconds` | How often `current.json` is checked for a new store |
+| `KNOWLEDGE_PATH` | `/app/knowledge` | - | Without `KNOWLEDGE_STORE` (locally): the store's folder |
 | `PUBLIC_URL` | `http://localhost:$PORT` | service URL | Audience of callers' ID tokens |
 | `ALLOWED_CALLERS` | required with `id_token` | the MCP servers' service accounts | Comma-separated callers |
 | `CALLER_AUTH` | `id_token` | `id_token` | `none` only locally |
@@ -86,12 +88,13 @@ Common to every Python service:
 | `VERTEX_LOCATION` | `europe-west3` | `europe-west3` | Embedding region |
 | `EMBEDDING_MODEL`, `EMBEDDING_DIMENSIONS` | `gemini-embedding-001`, `768` | defaults | Must match the store |
 
-## knowledge_ingest (Cloud Build step)
+## knowledge_ingest (Cloud Run job)
 
 | Variable | Default | Meaning |
 |---|---|---|
 | `CONFIG_SOURCE` | - | Published bundles (or `--config`) |
-| `KNOWLEDGE_PATH` | `.data/knowledge` | Output folder (or `--out`) |
+| `KNOWLEDGE_STORE` | - | Publish to this `gs://<knowledge bucket>` or folder (or `--publish`); the job sets it |
+| `KNOWLEDGE_PATH` | `.data/knowledge` | Output folder (or `--out`), without `KNOWLEDGE_STORE` |
 | `EMBEDDINGS` | `vertex` | `vertex` or `hash` |
 | `GOOGLE_CLOUD_PROJECT`, `VERTEX_LOCATION` | -, `europe-west3` | Vertex AI and Secret Manager |
 | `EMBEDDING_MODEL`, `EMBEDDING_DIMENSIONS` | `gemini-embedding-001`, `768` | Must match knowledge_search |
@@ -166,6 +169,8 @@ Set by [deploy.py](../interactive_agents/user_agent/deploy.py) from its flags an
 | `event_agent_mcp_image`, `event_agent_mcp_ingress`, `code_workspace_image` | Unattended runs' MCP server and job |
 | `event_gateway_image`, `event_agent_engine` | The gateway (and the event runner job) and ci_workflow_agent's engine |
 | `a2a_router_image` | The A2A router |
-| `knowledge_search_image`, `knowledge_refreshers` | First knowledge-search image; who may run the refresh |
+| `knowledge_search_image`, `knowledge_ingest_image` | Knowledge Search's image; the ingest job's image |
+| `knowledge_refreshers`, `knowledge_refresh_schedule`, `knowledge_refresh_time_zone` | Who may run the ingest job by hand; when it runs on its own (`""`: by hand only) |
+| `knowledge_refresh_seconds` | How often Knowledge Search checks for a new store (300) |
 
 An empty image or engine variable leaves that service out.

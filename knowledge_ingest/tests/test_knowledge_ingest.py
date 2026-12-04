@@ -245,6 +245,40 @@ def test_cli_reads_the_active_bundle_and_writes_the_store(root, tmp_path, monkey
     assert main([*args, "--source", "ghost"]) == 2
 
 
+def test_cli_publishes_a_store_and_starts_the_next_run_from_it(root, tmp_path, monkeypatch):
+    from sdlc_knowledge.published import FolderLocation, current, fetch
+
+    config = tmp_path / "config"
+    doc = make_bundle("local", {"sources": SOURCES})
+    DirSource(config).write(f"bundles/{doc['version']}.json", json.dumps(doc).encode())
+    DirSource(config).write("active.json", json.dumps(make_pointer(doc["version"], "t", None)).encode())
+    monkeypatch.setenv("EMBEDDINGS", "hash")
+    bucket = tmp_path / "bucket"
+    args = ["--env", "local", "--config", str(config), "--root", str(root), "--publish", str(bucket), "--no-extract"]
+    assert main(args) == 0
+    first, _ = current(FolderLocation(bucket))
+    fetch(FolderLocation(bucket), first["store"], tmp_path / "read")
+    assert read_store(tmp_path / "read").chunks
+    assert main(args) == 0
+    second, _ = current(FolderLocation(bucket))
+    assert second["previous"] == first["store"] and second["store"] != first["store"]
+
+
+def test_cli_publishes_nothing_when_a_source_fails(root, tmp_path, monkeypatch):
+    from sdlc_knowledge.published import FolderLocation, current
+
+    config = tmp_path / "config"
+    broken = {**SOURCES, "gone": {"kind": "folder", "location": "does-not-exist", "classification": "internal"}}
+    doc = make_bundle("local", {"sources": broken})
+    DirSource(config).write(f"bundles/{doc['version']}.json", json.dumps(doc).encode())
+    DirSource(config).write("active.json", json.dumps(make_pointer(doc["version"], "t", None)).encode())
+    monkeypatch.setenv("EMBEDDINGS", "hash")
+    bucket = tmp_path / "bucket"
+    args = ["--env", "local", "--config", str(config), "--root", str(root), "--publish", str(bucket), "--no-extract"]
+    assert main(args) == 1
+    assert current(FolderLocation(bucket)) is None
+
+
 def test_markdown_titles_describe_files():
     from knowledge_ingest.graph import title
 

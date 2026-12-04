@@ -1,9 +1,10 @@
-# Knowledge (components ingest-pipeline, knowledge-store, knowledge-search; NFR-ARCH-004, DEC-0011).
+# Knowledge (components ingest-pipeline, knowledge-store, knowledge-search; NFR-ARCH-004, DEC-0011, DEC-0026).
 #
-# A refresh is one Cloud Build run (knowledge_ingest/cloudbuild.yaml) as the knowledge_ingest service account:
-# ingest into the JSONL store, keep the store in the knowledge bucket for the next incremental run, build the
-# Knowledge Search image with the store inside, and roll it out. Knowledge Search has internal ingress only and
-# admits user_agent_mcp's service account; it is created once its first image exists (knowledge_search_image).
+# A refresh is one execution of the knowledge ingest job, by hand or on its schedule, as the knowledge_ingest
+# service account: it ingests the active configuration's sources, starting from the published store, and publishes
+# the new store to the knowledge bucket (stores/<id>/, then current.json) only when every source succeeded.
+# Knowledge Search reads current.json from the bucket and loads a newly published store without a restart; its
+# image holds no knowledge. It has internal ingress only and admits user_agent_mcp's service account.
 
 locals {
   knowledge_search_name = "knowledge-search"
@@ -12,22 +13,14 @@ locals {
   ingest                = google_service_account.component["knowledge_ingest"]
 }
 
-# The last store (read by the next run, so only changed files are embedded again) and the build's source.
+# Published stores (stores/<id>/) and current.json naming the one Knowledge Search serves; the job keeps the
+# newest three. The next run starts from the current store, so only changed files are embedded again.
 resource "google_storage_bucket" "knowledge" {
   name                        = "${var.project_id}-${local.prefix}-knowledge"
   location                    = var.region
   uniform_bucket_level_access = true
   public_access_prevention    = "enforced"
-  lifecycle_rule {
-    condition {
-      age            = 7
-      matches_prefix = ["source/"]
-    }
-    action {
-      type = "Delete"
-    }
-  }
-  depends_on = [google_project_service.apis]
+  depends_on                  = [google_project_service.apis]
 }
 
 resource "google_storage_bucket_iam_member" "knowledge_ingest" {
@@ -51,26 +44,94 @@ resource "google_project_iam_member" "knowledge_vertex" {
   member   = "serviceAccount:${google_service_account.component[each.value].email}"
 }
 
-# The pipeline pushes the Knowledge Search image and rolls the service out to it.
-resource "google_artifact_registry_repository_iam_member" "knowledge_ingest_writer" {
-  repository = google_artifact_registry_repository.images.name
-  location   = var.region
-  role       = "roles/artifactregistry.writer"
-  member     = "serviceAccount:${local.ingest.email}"
+# Knowledge Search reads the published stores.
+resource "google_storage_bucket_iam_member" "knowledge_search" {
+  bucket = google_storage_bucket.knowledge.name
+  role   = "roles/storage.objectViewer"
+  member = "serviceAccount:${google_service_account.component["knowledge_search"].email}"
 }
 
-resource "google_service_account_iam_member" "ingest_acts_as_knowledge_search" {
-  service_account_id = google_service_account.component["knowledge_search"].name
-  role               = "roles/iam.serviceAccountUser"
-  member             = "serviceAccount:${local.ingest.email}"
+# The ingest job. Its /tmp is memory: the previous and the new store, and the git checkouts, are held there.
+resource "google_cloud_run_v2_job" "knowledge_ingest" {
+  count               = var.knowledge_ingest_image == "" ? 0 : 1
+  name                = "${local.prefix}-knowledge-ingest"
+  location            = var.region
+  deletion_protection = false
+
+  template {
+    task_count = 1
+    template {
+      service_account = local.ingest.email
+      timeout         = "3600s"
+      max_retries     = 0
+
+      containers {
+        image = var.knowledge_ingest_image
+
+        resources {
+          limits = { cpu = "2", memory = "4Gi" }
+        }
+
+        env {
+          name  = "SDLC_ENV"
+          value = var.env
+        }
+        env {
+          name  = "CONFIG_SOURCE"
+          value = "gs://${google_storage_bucket.config.name}"
+        }
+        env {
+          name  = "KNOWLEDGE_STORE"
+          value = "gs://${google_storage_bucket.knowledge.name}"
+        }
+        env {
+          name  = "EMBEDDINGS"
+          value = "vertex"
+        }
+        env {
+          name  = "GOOGLE_CLOUD_PROJECT"
+          value = var.project_id
+        }
+        env {
+          name  = "VERTEX_LOCATION"
+          value = var.region
+        }
+      }
+    }
+  }
+
+  depends_on = [
+    google_project_iam_member.knowledge_vertex,
+    google_storage_bucket_iam_member.knowledge_ingest,
+    google_storage_bucket_iam_member.config_ingest,
+  ]
 }
 
-# People who may start a refresh (gcloud builds submit --service-account=<knowledge_ingest account>).
-resource "google_service_account_iam_member" "knowledge_refreshers" {
-  for_each           = toset(var.knowledge_refreshers)
-  service_account_id = local.ingest.name
-  role               = "roles/iam.serviceAccountUser"
-  member             = each.value
+# Who may start a refresh by hand (gcloud run jobs execute), and the schedule, which calls as the job's own account.
+resource "google_cloud_run_v2_job_iam_member" "knowledge_refreshers" {
+  for_each = var.knowledge_ingest_image == "" ? toset([]) : toset(concat(var.knowledge_refreshers, ["serviceAccount:${local.ingest.email}"]))
+  name     = google_cloud_run_v2_job.knowledge_ingest[0].name
+  location = var.region
+  role     = "roles/run.invoker"
+  member   = each.value
+}
+
+resource "google_cloud_scheduler_job" "knowledge_refresh" {
+  count     = var.knowledge_ingest_image == "" || var.knowledge_refresh_schedule == "" ? 0 : 1
+  name      = "${local.prefix}-knowledge-refresh"
+  region    = var.region
+  schedule  = var.knowledge_refresh_schedule
+  time_zone = var.knowledge_refresh_time_zone
+
+  http_target {
+    http_method = "POST"
+    uri         = "https://run.googleapis.com/v2/projects/${var.project_id}/locations/${var.region}/jobs/${google_cloud_run_v2_job.knowledge_ingest[0].name}:run"
+    oauth_token {
+      service_account_email = local.ingest.email
+    }
+  }
+
+  depends_on = [google_project_service.apis, google_cloud_run_v2_job_iam_member.knowledge_refreshers]
 }
 
 resource "google_cloud_run_v2_service" "knowledge_search" {
@@ -119,6 +180,14 @@ resource "google_cloud_run_v2_service" "knowledge_search" {
         name  = "VERTEX_LOCATION"
         value = var.region
       }
+      env {
+        name  = "KNOWLEDGE_STORE"
+        value = "gs://${google_storage_bucket.knowledge.name}"
+      }
+      env {
+        name  = "KNOWLEDGE_REFRESH_SECONDS"
+        value = tostring(var.knowledge_refresh_seconds)
+      }
 
       startup_probe {
         http_get {
@@ -133,12 +202,7 @@ resource "google_cloud_run_v2_service" "knowledge_search" {
     }
   }
 
-  lifecycle {
-    # Each refresh rolls out a new image (knowledge_ingest/cloudbuild.yaml); Terraform sets only the first.
-    ignore_changes = [template[0].containers[0].image, client, client_version]
-  }
-
-  depends_on = [google_project_iam_member.knowledge_vertex]
+  depends_on = [google_project_iam_member.knowledge_vertex, google_storage_bucket_iam_member.knowledge_search]
 }
 
 resource "google_cloud_run_v2_service_iam_member" "knowledge_search_invokers" {
@@ -147,13 +211,4 @@ resource "google_cloud_run_v2_service_iam_member" "knowledge_search_invokers" {
   location = var.region
   role     = "roles/run.invoker"
   member   = "serviceAccount:${google_service_account.component[each.value].email}"
-}
-
-# The pipeline rolls out new revisions of this service only.
-resource "google_cloud_run_v2_service_iam_member" "knowledge_search_deployer" {
-  count    = var.knowledge_search_image == "" ? 0 : 1
-  name     = google_cloud_run_v2_service.knowledge_search[0].name
-  location = var.region
-  role     = "roles/run.developer"
-  member   = "serviceAccount:${local.ingest.email}"
 }

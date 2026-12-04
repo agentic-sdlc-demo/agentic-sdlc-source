@@ -50,15 +50,39 @@ variable "sdlc_ui_testers" {
   default     = []
 }
 variable "knowledge_search_image" {
-  description = "First image of knowledge_search (built by knowledge_ingest/cloudbuild.yaml). Empty: the service, and user_agent_mcp's knowledge settings, are not created yet. Later refreshes roll out their own images."
+  description = "knowledge_search's image; it holds no knowledge (the store is read from the knowledge bucket). Empty: the service, and user_agent_mcp's knowledge settings, are not created yet."
+  type        = string
+  default     = ""
+}
+
+variable "knowledge_ingest_image" {
+  description = "knowledge_ingest's image, run as the knowledge ingest job. Empty: the job and its schedule are not created yet."
   type        = string
   default     = ""
 }
 
 variable "knowledge_refreshers" {
-  description = "Members (user:, group:) who may run the knowledge refresh as the knowledge_ingest service account."
+  description = "Members (user:, group:) who may start the knowledge ingest job by hand."
   type        = list(string)
   default     = []
+}
+
+variable "knowledge_refresh_schedule" {
+  description = "When the knowledge ingest job runs on its own (cron, in knowledge_refresh_time_zone). Empty: by hand only."
+  type        = string
+  default     = "0 3 * * *"
+}
+
+variable "knowledge_refresh_time_zone" {
+  description = "Time zone of knowledge_refresh_schedule."
+  type        = string
+  default     = "Europe/Berlin"
+}
+
+variable "knowledge_refresh_seconds" {
+  description = "How often Knowledge Search checks the knowledge bucket for a newly published store."
+  type        = number
+  default     = 300
 }
 
 variable "sdlc_ui_image" {

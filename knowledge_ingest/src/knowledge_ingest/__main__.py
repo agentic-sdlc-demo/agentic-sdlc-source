@@ -2,29 +2,36 @@
 
     sdlc-knowledge-ingest --env local --config .data/config --out .data/knowledge [--source ID ...]
                           [--root .] [--previous DIR] [--no-extract]
+    sdlc-knowledge-ingest --env dev --config gs://<config bucket> --publish gs://<knowledge bucket> [...]
 
 Sources come from the active bundle in `--config` (a folder or gs://<configuration bucket>). Folder sources are
-read under `--root` (the build checkout). The previous store (default: `--out`) supplies unchanged files'
-chunks and embeddings. Exits 1 when a source failed; the store is still written, with the failed sources'
-previous records.
+read under `--root`. The previous store (default: `--out`) supplies unchanged files' chunks and embeddings. Exits 1
+when a source failed; the store is still written, with the failed sources' previous records.
+
+With `--publish` (or KNOWLEDGE_STORE), as the knowledge ingest job runs it (DEC-0026), the previous store is the
+published one, the run writes to a temporary folder, and the new store is published (sdlc_knowledge.published)
+only when every source succeeded; a failed run publishes nothing, so Knowledge Search keeps the store it has.
 """
 
 import argparse
 import asyncio
 import logging
 import os
+import shutil
 import sys
+import tempfile
 import uuid
 from pathlib import Path
 
 from sdlc_config_store import ConfigStore, ConfigUnavailable, source_from_url
 from sdlc_knowledge import embedder_from_env
+from sdlc_knowledge.published import SEARCH_FILES, current, fetch, location_from_url, publish
 from sdlc_logging import configure_logging
 
 from knowledge_ingest import NAME
 from knowledge_ingest.extract import GeminiExtractor
 from knowledge_ingest.fetch import read_secret_from
-from knowledge_ingest.pipeline import Previous, ingest, write
+from knowledge_ingest.pipeline import EXTRACTIONS, Previous, ingest, write
 
 # Embeddings run in the platform's region; this model has no europe-west3 endpoint, so it runs in `eu`.
 DEFAULT_EXTRACT_MODEL = "gemini-3.8-flash"
@@ -40,6 +47,11 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("--root", type=Path, default=Path("."), help="where folder sources are read")
     p.add_argument("--source", action="append", help="ingest only this source; the others keep their records")
     p.add_argument("--no-extract", action="store_true", help="no Gemini extraction in this run")
+    p.add_argument(
+        "--publish",
+        default=os.environ.get("KNOWLEDGE_STORE"),
+        help="publish to this folder or gs://<knowledge bucket>, starting from its current store",
+    )
     return p
 
 
@@ -73,29 +85,52 @@ def main(argv: list[str] | None = None) -> int:
         extractor = GeminiExtractor(
             project, os.environ.get("EXTRACT_LOCATION", DEFAULT_EXTRACT_LOCATION), extract_model
         )
-    result = asyncio.run(
-        ingest(
-            sources,
-            root=args.root,
-            previous=Previous.read(args.previous or args.out),
-            embedder=embedder,
-            extractor=extractor,
-            read_secret=read_secret_from(os.environ, project),
-            only=set(args.source) if args.source else None,
-            context={"run_id": uuid.uuid4().hex, "env": args.env, "config_version": bundle.version},
+    run_id = uuid.uuid4().hex
+    work = Path(tempfile.mkdtemp(prefix="knowledge-")) if args.publish else None
+    try:
+        out, previous = args.out, args.previous or args.out
+        if work is not None:
+            location = location_from_url(args.publish)
+            out, previous = work / "store", work / "previous"
+            found = current(location)
+            if found:
+                fetch(location, found[0]["store"], previous, (*SEARCH_FILES, EXTRACTIONS))
+                log.info("previous store %s from %s", found[0]["store"], location.describe())
+            else:
+                log.info("nothing published in %s yet: everything is ingested afresh", location.describe())
+        result = asyncio.run(
+            ingest(
+                sources,
+                root=args.root,
+                previous=Previous.read(previous),
+                embedder=embedder,
+                extractor=extractor,
+                read_secret=read_secret_from(os.environ, project),
+                only=set(args.source) if args.source else None,
+                context={"run_id": run_id, "env": args.env, "config_version": bundle.version},
+            )
         )
-    )
-    write(args.out, result)
-    s = result.store
-    log.info(
-        "ingest finished: %d sources, %d chunks, %d entities, %d edges, failed: %s",
-        len(s.manifest["sources"]),
-        len(s.chunks),
-        len(s.entities),
-        len(s.edges),
-        ", ".join(result.failed) or "none",
-    )
-    return 1 if result.failed else 0
+        write(out, result)
+        s = result.store
+        log.info(
+            "ingest finished: %d sources, %d chunks, %d entities, %d edges, failed: %s",
+            len(s.manifest["sources"]),
+            len(s.chunks),
+            len(s.entities),
+            len(s.edges),
+            ", ".join(result.failed) or "none",
+        )
+        if result.failed:
+            if work is not None:
+                log.error("not published: sources failed (%s)", ", ".join(result.failed))
+            return 1
+        if work is not None:
+            store_id = publish(location, out, run_id)
+            log.info("published store %s to %s", store_id, location.describe())
+        return 0
+    finally:
+        if work is not None:
+            shutil.rmtree(work, ignore_errors=True)
 
 
 if __name__ == "__main__":

@@ -55,11 +55,14 @@ rows a user may not read.
 - First version: JSONL files in a local directory set by `KNOWLEDGE_PATH`: chunks with their embeddings,
   entities and edges, one record per line, each with `source_id`, classification and its source's knowledge
   `tags` (the declared tags and `source:<id>`, [DEC-0022](../decisions/DEC-0022.md)). The ingest pipeline writes
-  them, and the directory is built into the Knowledge Search image, which reads it at start-up; vector search
-  is done in memory. New or changed knowledge reaches search by re-running ingest, rebuilding the image and
-  deploying it.
+  them; vector search is done in memory.
+- Published in the knowledge bucket ([DEC-0026](../decisions/DEC-0026.md), **proposed**, built ahead of
+  acceptance): each store in its own `stores/<id>/`, written once (the manifest last), and `current.json` naming the
+  one in use, rewritten only after the store is complete, so a reader never sees a store being written. Publishing
+  keeps the newest three stores. Knowledge Search loads the current store and picks up a new one without a restart;
+  no image is rebuilt. Locally the store is a plain folder.
 - Library `libs/sdlc_knowledge` holds the record format (`chunks.jsonl`, `entities.jsonl`, `edges.jsonl`,
-  `manifest.json`; reading refuses a record without `source_id` or `classification`) and the embedders shared by
-  ingest and search ([DEC-0011](../decisions/DEC-0011.md)).
+  `manifest.json`; reading refuses a record without `source_id` or `classification`), the published layout
+  (`sdlc_knowledge.published`) and the embedders shared by ingest and search ([DEC-0011](../decisions/DEC-0011.md)).
 - Next upgrade: PostgreSQL with pgvector, the graph as edge tables and row-level security for the filter; zone
   redundancy for production ([NFR-REL-002](../requirements/non-functional/NFR-REL-002.md)) comes with it.

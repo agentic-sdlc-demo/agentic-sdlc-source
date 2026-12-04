@@ -59,7 +59,12 @@ The read side of the knowledge backend, isolated from the MCP servers ([NFR-ARCH
 
 # Realisation
 
-- The knowledge JSONL directory is built into the image and loaded at start-up ([Knowledge Store](knowledge-store.md)); the image is read-only, so the service writes nothing.
+- The image holds no knowledge ([DEC-0026](../decisions/DEC-0026.md), **proposed**, built ahead of acceptance): in
+  Google Cloud the service reads the knowledge bucket (`KNOWLEDGE_STORE`) with its own account, loads the store
+  `current.json` names at start-up (before the first publish it finds nothing) and checks `current.json` every
+  `KNOWLEDGE_REFRESH_SECONDS` (300); a new store is loaded beside the one in use and then replaces it, with no
+  restart, and a failed check keeps the one in use. Locally it reads the folder `KNOWLEDGE_PATH` once
+  ([Knowledge Store](knowledge-store.md)). It writes nothing.
 - Folder `knowledge_search/`, self-contained; a Cloud Run service in europe-west3 with internal-only ingress,
   reached by the two MCP servers through their VPC egress, with Cloud Run invoker granted to their service
   accounts alone.
@@ -72,8 +77,8 @@ The read side of the knowledge backend, isolated from the MCP servers ([NFR-ARCH
   ingest). Each needs `filter.tags`; a record is visible when it carries one of them (a record written before tags
   carries its own `source:<id>`); the store is narrowed to visible records before anything is scored, keyword
   statistics included, and graph traversal never visits an invisible node or edge. Results carry their tags.
-- Deployed to development as `knowledge-search` with internal ingress; `knowledge_ingest/cloudbuild.yaml`
-  builds each image with the store inside and rolls it out.
+- Deployed to development as `knowledge-search` with internal ingress; its image is built and deployed like any
+  other service's, and new knowledge reaches it through the bucket.
 - Callers: a Google ID token with this service's URL as audience, from an account in `ALLOWED_CALLERS`;
   `CALLER_AUTH=none` only in the local environment. Vector queries are refused when the store's embedding model
   differs from the service's. Query text is never logged.

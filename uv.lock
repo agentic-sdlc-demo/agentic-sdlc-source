@@ -2157,11 +2157,15 @@ name = "sdlc-knowledge"
 version = "0.0.0"
 source = { editable = "libs/sdlc_knowledge" }
 dependencies = [
+    { name = "google-cloud-storage" },
     { name = "google-genai" },
 ]
 
 [package.metadata]
-requires-dist = [{ name = "google-genai", specifier = ">=1.20" }]
+requires-dist = [
+    { name = "google-cloud-storage", specifier = ">=3.4" },
+    { name = "google-genai", specifier = ">=1.20" },
+]
 
 [[package]]
 name = "sdlc-knowledge-ingest"

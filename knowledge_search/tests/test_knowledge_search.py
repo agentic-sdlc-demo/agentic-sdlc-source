@@ -71,7 +71,7 @@ def verify(token):
 
 
 def client(**overrides) -> TestClient:
-    settings = Settings("dev", "-", URL, frozenset({MCP}), "id_token")
+    settings = Settings("dev", "-", "", 300, URL, frozenset({MCP}), "id_token")
     tokens = GoogleTokens(verify_id_token=verify)
     app = create_app(overrides.get("settings", settings), Index(store()), overrides.get("embedder", EMBEDDER), tokens)
     return TestClient(app, headers={"Authorization": f"Bearer {jwt_like('mcp')}"})
@@ -265,6 +265,47 @@ def test_settings_fail_closed():
     with pytest.raises(SystemExit):
         Settings.from_env({"SDLC_ENV": "dev"})
     assert Settings.from_env({"CALLER_AUTH": "none"}).caller_auth == "none"
+
+
+def test_the_published_store_is_read_from_the_bucket_settings():
+    settings = Settings.from_env({"SDLC_ENV": "local", "CALLER_AUTH": "none", "KNOWLEDGE_STORE": "gs://b"})
+    assert settings.knowledge_store == "gs://b" and settings.refresh_seconds == 300
+    assert Settings.from_env({"CALLER_AUTH": "none", "KNOWLEDGE_REFRESH_SECONDS": "1"}).refresh_seconds == 10
+
+
+def test_a_published_store_is_loaded_and_a_newer_one_replaces_it(tmp_path):
+    from sdlc_knowledge import write_store
+    from sdlc_knowledge.published import FolderLocation, publish
+
+    from knowledge_search import PublishedKnowledge
+
+    bucket = FolderLocation(tmp_path / "bucket")
+    knowledge = PublishedKnowledge(bucket, 300)  # nothing published yet: an empty index, no error
+    assert not knowledge.index.chunks and not knowledge.check()
+    first = store()
+    write_store(tmp_path / "one", first)
+    one = publish(bucket, tmp_path / "one", "run-1")
+    assert knowledge.check() and knowledge.store_id == one and len(knowledge.index.chunks) == len(first.chunks)
+    assert not knowledge.check()  # unchanged pointer: nothing reloaded
+    smaller = Store(first.manifest, first.chunks[:1], first.entities, first.edges)
+    write_store(tmp_path / "two", smaller)
+    two = publish(bucket, tmp_path / "two", "run-2")
+    in_use = knowledge.index
+    assert knowledge.check() and knowledge.store_id == two
+    assert knowledge.index is not in_use and len(knowledge.index.chunks) == 1
+
+
+def test_search_before_anything_is_published_finds_nothing(tmp_path):
+    from sdlc_knowledge.published import FolderLocation
+
+    from knowledge_search import PublishedKnowledge
+
+    settings = Settings("dev", "-", "", 300, URL, frozenset({MCP}), "id_token")
+    knowledge = PublishedKnowledge(FolderLocation(tmp_path / "bucket"), 300)
+    app = create_app(settings, knowledge, EMBEDDER, GoogleTokens(verify_id_token=verify))
+    with TestClient(app, headers={"Authorization": f"Bearer {jwt_like('mcp')}"}) as running:
+        status, result, is_error = call(running, "knowledge_search", query="payments", filter={"tags": ["everyone"]})
+    assert (status, result, is_error) == (200, {"results": []}, False)
 
 
 def test_healthz_without_a_store():

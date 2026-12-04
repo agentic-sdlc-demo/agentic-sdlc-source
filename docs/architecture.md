@@ -88,7 +88,7 @@ Locally, Docker Compose runs the same services (see [Local development](local-de
 | user_agent | Agent Runtime engine | [interactive_agents/user_agent/](../interactive_agents/user_agent/README.md) | The interactive agent and its SDLC workflows |
 | user_agent_mcp | Cloud Run service | [mcp_servers/user_agent_mcp/](../mcp_servers/user_agent_mcp/README.md) | MCP server for calls made as a user; enforces access |
 | knowledge_search | Cloud Run service (internal) | [knowledge_search/](../knowledge_search/README.md) | Hybrid and graph search over the knowledge store |
-| knowledge_ingest | Cloud Build step | [knowledge_ingest/](../knowledge_ingest/README.md) | Builds the knowledge store from declared sources |
+| knowledge_ingest | Cloud Run job (by hand or scheduled) | [knowledge_ingest/](../knowledge_ingest/README.md) | Builds the knowledge store from declared sources and publishes it to the knowledge bucket |
 | event_gateway | Cloud Run service + job | [event_gateway/](../event_gateway/README.md) | Webhooks, simulated events and A2A requests in; runs out, through the event runner job |
 | ci_workflow_agent | Agent Runtime engine | [event_based_agents/ci_workflow_agent/](../event_based_agents/ci_workflow_agent/README.md) | Implementation, security review and quality review workflows |
 | operations_agent | Skeleton | [event_based_agents/operations_agent/](../event_based_agents/operations_agent/README.md) | Deployments, alerts and incidents (later phase) |
@@ -221,7 +221,7 @@ flowchart TB
 |---|---|---|
 | Configuration bucket `<project>-<prefix>-config` | Published bundles `bundles/<version>.json` (immutable), `active.json` (the active version), `activations/<time>.json` (who activated what) | `sdlc-config publish`, `activate` |
 | Artifact bucket `<project>-<prefix>-artifacts` | `artifacts/users/<id>/` (users' artifacts), `secrets/users/<id>/` (encrypted connections), `artifacts/system/runs/` (Code Workspace requests and results), `events/` (deliveries, claims, jobs, runs, active, A2A tasks), `a2a/` (router tasks) | user_agent_mcp, event_agent_mcp, code_workspace, event_gateway, a2a_router |
-| Knowledge bucket `<project>-<prefix>-knowledge` | The previous knowledge store, the build's source upload | knowledge_ingest (Cloud Build) |
+| Knowledge bucket `<project>-<prefix>-knowledge` | Published knowledge stores `stores/<id>/` (the newest three), `current.json` (the one Knowledge Search serves) | knowledge_ingest (job) |
 | Secret Manager `<prefix>-*` | Encryption key, OAuth client, webhook secrets, machine users' tokens | People, by hand |
 | Agent Runtime sessions | Chats (user_agent) and runs (ci_workflow_agent) | The engines |
 | Team control repository | `features/<control-id>/` feature, design, plans, `links.yaml`; `records/` | user_agent_mcp (as the user), event_agent_mcp (machine user) |

@@ -12,7 +12,7 @@ flowchart TB
     D[docker build + push]
     E[deploy.py x2]
     C[sdlc-config publish / activate]
-    K[gcloud builds submit<br/>knowledge refresh]
+    K[gcloud run jobs execute<br/>knowledge refresh]
   end
   subgraph GCP["Google Cloud project"]
     AR[(Artifact Registry<br/>sdlc-dev)]
@@ -20,15 +20,18 @@ flowchart TB
     RE[Agent Runtime engines]
     CB[(Configuration bucket)]
     SM[(Secret Manager)]
-    BLD[Cloud Build]
+    KB[(Knowledge bucket)]
+    SCH[Cloud Scheduler]
   end
   D --> AR
   T -- "images by tag" --> CR
   T --> SM
   E --> RE
   C --> CB
-  K --> BLD --> AR
-  BLD -- "rolls out knowledge-search" --> CR
+  K -- "ingest job" --> CR
+  SCH -- "nightly" --> CR
+  CR -- "ingest publishes" --> KB
+  CR -. "knowledge-search reads" .-> KB
   CR -. reads .-> CB
 ```
 
@@ -116,11 +119,13 @@ docker build -f mcp_servers/event_agent_mcp/Dockerfile -t $REPO/event-agent-mcp:
 docker build -f event_gateway/Dockerfile               -t $REPO/event-gateway:$TAG   . && docker push $REPO/event-gateway:$TAG
 docker build -f a2a_router/Dockerfile                  -t $REPO/a2a-router:$TAG      . && docker push $REPO/a2a-router:$TAG
 docker build -f code_workspace/Dockerfile              -t $REPO/code-workspace:$TAG  . && docker push $REPO/code-workspace:$TAG
+docker build -f knowledge_ingest/Dockerfile            -t $REPO/knowledge-ingest:$TAG . && docker push $REPO/knowledge-ingest:$TAG
+docker build -f knowledge_search/Dockerfile            -t $REPO/knowledge-search:$TAG . && docker push $REPO/knowledge-search:$TAG
 docker build -t $REPO/sdlc-ui:$TAG sdlc_ui && docker push $REPO/sdlc-ui:$TAG   # its own folder is the context
 ```
 
-Python images build from the repository root (they need `libs/`); sdlc_ui builds from `sdlc_ui/`. The knowledge
-search image is built by the knowledge refresh (step 7). Build only what changed.
+Python images build from the repository root (they need `libs/`); sdlc_ui builds from `sdlc_ui/`. No image holds
+knowledge: the ingest job publishes it to the knowledge bucket (step 7). Build only what changed.
 
 ## 5. Services, in dependency order
 
@@ -136,7 +141,7 @@ dev.tfplan`.
 | d | `event_agent_mcp_image`, `code_workspace_image` | event_agent_mcp, the Code Workspace job |
 | e | (run `event_based_agents/ci_workflow_agent/deploy.py --env dev`) then `event_agent_engine`, `event_gateway_image` | event_gateway, the event runner job |
 | f | `a2a_router_image` | a2a_router |
-| g | `knowledge_search_image` (after step 7) | knowledge_search; user_agent_mcp's knowledge settings |
+| g | `knowledge_ingest_image`, `knowledge_search_image` (then run step 7) | the knowledge ingest job and its schedule; knowledge_search; user_agent_mcp's knowledge settings |
 
 After the first time, a change to one service is one build, one tag in `dev.tfvars`, one plan and apply.
 
@@ -165,17 +170,19 @@ Skills ship inside the engine: a change under `skills/` needs the engine redeplo
 
 ## 7. Knowledge refresh
 
-One Cloud Build run ingests the sources of the active configuration, keeps the store in the knowledge bucket,
-builds the knowledge-search image and rolls the service out ([knowledge_ingest](../knowledge_ingest/README.md)):
+The knowledge ingest job ingests the sources of the active configuration, starting from the published store, and
+publishes the new store to the knowledge bucket (`stores/<id>/`, then `current.json`) only when every source
+succeeded ([knowledge_ingest](../knowledge_ingest/README.md), [DEC-0026](../spec/decisions/DEC-0026.md), proposed).
+Knowledge Search loads it within `knowledge_refresh_seconds` (300), without a restart. It runs on its own at
+`knowledge_refresh_schedule` (nightly at 03:00 Europe/Berlin; `""` for by hand only); members of
+`knowledge_refreshers` start it by hand:
 
 ```sh
-gcloud builds submit --config knowledge_ingest/cloudbuild.yaml --region europe-west3 \
-  --service-account projects/<project>/serviceAccounts/$(terraform -chdir=infra/gcp output -raw knowledge_ingest_service_account) \
-  --gcs-source-staging-dir gs://<knowledge bucket>/source \
-  --substitutions _CONFIG_BUCKET=<config bucket>,_KNOWLEDGE_BUCKET=<knowledge bucket> .
+gcloud run jobs execute sdlc-dev-knowledge-ingest --region europe-west3 --wait
+gcloud storage cat gs://$(terraform -chdir=infra/gcp output -raw knowledge_bucket)/current.json
 ```
 
-The first time, set `knowledge_search_image` to the image it built and apply (step 5g).
+Until the first run has published a store, Knowledge Search finds nothing.
 
 ## 8. Surfaces
 
@@ -206,6 +213,7 @@ Then sign in to sdlc_ui, open a chat and ask `whoami`; it should list your teams
 | Code of a Cloud Run service or job | Commit, build and push its image, update the tag in `dev.tfvars`, plan, apply |
 | user_agent or ci_workflow_agent code, or `skills/` | Commit, run its `deploy.py` from a clean checkout |
 | `config/` | `validate`, `diff`, `publish`, `activate` (no deploy) |
+| Knowledge (a source changed, or a new source) | Wait for the nightly run, or `gcloud run jobs execute sdlc-dev-knowledge-ingest` (no deploy) |
 | A secret | `gcloud secrets versions add`; then a new revision (`terraform apply` with a new image, or `gcloud run services update --update-labels`) for services, nothing for jobs |
 | Terraform (`infra/gcp`) | `fmt`, `validate`, plan, review, apply the saved plan |
 
