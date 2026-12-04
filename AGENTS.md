@@ -116,6 +116,8 @@ Conventions: [spec/conventions.md](spec/conventions.md). Start at [spec/index.md
     component's own, which keeps a `FROM ... AS build` stage followed by the runtime stage and a versioned uv image.
   - `sdlc_ui` is copied as it is (every file git sees in its folder, its own Dockerfile with the build argument
     `NPM_CONFIG_REGISTRY`).
+  - `--config-env <env>` (repeatable) adds `config/<env>/`: the environment's compiled bundle, activated, in the
+    configuration bucket's layout (`store/`, copied to the bucket's root), and the YAML it came from (`source/`).
 - Every dependent service URL is an environment variable, listed in the component's README.
 - Local testing uses Docker Compose with environment-variable profiles; any component can point at the
   development Google Cloud environment instead of a local container.

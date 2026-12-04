@@ -2,6 +2,7 @@
 
     uv run python tools/stage_build.py <component folder>... [--out DIR] [--allow-dirty]
     uv run python tools/stage_build.py --all [--out DIR] [--allow-dirty]
+    uv run python tools/stage_build.py [<component folder>... | --all] --config-env ENV... [--config-by NAME]
     docker build -t <name> <staged folder>
 
 The source always runs from /app, where the components' own Dockerfiles put their files, so no path changes:
@@ -26,6 +27,20 @@ NPM_CONFIG_REGISTRY names the npm registry). All components go into one folder, 
 .build/ or `--out`, one subfolder per component. Files the repository's .dockerignore excludes are left out. For
 reference, each subfolder gets the component's README.md and agentic-sdlc-<commit>/ the repository's README.md;
 neither goes into an image.
+
+`--config-env ENV` (repeatable) also stages each target environment's configuration in its own folder,
+agentic-sdlc-<commit>/config/ENV/: the shared YAML and config/env/ENV/ are validated and compiled exactly as
+`sdlc-config publish` does (packaging stops on any problem, before anything is staged), and the result is laid out
+as the configuration bucket holds it, already activated:
+
+- store/bundles/<version>.json: the compiled bundle, recording the package's commit;
+- store/active.json: names that bundle, activated by --config-by (default: git user.name), with no previous version;
+- store/activations/<time>-<version>.json: the activation record;
+- source/: the YAML it was compiled from (the shared files and env/ENV/), for review only.
+
+Copying config/ENV/store/ to the root of that environment's configuration bucket makes it the active configuration;
+services pick it up within CONFIG_REFRESH_SECONDS. config/env/ENV/ is git-ignored, so the commit does not name it: the
+bundle's version, a hash of its content, does.
 """
 
 import argparse
@@ -296,12 +311,84 @@ def copy_as_is(component: Path, folder: Path) -> Path:
     return folder
 
 
+CONFIG_README = """# Configuration for environment {env}
+
+Staged by tools/stage_build.py (commit {commit}). Bundle version {version}, activated by {by} at {at}.
+
+- `store/`: what the configuration bucket holds. Copy it to the bucket's root, for example
+  `gcloud storage cp --recursive store/* gs://<configuration bucket>/`. `active.json` already names the bundle, so
+  services use it within CONFIG_REFRESH_SECONDS; it replaces whatever version was active.
+- `source/`: the YAML the bundle was compiled from (the shared files and `env/{env}/`), for review only.
+"""
+
+
+def compile_envs(envs: list[str]) -> dict[str, dict]:
+    """Every environment's compiled configuration, from the shared YAML and config/env/<env>/; stops, before anything
+    is staged, if one is missing or does not validate."""
+    from sdlc_config import CONFIG_DIR, compile_config
+
+    configs: dict[str, dict] = {}
+    for env in envs:
+        if not (CONFIG_DIR / "env" / env).is_dir():
+            sys.exit(f"config/env/{env}/ does not exist: nothing staged")
+        compiled = compile_config(CONFIG_DIR, env)
+        for warning in compiled.warnings:
+            print(f"config/{env} warning: {warning}", file=sys.stderr)
+        for problem in compiled.problems:
+            print(f"config/{env} error: {problem}", file=sys.stderr)
+        if not compiled.ok:
+            sys.exit(f"configuration for env {env} does not validate: nothing staged")
+        configs[env] = compiled.config
+    return configs
+
+
+def stage_config(env: str, config: dict, commit: str, folder: Path, by: str) -> str:
+    """One environment's compiled configuration as a bundle, activated, in the bucket's layout under store/, with the
+    source YAML under source/. Returns the bundle's version."""
+    from datetime import UTC, datetime
+
+    from sdlc_config import CONFIG_DIR
+    from sdlc_config_store import make_bundle, make_pointer
+    from sdlc_config_store.sources import bundle_name
+
+    if folder.exists():
+        shutil.rmtree(folder)
+    store = folder / "store"
+    store.mkdir(parents=True)
+
+    now = datetime.now(UTC)
+    bundle = make_bundle(env, config, git_sha=commit, now=now)
+    version = bundle["version"]
+    (store / bundle_name(version)).parent.mkdir(parents=True)
+    (store / bundle_name(version)).write_text(json.dumps(bundle, indent=2), encoding="utf-8")
+    pointer = json.dumps(make_pointer(version, by, None, now), indent=2)
+    (store / "activations").mkdir()
+    (store / "activations" / f"{now.strftime('%Y%m%dT%H%M%S%fZ')}-{version}.json").write_text(pointer, encoding="utf-8")
+    (store / "active.json").write_text(pointer, encoding="utf-8")
+
+    source = folder / "source"
+    source.mkdir()
+    for path in sorted(CONFIG_DIR.glob("*.yaml")):
+        shutil.copy2(path, source / path.name)
+    shutil.copytree(CONFIG_DIR / "env" / env, source / "env" / env)
+    text = CONFIG_README.format(env=env, commit=commit, version=version, by=by, at=now.isoformat())
+    (folder / "README.md").write_text(text, encoding="utf-8")
+    return version
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("components", nargs="*", type=Path, help="component folders, such as a2a_router")
     parser.add_argument("--all", action="store_true", help="every Python component with a Dockerfile")
     parser.add_argument("--out", type=Path, help="where agentic-sdlc-<commit>/ is written; default: .build")
     parser.add_argument("--allow-dirty", action="store_true", help="stage uncommitted code (tests only)")
+    parser.add_argument(
+        "--config-env",
+        action="append",
+        default=[],
+        help="also stage this environment's configuration, activated, in config/<env>/ (repeatable)",
+    )
+    parser.add_argument("--config-by", help="who the staged activation names (default: git user.name)")
     args = parser.parse_args(argv)
 
     known = all_components() + [ROOT / c for c in AS_IS]
@@ -309,11 +396,16 @@ def main(argv: list[str] | None = None) -> int:
         components = known
     else:
         components = [c if c.is_absolute() else (ROOT / c).resolve() for c in args.components]
-        if not components or any(c not in known for c in components):
+        if (not components and not args.config_env) or any(c not in known for c in components):
             names = ", ".join(c.relative_to(ROOT).as_posix() for c in known)
-            sys.exit(f"give component folders or --all; components with a Dockerfile: {names}")
+            sys.exit(f"give component folders, --all or --config-env; components with a Dockerfile: {names}")
     commit = require_clean(args.allow_dirty)
     parent = (args.out.resolve() if args.out else ROOT / ".build") / f"agentic-sdlc-{commit}"
+    configs = compile_envs(list(dict.fromkeys(args.config_env)))  # first: a failure stops before anything is staged
+    by = (args.config_by or run("git", "config", "user.name") or "unknown") if configs else ""
+    for env, config in configs.items():
+        version = stage_config(env, config, commit, parent / "config" / env, by)
+        print(f"config/{env}: staged bundle {version}, active, in {parent / 'config' / env}")
     for component in components:
         folder = parent / component.name
         if component.relative_to(ROOT).as_posix() in AS_IS:

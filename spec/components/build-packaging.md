@@ -6,7 +6,7 @@ tags: [component, platform, delivery]
 status: draft
 x-layer: platform
 x-folder: tools/
-x-depends-on: []
+x-depends-on: [/components/configuration-registry]
 x-satisfies: [/requirements/non-functional/NFR-OPS-004]
 ---
 
@@ -34,30 +34,43 @@ build and deploy the platform's components. Each component becomes one folder th
   `NPM_CONFIG_REGISTRY` names the npm registry.
 - Add the component's README to each subfolder, and the repository's README to `agentic-sdlc-<commit>/`, for
   reference only.
+- On request, stage one or more target environments' configuration, each in its own folder `config/<env>/`:
+  validate and compile the shared YAML and `config/env/<env>/` as `sdlc-config publish` does, stopping before
+  anything is staged if any environment is missing or does not validate.
+  - `config/<env>/store/` is laid out as the configuration bucket holds it: the bundle (recording the commit),
+    `active.json` naming it, and the activation record, so copying `store/` to the bucket's root activates it.
+  - `config/<env>/source/` holds the YAML the bundle was compiled from, for review only.
+  - `config/env/<env>/` is git-ignored, so the commit does not name it; the bundle's version, a hash of its content,
+    does.
 
 # Out of scope
 
-- Building, signing, transferring or deploying the packages: the regulated environment's own pipeline does that.
+- Building, signing, transferring or deploying the packages: the regulated environment's own pipeline does that,
+  including copying `config/<env>/store/` to that environment's configuration bucket.
 - The Agent Runtime source packages that the agents' `deploy.py` stages for the development project.
 - The regulated environment's private package index, npm registry and container registry.
 - Deploying the agents to Agent Runtime in the regulated environment (an open question in DEC-0025).
 
 # Interfaces
 
-- Command: `uv run python tools/stage_build.py <component folder>... | --all [--out DIR] [--allow-dirty]`.
-- Output: `agentic-sdlc-<commit>/` under `.build/` (or `--out`), with one subfolder per component and the
-  repository's README.
+- Command: `uv run python tools/stage_build.py [<component folder>... | --all] [--config-env ENV ...
+  [--config-by NAME]] [--out DIR] [--allow-dirty]`. `--config-env` may be repeated; `--config-by` is who the staged
+  activations name (default: git `user.name`).
+- Output: `agentic-sdlc-<commit>/` under `.build/` (or `--out`), with one subfolder per component,
+  `config/<env>/` for each `--config-env`, and the repository's README.
 - Build arguments of the packages: `PYTHON_INDEX_URL` (Python components), `NPM_CONFIG_REGISTRY` (sdlc_ui).
 - Input contract: a Python component's Dockerfile has a `FROM ... AS build` stage followed by the runtime stage, and
   its `CMD` names a console script or `python -m <package>`; packaging stops with an error otherwise.
 
 # Depends on
 
-- None. It reads the repository (components' folders, libraries, the lock file); it calls no platform service.
+- [Configuration Registry](configuration-registry.md): its compiler and bundle format, for `config/`. Otherwise it
+  reads the repository (components' folders, libraries, the lock file) and calls no platform service.
 
 # Owns
 
-- The package layout and the generated Dockerfile, launcher and `pyproject.toml`.
+- The package layout and the generated Dockerfile, launcher and `pyproject.toml`. The configuration bundle's
+  format and activation pointer belong to the Configuration Registry.
 
 # Requirements
 

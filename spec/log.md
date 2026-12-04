@@ -1,3 +1,11 @@
+## 2026-12-04
+
+* [Build Packaging](components/build-packaging.md): `tools/stage_build.py --config-env <env>` (repeatable) stages
+  each environment's configuration in its own folder, `config/<env>/`: the compiled bundle, already activated, in the
+  configuration bucket's layout (`store/`), and the YAML it came from (`source/`). It now depends on the
+  [Configuration Registry](components/configuration-registry.md). [DEC-0025](decisions/DEC-0025.md) (still
+  proposed) mentions it.
+
 ## 2026-12-03
 
 * [sdlc_ui](components/sdlc-ui.md): the browser no longer keeps the artifact attached to each chat; an artifact is
