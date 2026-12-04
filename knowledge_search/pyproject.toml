@@ -3,7 +3,7 @@ name = "sdlc-knowledge-search"
 version = "0.0.0"
 description = "knowledge_mcp: knowledge search over the JSONL store as an MCP server, filtered by knowledge tags."
 requires-python = ">=3.12"
-dependencies = ["sdlc-service", "sdlc-identity", "sdlc-knowledge", "numpy>=2.2", "mcp>=2.2,<3"]
+dependencies = ["sdlc-service", "sdlc-logging", "sdlc-identity", "sdlc-knowledge", "numpy>=2.2", "mcp>=2.2,<3"]
 
 [project.scripts]
 sdlc-knowledge-search = "knowledge_search.__main__:main"

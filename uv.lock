@@ -2197,6 +2197,7 @@ dependencies = [
     { name = "numpy" },
     { name = "sdlc-identity" },
     { name = "sdlc-knowledge" },
+    { name = "sdlc-logging" },
     { name = "sdlc-service" },
 ]
 
@@ -2206,6 +2207,7 @@ requires-dist = [
     { name = "numpy", specifier = ">=2.2" },
     { name = "sdlc-identity", editable = "libs/sdlc_identity" },
     { name = "sdlc-knowledge", editable = "libs/sdlc_knowledge" },
+    { name = "sdlc-logging", editable = "libs/sdlc_logging" },
     { name = "sdlc-service", editable = "libs/sdlc_service" },
 ]
 
