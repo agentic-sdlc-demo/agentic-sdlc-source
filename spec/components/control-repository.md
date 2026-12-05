@@ -28,7 +28,8 @@ of that repository are the same for both, so they live once, in `libs/sdlc_contr
 - The feature's pull request: `[agentic-sdlc] <feature summary>` from the branch into main, only once the feature, the
   design and a plan for every target repository are approved there, never a second one (`open_feature`).
 - Merged: an artifact on main, last changed by a pull request a person merged; a merge by one of the repository's
-  system accounts (machine users) never approves. Only a merged plan is implemented (`require_merged`).
+  system accounts (machine users) never approves. The accounts are optional: with none declared, every merge
+  approves and the repository's branch rules decide who may merge ([DEC-0029](../decisions/DEC-0029.md)). Only a merged plan is implemented (`require_merged`).
 - The record: each write and its results appended to `links.yaml`, committed on the feature's branch, which is
   created again from main when it was deleted after the merge. Nothing is ever written to main.
 - Implementations: the pull request from `agentic-sdlc/feature/<control-id>` on the target repository into its

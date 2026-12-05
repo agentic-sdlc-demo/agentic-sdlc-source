@@ -39,7 +39,7 @@
         "type": "string",
         "pattern": "^[A-Za-z0-9._@-]{1,100}$"
       },
-      "description": "Provider -> the login of the machine user whose system connection acts for unattended runs; a merge by it never approves."
+      "description": "Provider -> the login of the machine user whose system connection acts for unattended runs; a merge by it never approves. Optional: leave a provider out when its connection has no machine user, and the repository's branch rules decide who may merge (DEC-0029)."
     },
     "simulation": {
       "type": "object",

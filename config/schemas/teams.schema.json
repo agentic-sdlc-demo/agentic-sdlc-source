@@ -241,7 +241,7 @@
                   },
                   "system_accounts": {
                     "type": "array",
-                    "description": "Accounts of system identities on the provider; a merge by one of them does not approve.",
+                    "description": "Accounts of system identities on the provider; a merge by one of them does not approve. Optional: without any, every merge approves and the repository's branch rules decide who may merge (DEC-0029).",
                     "items": {
                       "type": "string",
                       "minLength": 1

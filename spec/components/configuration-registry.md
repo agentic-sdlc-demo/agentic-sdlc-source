@@ -121,7 +121,8 @@ validates it, turns it into an immutable bundle and publishes it where every ser
 - Unattended runs ([DEC-0015](../decisions/DEC-0015.md)): `subscriptions.yaml` (shared) declares which events
   start which event-agent workflow, with filters on metadata, the writes allowed without approval and run limits;
   `env/<env>/system.yaml` gives the system identity its tool groups, sources, teams and machine users per provider
-  (a machine user joins the control repository's system accounts). Surfaces marked `system: true` are used by the
+  (a machine user joins the control repository's system accounts; both are optional, and an environment without a
+  machine user declares none, [DEC-0029](../decisions/DEC-0029.md)). Surfaces marked `system: true` are used by the
   system identity only. A repository entry may declare `workspace` (setup, build, test, and `lock`
   with `when`, `run` and `files`, [DEC-0027](../decisions/DEC-0027.md); the compiler refuses a lockfile glob that
   also matches a manifest). The permission diff

@@ -179,7 +179,7 @@ File: `config/env/<env>/teams.yaml or teams/<id>.yaml`. Schema: [`config/schemas
 | `teams.<id>.systems.control_repo.repo` | string (pattern `^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`) | yes | owner/name (GitHub), workspace/slug (Bitbucket Cloud) or PROJECT/slug (Bitbucket Data Center). |
 | `teams.<id>.systems.control_repo.base_url` | string (pattern `^https://[^\s/]+(/[^\s]*)?$`) |  | Data Center: the server. |
 | `teams.<id>.systems.control_repo.branch` | string |  | Default main. |
-| `teams.<id>.systems.control_repo.system_accounts` | list of string |  | Accounts of system identities on the provider; a merge by one of them does not approve. |
+| `teams.<id>.systems.control_repo.system_accounts` | list of string |  | Accounts of system identities on the provider; a merge by one of them does not approve. Optional: without any, every merge approves and the repository's branch rules decide who may merge (DEC-0029). |
 | `teams.<id>.tool_groups` | list of string (pattern `^[a-z][a-z0-9_-]*$`) |  | Tool groups given to the members (FR-AUTHZ-007). |
 | `teams.<id>.sources` | list of string (pattern `^[a-z][a-z0-9_-]*$`) |  | Deprecated (DEC-0022): use knowledge_tags. Each listed source is read through its implicit tag source:<id>. |
 | `teams.<id>.knowledge_tags` | list of string (pattern `^[a-z0-9]+(-[a-z0-9]+)*$`) |  | Knowledge tags given to the members (DEC-0022): they read every source carrying one of these tags. `everyone` here puts sources tagged everyone in this team's context. |
@@ -240,7 +240,7 @@ File: `config/env/<env>/system.yaml`. Schema: [`config/schemas/system.schema.jso
 | `sources` | list of string (pattern `^[a-z][a-z0-9_-]*$`) |  | Deprecated (DEC-0022): use knowledge_tags. Each listed source is read through its implicit tag source:<id>. |
 | `knowledge_tags` | list of string (pattern `^[a-z0-9]+(-[a-z0-9]+)*$`) |  | Knowledge tags the system identity may read (DEC-0022). `everyone` is not implied. |
 | `teams` | list of string (pattern `^[a-z][a-z0-9_-]*$`) |  | The teams whose systems unattended runs may act on. |
-| `machine_users` | map of string (pattern `^[A-Za-z0-9._@-]{1,100}$`) |  | Provider -> the login of the machine user whose system connection acts for unattended runs; a merge by it never approves. |
+| `machine_users` | map of string (pattern `^[A-Za-z0-9._@-]{1,100}$`) |  | Provider -> the login of the machine user whose system connection acts for unattended runs; a merge by it never approves. Optional: leave a provider out when its connection has no machine user, and the repository's branch rules decide who may merge (DEC-0029). |
 | `simulation` | object |  | Simulated events until the webhooks are set up (DEC-0016). Without it, every simulation is refused. |
 | `simulation.teams` | list of string (pattern `^[a-z][a-z0-9_-]*$`) | yes | The teams whose members may send simulated events from sdlc_ui; each must be one of `teams`. |
 

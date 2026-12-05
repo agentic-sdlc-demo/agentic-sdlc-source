@@ -1,3 +1,12 @@
+## 2026-12-06
+
+* **Accepted**: [DEC-0029](decisions/DEC-0029.md), decided by the user: who may merge is the provider's branch rules'
+  to enforce, and declaring a machine user (`machine_users`, `control_repo.system_accounts`) is optional; with none
+  declared, every merge approves. [FR-CONN-004](requirements/functional/FR-CONN-004.md)'s criterion,
+  [DEC-0018](decisions/DEC-0018.md)'s exit gate, the [Control Repository](components/control-repository.md) and the
+  [Configuration Registry](components/configuration-registry.md) say so. Development's GitHub system connection stays
+  the user's token, with no machine user declared.
+
 ## 2026-12-05
 
 * **Accepted**: [DEC-0028](decisions/DEC-0028.md), by the user: every build package carries the standalone
