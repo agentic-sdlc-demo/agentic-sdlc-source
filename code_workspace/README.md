@@ -28,12 +28,18 @@ sequenceDiagram
 One execution reads `<STORE_MOUNT_PATH>/<REQUEST_PATH>/request.json`, then:
 
 1. fetches `agentic-sdlc/feature/<control-id>` if it was pushed before, else the default branch;
-2. applies the change set (whole files or deletions, inside the repository, never `.git`) and commits it;
-3. runs the repository's declared `setup`, `build` and `test` commands (`workspace` on the repository in the
+2. applies the change set (whole files or deletions, inside the repository, never `.git`); a change set that writes
+   one of the repository's declared lockfiles is refused;
+3. when the change set touches a manifest named in `workspace.lock.when`, runs the lock commands
+   (`workspace.lock.run`, [DEC-0027](../spec/decisions/DEC-0027.md)): their changes to the declared lockfiles
+   (`files`) are kept, every other change they make is undone, and a failing lock command ends the execution with
+   nothing committed or pushed;
+4. commits the change set with its lockfiles;
+5. runs the repository's declared `setup`, `build` and `test` commands (`workspace` on the repository in the
    team's configuration) in order, stopping at the first failure;
-4. pushes the commit to that `agentic-sdlc/feature/` branch (no other branch is ever pushed);
-5. writes `result.json` next to the request: `ok`, `pushed`, `commit`, and each step's exit code, duration and log
-   tail.
+6. pushes the commit to that `agentic-sdlc/feature/` branch (no other branch is ever pushed);
+7. writes `result.json` next to the request: `ok`, `pushed`, `commit`, `lock_files`, and each step's exit code,
+   duration and log tail.
 
 The machine user's token reaches git only as an HTTP header through git's environment; the repository's own
 commands run with `PATH`, `HOME` and the locale only. A failing build or test is a result for the agent, not a failed

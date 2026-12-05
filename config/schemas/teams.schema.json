@@ -176,6 +176,30 @@
                         },
                         "test": {
                           "$ref": "#/$defs/commands"
+                        },
+                        "lock": {
+                          "type": "object",
+                          "description": "Regenerates the repository's lockfiles when a change set touches one of its manifests, after the change set is applied and before the commit (DEC-0027). Only the lockfiles listed in files join the commit, and a change set may not write them itself.",
+                          "properties": {
+                            "when": {
+                              "$ref": "#/$defs/globs",
+                              "description": "The manifests whose change runs the step, as globs from the repository root (* also crosses folders), for example package.json."
+                            },
+                            "run": {
+                              "$ref": "#/$defs/commands",
+                              "description": "The commands that regenerate the lockfiles, for example npm install --package-lock-only --ignore-scripts."
+                            },
+                            "files": {
+                              "$ref": "#/$defs/globs",
+                              "description": "The lockfiles the commands may change, as globs from the repository root, for example package-lock.json; any other change they make is discarded."
+                            }
+                          },
+                          "required": [
+                            "when",
+                            "run",
+                            "files"
+                          ],
+                          "additionalProperties": false
                         }
                       },
                       "required": [
@@ -372,6 +396,17 @@
         "maxLength": 500
       },
       "description": "Shell commands, run in order from the repository root; the first that fails stops the run."
+    },
+    "globs": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 20,
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200,
+        "pattern": "^(?!/)(?!.*[.][.])[A-Za-z0-9_.*?@+/-]+$"
+      }
     }
   }
 }

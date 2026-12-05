@@ -72,6 +72,43 @@ def test_a_failing_test_is_a_result_not_an_error(remote):
     assert [s["exit_code"] for s in result["steps"]] == [3] and "boom" in result["steps"][0]["log_tail"]
 
 
+# A lock step that regenerates lock.txt from manifest.txt, and also leaves a stray file and edits the change set.
+LOCK_SCRIPT = (
+    "import pathlib as p; m = p.Path('manifest.txt').read_text(); p.Path('lock.txt').write_text('locked:' + m); "
+    "p.Path('stray.log').write_text('x'); p.Path('manifest.txt').write_text('tampered')"
+)
+LOCK = {"when": ["manifest.txt", "*/manifest.txt"], "run": [f'{PY} -c "{LOCK_SCRIPT}"'], "files": ["lock.txt"]}
+
+
+def test_the_lock_step_commits_the_lockfile_with_its_manifest_and_nothing_else(remote):
+    changes = [{"path": "manifest.txt", "content": "dep==2\n"}]
+    check = f"{PY} -c \"import pathlib as p; assert p.Path('lock.txt').read_text() == 'locked:dep==2\\n'\""
+    result = execute(request(remote, changes=changes, lock=LOCK, commands={"test": [check]}), ENV)
+    assert result["ok"] and result["pushed"], result
+    assert [s["name"] for s in result["steps"]] == ["lock", "test"] and result["lock_files"] == ["lock.txt"]
+    branch = "agentic-sdlc/feature/F-20261126-x"
+    assert git(remote, "show", f"{branch}:lock.txt") == "locked:dep==2"
+    assert git(remote, "show", f"{branch}:manifest.txt") == "dep==2"  # the change set's version, not the step's
+    assert "stray.log" not in git(remote, "ls-tree", "-r", "--name-only", branch).split()
+    assert git(remote, "rev-list", "--count", branch) == "2"  # one commit: the change set and its lockfile
+
+
+def test_the_lock_step_runs_only_when_a_manifest_changes(remote):
+    result = execute(request(remote, lock=LOCK), ENV)
+    assert result["ok"] and [s["name"] for s in result["steps"]] == ["test"] and result["lock_files"] == []
+
+
+def test_a_change_set_never_writes_a_lockfile_and_a_failed_lock_step_pushes_nothing(remote):
+    own = [{"path": "manifest.txt", "content": "a"}, {"path": "lock.txt", "content": "hand-written"}]
+    refused = execute(request(remote, changes=own, lock=LOCK), ENV)
+    assert not refused["pushed"] and "lock.txt" in refused["error"]
+    failing = {**LOCK, "run": [f"{PY} -c \"import sys; print('no registry'); sys.exit(1)\""]}
+    failed = execute(request(remote, changes=[{"path": "manifest.txt", "content": "a"}], lock=failing), ENV)
+    assert not failed["ok"] and not failed["pushed"] and failed["steps"][0]["name"] == "lock"
+    assert "no registry" in failed["steps"][0]["log_tail"]
+    assert "agentic-sdlc/feature/F-20261126-x" not in git(remote, "branch", "--list")
+
+
 def test_the_repositorys_commands_never_see_the_token(remote):
     check = "import os, sys; sys.exit(any(k.startswith(('SYSTEM_TOKEN', 'GIT_CONFIG')) for k in os.environ))"
     leak = f'{PY} -c "{check}"'

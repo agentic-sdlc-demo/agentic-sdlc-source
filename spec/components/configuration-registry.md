@@ -122,7 +122,9 @@ validates it, turns it into an immutable bundle and publishes it where every ser
   start which event-agent workflow, with filters on metadata, the writes allowed without approval and run limits;
   `env/<env>/system.yaml` gives the system identity its tool groups, sources, teams and machine users per provider
   (a machine user joins the control repository's system accounts). Surfaces marked `system: true` are used by the
-  system identity only. A repository entry may declare `workspace` (setup, build, test). The permission diff
+  system identity only. A repository entry may declare `workspace` (setup, build, test, and `lock`
+  with `when`, `run` and `files`, [DEC-0027](../decisions/DEC-0027.md); the compiler refuses a lockfile glob that
+  also matches a manifest). The permission diff
   shows the system identity as its own row.
 - [DEC-0018](../decisions/DEC-0018.md): a subscription may list `requesters` (non-system surfaces whose callers may
   request it over A2A for a team member) and `inputs` a request may add (`repo`, `feedback`, only with requesters);

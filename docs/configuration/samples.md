@@ -102,6 +102,10 @@ systems:
       workspace:                          # how the Code Workspace builds and tests it; without it, CI alone proves a change
         setup: ["pip install -e .[test]"]
         test: ["pytest -q"]
+        lock:                             # optional (DEC-0027): regenerate the lockfile when a manifest changes
+          when: ["pyproject.toml"]
+          run: ["uv lock"]
+          files: ["uv.lock"]
     - provider: github
       repo: example-org/payments-gateway
   control_repo:                           # approved artifacts and the record of agent writes; one per team

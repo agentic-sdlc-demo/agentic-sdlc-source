@@ -2,13 +2,16 @@
 event_agent_mcp (`WORKSPACE_MODE` system; DEC-0016's credential-free user mode is retired).
 
 It reads `request.json` (written by event_agent_mcp), checks out the implementation branch (or the default
-branch, the first time), applies the change set, commits it, runs the repository's declared setup, build and test
-commands in order, pushes the branch, and writes `result.json` next to the request. It starts clean and keeps nothing.
+branch, the first time), applies the change set, runs the repository's lock step when the change set touches one of
+its manifests (DEC-0027), commits, runs the repository's declared setup, build and test commands in order, pushes the
+branch, and writes `result.json` next to the request. It starts clean and keeps nothing.
 
 - Only an `agentic-sdlc/feature/<control-id>` branch is ever pushed (DEC-0018), never a default or protected one.
 - The token (`SYSTEM_TOKEN_<PROVIDER>`, from Secret Manager) reaches git only as an HTTP header through git's
   environment; the repository's own commands run without it or any other platform variable.
 - Change paths stay inside the repository and never touch `.git`.
+- The lock step's commands regenerate the repository's lockfiles (`lock.files`); only those of their changes join the
+  commit, and the change set may not write a lockfile itself.
 """
 
 import json
@@ -18,6 +21,7 @@ import shutil
 import subprocess
 import tempfile
 import time
+from fnmatch import fnmatchcase
 from pathlib import Path, PurePosixPath
 from typing import Any
 
@@ -74,11 +78,23 @@ def apply_changes(repo: Path, changes: list[dict[str, Any]]) -> None:
         target.write_text(str(change.get("content") or ""), encoding="utf-8")
 
 
-def run_steps(repo: Path, commands: dict[str, list[str]], deadline: float) -> list[dict[str, Any]]:
+def matches(path: str, patterns: list[str]) -> bool:
+    """Whether a repository path matches one of a lock step's globs (`*` also crosses folders)."""
+    return any(fnmatchcase(path, p) for p in patterns or ())
+
+
+def lock_needed(changes: list[dict[str, Any]], lock: dict[str, Any] | None) -> bool:
+    """The lock step runs only when the change set touches one of its manifests (`lock.when`)."""
+    return bool(lock) and any(matches(str(c.get("path") or ""), lock.get("when") or []) for c in changes)
+
+
+def run_steps(
+    repo: Path, commands: dict[str, list[str]], deadline: float, names: tuple[str, ...] = STEPS
+) -> list[dict[str, Any]]:
     """The declared commands, in order; the first that fails (or runs out of time) stops the rest."""
     env = {k: v for k, v in os.environ.items() if k in SAFE_ENV} | {"CI": "true"}
     steps = []
-    for name in STEPS:
+    for name in names:
         for command in commands.get(name) or ():
             left = deadline - time.monotonic()
             started = time.monotonic()
@@ -101,6 +117,26 @@ def run_steps(repo: Path, commands: dict[str, list[str]], deadline: float) -> li
             if code != 0:
                 return steps
     return steps
+
+
+def _worktree_changes(repo: Path, env: dict[str, str]) -> list[str]:
+    """Paths the working tree changed since the index: modified, deleted or new (ignored files excluded)."""
+    out = _git(["status", "--porcelain=v1", "-z", "--untracked-files=all"], repo, env).stdout
+    return [entry[3:] for entry in out.split("\0") if len(entry) > 3 and entry[1] != " "]
+
+
+def keep_lockfiles(repo: Path, env: dict[str, str], files: list[str]) -> list[str]:
+    """After the lock step: its changes to declared lockfiles are staged, every other change it made is undone (the
+    change set's own files return to what it wrote). Returns the lockfiles it changed."""
+    kept = []
+    for path in _worktree_changes(repo, env):
+        if matches(path, files):
+            _git(["add", "-A", "--", path], repo, env)
+            kept.append(path)
+        else:
+            _git(["checkout", "-q", "--", path], repo, env, check=False)  # tracked: back to the index
+            _git(["clean", "-fdq", "--", path], repo, env, check=False)  # untracked: removed
+    return sorted(kept)
 
 
 def execute(request: dict[str, Any], environ: dict[str, str] | None = None, timeout: float = 1100) -> dict[str, Any]:
@@ -143,19 +179,38 @@ def execute(request: dict[str, Any], environ: dict[str, str] | None = None, time
         else:
             return {"ok": False, "pushed": False, "steps": [], "error": f"none of {branch}, {base}, {start} exists"}
         _git(["checkout", "-q", "-B", "work", "FETCH_HEAD"], repo, git_env)
-        apply_changes(repo, request.get("changes") or [])
+        changes = request.get("changes") or []
+        lock = request.get("lock") or None
+        written = [str(c.get("path")) for c in changes if lock and matches(str(c.get("path") or ""), lock["files"])]
+        if written:
+            error = f"{', '.join(written)}: written by the repository's lock step, not by a change set"
+            return {"ok": False, "pushed": False, "steps": [], "error": error}
+        apply_changes(repo, changes)
         _git(["add", "-A"], repo, git_env)
+        steps, lockfiles = [], []
+        if lock_needed(changes, lock):
+            steps = run_steps(repo, {"lock": lock["run"]}, deadline, ("lock",))
+            if any(s["exit_code"] != 0 for s in steps):  # nothing is committed or pushed without its lockfiles
+                return {"ok": False, "pushed": False, "steps": steps, "changed": False, "lock_files": []}
+            lockfiles = keep_lockfiles(repo, git_env, lock["files"])
         changed = _git(["diff", "--cached", "--quiet"], repo, git_env, check=False).returncode != 0
         if changed:
             _git(["commit", "-q", "-m", str(request.get("message") or "implementation")[:500]], repo, git_env)
         commit = _git(["rev-parse", "HEAD"], repo, git_env).stdout.strip()
-        steps = run_steps(repo, request.get("commands") or {}, deadline)
+        steps += run_steps(repo, request.get("commands") or {}, deadline)
         ok = all(s["exit_code"] == 0 for s in steps)
         pushed = False
         if changed:
             _git(["push", "-q", "origin", f"HEAD:refs/heads/{branch}"], repo, git_env)
             pushed = True
-        return {"ok": ok, "pushed": pushed, "commit": commit, "steps": steps, "changed": changed}
+        return {
+            "ok": ok,
+            "pushed": pushed,
+            "commit": commit,
+            "steps": steps,
+            "changed": changed,
+            "lock_files": lockfiles,
+        }
     except WorkspaceError as exc:
         return {"ok": False, "pushed": False, "steps": [], "error": str(exc)}
     finally:

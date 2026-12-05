@@ -97,6 +97,9 @@ Picks up the work once a person merges a feature's pull request into main: imple
   result counts a finding as addressed only when a push of the revision backs it: never for the pull request's title
   or description, never without a push, and, for a finding that names a file, only when that file was pushed. The
   result also carries `build`, the last `workspace_run`'s outcome.
+- [DEC-0027](../decisions/DEC-0027.md): the implementer's brief names the target repository's lockfiles (from
+  `feature_status`), which the lock step regenerates and the implementer never writes, or says there are none; the
+  lockfiles a `workspace_run` pushed (`lock_files`) count as pushed paths for DEC-0024's check.
 - A Dockerfile in the same form as the other components, shipping the skills, so
   [Build Packaging](build-packaging.md) packages it ([DEC-0025](../decisions/DEC-0025.md)). Its image
   runs `main()`, which only logs that the agent runs on Agent Runtime.

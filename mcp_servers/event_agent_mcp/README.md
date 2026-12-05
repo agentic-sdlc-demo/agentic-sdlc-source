@@ -44,7 +44,7 @@ flowchart LR
 |---|---|
 | `feature_status`, `control_read_file` | The feature's artifacts and approvals, each target's plan, Jira keys, recorded writes and the team's review settings |
 | `repo_list`, `repo_read_file`, `repo_pull_requests` | The team's product repositories (open pull requests with their head commit) |
-| `workspace_run` | A change set built and tested in the Code Workspace and pushed to `agentic-sdlc/feature/<id>`; needs the plan merged into main by a person |
+| `workspace_run` | A change set built and tested in the Code Workspace and pushed to `agentic-sdlc/feature/<id>`, with the lockfiles the repository's lock step regenerates (a change set never writes them, DEC-0027); needs the plan merged into main by a person |
 | `implementation_open_pull_request` | `[agentic-sdlc] <feature>` from `agentic-sdlc/feature/<id>` into the target's default branch, with the control ID and Jira keys |
 | `pull_request_comment` | On one of the feature's pull requests, to say what blocks the run |
 | `pull_request_files`, `pull_request_checks`, `jira_read_issue` | A pull request's changed files, its title, description and CI checks, and the team's Jira issues, for reviews |

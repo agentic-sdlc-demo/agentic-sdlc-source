@@ -4,6 +4,7 @@ import json
 import pathlib
 import re
 from dataclasses import dataclass, field
+from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import Any
 
@@ -487,6 +488,15 @@ def _cross_check(config: dict, users: dict, problems: list[str], warnings: list[
                 problems.append(f"{where}: {repo['provider']!r} is not a repository provider")
             elif (providers[repo["provider"]].get("edition") == "data_center") and not repo.get("base_url"):
                 problems.append(f"{where}: {repo['repo']}: a Data Center repository needs base_url")
+            lock = (repo.get("workspace") or {}).get("lock")
+            if lock:
+                for manifest in lock["when"]:
+                    for lockfile in lock["files"]:
+                        if fnmatchcase(manifest, lockfile) or fnmatchcase(lockfile, manifest):
+                            problems.append(
+                                f"{where}: {repo['repo']}: workspace.lock: {lockfile!r} in files also matches the "
+                                f"manifest {manifest!r}; the lock step may write lockfiles only"
+                            )
             if repo["repo"].lower() in seen_repos:
                 problems.append(f"{where}: {repo['repo']!r} is listed twice")
             seen_repos.add(repo["repo"].lower())

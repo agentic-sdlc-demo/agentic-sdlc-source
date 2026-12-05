@@ -246,11 +246,14 @@ def finding_path(location: str) -> str:
 
 
 def workspace_push(args: dict[str, Any], response: Any) -> dict[str, Any]:
-    """What one workspace_run did, from its arguments and its result: the files its change set named, whether it
-    pushed, the commit, and whether the repository's declared commands passed (DEC-0024)."""
+    """What one workspace_run did, from its arguments and its result: the files its change set named and the lockfiles
+    the repository's lock step wrote (DEC-0027), whether it pushed, the commit, and whether the repository's declared
+    commands passed (DEC-0024)."""
     payload = _tool_payload(response)
     changes = args.get("changes") if isinstance(args.get("changes"), list) else []
     paths = [str(c["path"]).removeprefix("./") for c in changes if isinstance(c, dict) and c.get("path")]
+    locked = payload.get("lock_files") if isinstance(payload.get("lock_files"), list) else []
+    paths += [p for p in locked if isinstance(p, str) and p not in paths]
     steps = payload.get("steps") if isinstance(payload.get("steps"), list) else []
     failed = next((s for s in steps if isinstance(s, dict) and s.get("exit_code") not in (0, None)), None)
     return {
@@ -403,8 +406,16 @@ def implement_nodes(kit: Kit, end: FunctionNode) -> tuple[FunctionNode, list]:
             if existing
             else (f"\n\nNotes from the requester: {feedback}" if feedback else "")
         )
+        lockfiles = next((v for r, v in (found.get("lockfiles") or {}).items() if r.lower() == repo.lower()), [])
+        lock = (
+            f"Lockfiles: {', '.join(lockfiles)}. The repository's lock step regenerates them when a manifest changes; "
+            "never write them.\n"
+            if lockfiles
+            else "Lockfiles: none regenerated here; where a change needs a lockfile only a package manager produces, "
+            "stop and say so.\n"
+        )
         return (
-            f"Repository: {repo}\nRead it at ref: {ref}\nControl ID: {control_id}\n"
+            f"Repository: {repo}\nRead it at ref: {ref}\nControl ID: {control_id}\n{lock}"
             f"Jira keys: {', '.join(found.get('jira_keys') or []) or '-'}\n\n# Plan\n\n{plan.get('content', '')}\n\n"
             f"# Design\n\n{found['artifacts']['design'].get('content', '')}{revision}"
         )

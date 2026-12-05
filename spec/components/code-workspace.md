@@ -67,3 +67,8 @@ Agent Runtime is not a build sandbox. ci_workflow_agent edits code and runs test
   `result.json`. The token reaches git only as a header through git's environment; the repository's commands run
   without any platform variable. One platform image (git, Python 3.12, Node.js); an image per repository is later.
   Egress is not yet limited to the declared hosts.
+- [DEC-0027](../decisions/DEC-0027.md): when the change set touches a manifest the repository's `workspace.lock`
+  names (`when`), the lock commands (`run`) run after the change set is applied and before the commit, with the same
+  environment as the other commands; their changes to the declared lockfiles (`files`) join the commit, and every
+  other change they make is undone. A change set that writes a declared lockfile is refused, and a failing lock step
+  stops the execution before the commit, so nothing is pushed. `result.json` gains `lock_files` and a `lock` step.

@@ -11,6 +11,7 @@ import asyncio
 import re
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from fnmatch import fnmatchcase
 from typing import TYPE_CHECKING, Any
 
 from sdlc_connectors import ConnectorError, Credential, clone_url, repository
@@ -145,6 +146,7 @@ async def feature_status(platform: "Platform", run: "Run", args: dict[str, Any])
             "jira_keys": _jira_keys(links),
             "writes": links.get("writes") or [],
             "review_settings": {a: reviews._settings(run, a) for a in ("security", "quality")},
+            "lockfiles": {repo: _lockfiles(run, repo) for repo in targets},
             "open_pull_requests": [p for p in control.open_pull_requests() if p.get("control_id") == control_id],
         }
 
@@ -198,14 +200,21 @@ async def repo_pull_requests(platform: "Platform", run: "Run", args: dict[str, A
     }
 
 
+def _lockfiles(run: "Run", repo: str) -> list[str]:
+    """The lockfiles a repository's lock step writes (DEC-0027): globs a change set must leave alone."""
+    entry = next((r for r in _systems(run).get("repositories") or () if r["repo"].lower() == repo.lower()), {})
+    return list(((entry.get("workspace") or {}).get("lock") or {}).get("files") or [])
+
+
 # Writing --------------------------------------------------------------------------------------------------------
 
 
 async def workspace_run(platform: "Platform", run: "Run", args: dict[str, Any]) -> dict[str, Any]:
     """Applies a change set to `agentic-sdlc/feature/<id>` on the target repository (from its default branch the first
-    time), runs the repository's declared setup, build and test commands in the Code Workspace and pushes the branch;
-    returns each step's exit code and the end of its log. Only for a merged plan, within the run's limit of
-    executions."""
+    time), runs the repository's lock step when the change set touches one of its manifests (DEC-0027), its declared
+    setup, build and test commands in the Code Workspace and pushes the branch; returns each step's exit code and the
+    end of its log, and the lockfiles the lock step wrote. A change set never writes a declared lockfile. Only for a
+    merged plan, within the run's limit of executions."""
     if platform.workspace is None:
         raise ToolError("unavailable", "the Code Workspace is not available in this environment")
     from event_agent_mcp.workspace import execute
@@ -224,6 +233,13 @@ async def workspace_run(platform: "Platform", run: "Run", args: dict[str, Any]) 
         raise ToolError("limit_reached", f"this run may use the Code Workspace {limit} times; stop and comment instead")
     branch = implementation_branch(control_id)
     commands = {k: v for k, v in (entry.get("workspace") or {}).items() if k in ("setup", "build", "test")}
+    lock = (entry.get("workspace") or {}).get("lock")
+    written = [c["path"] for c in changes if lock and any(fnmatchcase(c["path"], f) for f in lock["files"])]
+    if written:
+        raise ToolError(
+            "invalid_argument",
+            f"{', '.join(written)}: the repository's lock step writes its lockfiles; leave them out of the changes",
+        )
     request = {
         "repo": entry["repo"],
         "provider": entry["provider"],
@@ -234,6 +250,7 @@ async def workspace_run(platform: "Platform", run: "Run", args: dict[str, Any]) 
         "changes": changes,
         "message": message,
         "commands": commands,
+        **({"lock": lock} if lock else {}),
     }
     result = await execute(platform.workspace, platform.settings.store_root, run.run_id, request)
     steps = [{**s, "log_tail": str(s.get("log_tail") or "")[-MAX_LOG:]} for s in result.get("steps") or ()]
@@ -258,6 +275,7 @@ async def workspace_run(platform: "Platform", run: "Run", args: dict[str, Any]) 
         "commit": result.get("commit"),
         "steps": steps,
         "built": bool(commands),
+        "lock_files": list(result.get("lock_files") or []),
         "error": result.get("error"),
         "runs_left": limit - used - 1,
     }
@@ -378,7 +396,8 @@ TOOLS: dict[str, Tool] = {
         Tool(
             "workspace_run",
             "Apply whole-file changes to the implementation branch, run the repository's setup, build and tests in the "
-            "Code Workspace and push the branch. Only for an approved plan; limited per run.",
+            "Code Workspace and push the branch. Never include a lockfile the repository's lock step writes: it is "
+            "regenerated when a manifest changes. Only for an approved plan; limited per run.",
             _schema(
                 {
                     "control_id": CONTROL,

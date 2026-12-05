@@ -71,9 +71,9 @@ job) are retired.
 Changed by [DEC-0024](../../decisions/DEC-0024.md) (accepted): a revision reads its pull request's CI checks, and its
 result reports a finding as addressed only when the revision's own pushes back it.
 
-Changed by [DEC-0027](../../decisions/DEC-0027.md) (accepted 2026-12-05, not built yet): the lock step in the Code
-Workspace. Until it is built, a run that changes dependencies stops and says why, and a person regenerates the
-lockfile.
+Changed by [DEC-0027](../../decisions/DEC-0027.md) (accepted): the lock step in the Code Workspace. A repository that
+declares no `workspace.lock` keeps the earlier behaviour: a run whose change needs a lockfile stops and says why, and
+a person regenerates it.
 
 Corresponds to the playbook's Build stage (plan mode, `plan.md`, then implementation). The agent edits code and runs tests in the [Code Workspace](../../components/code-workspace.md), a Cloud Run job.
 

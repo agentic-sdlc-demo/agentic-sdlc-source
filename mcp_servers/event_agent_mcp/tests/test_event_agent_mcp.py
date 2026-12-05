@@ -145,7 +145,10 @@ CONFIG = {
                     "repo": "org/payments",
                     "default": True,
                     "default_branch": "main",
-                    "workspace": {"test": ["pytest -q"]},
+                    "workspace": {
+                        "test": ["pytest -q"],
+                        "lock": {"when": ["pyproject.toml"], "run": ["uv lock"], "files": ["uv.lock"]},
+                    },
                 }
             ],
             "control_repo": {
@@ -244,7 +247,15 @@ class Workspace:
             "seconds": 1,
             "log_tail": "ok",
         }
-        result = {"ok": self.ok, "steps": [step], "commit": "abc123", "pushed": True}
+        lock = request.get("lock") or {}
+        touched = any(c["path"] in lock.get("when", ()) for c in request["changes"])
+        result = {
+            "ok": self.ok,
+            "steps": [step],
+            "commit": "abc123",
+            "pushed": True,
+            "lock_files": lock["files"] if touched else [],
+        }
         (request_path.parent / "result.json").write_text(json.dumps(result), encoding="utf-8")
 
 
@@ -399,6 +410,7 @@ def test_the_status_of_a_feature_with_its_targets_and_jira_keys(env):
     assert design["content"].strip() == "# Design"
     assert status["target_repositories"] == ["org/payments"] and status["jira_keys"] == ["PAY-1", "PAY-2", "PAY-3"]
     assert status["plans"]["org/payments"]["approved"] is True
+    assert status["lockfiles"] == {"org/payments": ["uv.lock"]}
     merge_feature(ctrl)
     status, _ = call(client, "feature_status", None, control_id=ID)
     assert status["plans"]["org/payments"]["merged"] and status["plans"]["org/payments"]["merged_by"] == "grace"
@@ -435,6 +447,7 @@ def test_a_merged_plan_is_built_in_the_workspace_and_opened_into_the_default_bra
     assert request["clone_url"] == "https://github.com/org/payments.git" and request["commands"] == {
         "test": ["pytest -q"]
     }
+    assert request["lock"]["files"] == ["uv.lock"] and built["lock_files"] == []
     assert SYSTEM_TOKEN not in json.dumps(request)  # the job has its own copy of the token
     assert target.trees[FEATURE] == {"refunds.py": "def refund(): ...\n"}
 
@@ -463,6 +476,18 @@ def test_a_merged_plan_is_built_in_the_workspace_and_opened_into_the_default_bra
         client, "workspace_run", implement, control_id=ID, repo="org/payments", changes=[{"path": "c", "content": ""}]
     )
     assert error and over["error"] == "limit_reached"  # ci_implement allows 2 per run
+
+
+def test_a_change_set_leaves_the_lockfiles_to_the_lock_step(env):
+    client, ctrl, _, workspace, _ = env
+    implement = run_headers("ci_implement", run_id="run-lock")
+    merge_feature(ctrl)
+    own = [{"path": "pyproject.toml", "content": "x"}, {"path": "uv.lock", "content": "hand-written"}]
+    refused, error = call(client, "workspace_run", implement, control_id=ID, repo="org/payments", changes=own)
+    assert error and refused["error"] == "invalid_argument" and "uv.lock" in refused["message"]
+    assert not workspace.requests  # refused before the Code Workspace runs
+    built, error = call(client, "workspace_run", implement, control_id=ID, repo="org/payments", changes=own[:1])
+    assert not error and built["lock_files"] == ["uv.lock"]
 
 
 @pytest.mark.parametrize("path", ["../x", ".git/config", "/abs", "a/../../b"])

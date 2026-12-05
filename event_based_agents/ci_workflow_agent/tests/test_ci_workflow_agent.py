@@ -126,6 +126,7 @@ class FakeMcp:
                 },
                 "plans": {repo: dict(plan) for repo in self.targets},
                 "jira_keys": ["PAY-1", "PAY-2"],
+                "lockfiles": {"org/payments": ["package-lock.json"]},
                 "writes": self.writes,
                 "review_settings": {"security": {}, "quality": {"jira_min_severity": "blocker"}},
             }
@@ -215,6 +216,7 @@ async def test_a_merged_plan_is_implemented_and_opened(world):
     assert "Departures from the plan" in opened["description"]
     implementer = next(t for r, t in script.seen if r == "implementer")
     assert "# Plan" in implementer and "default branch" in implementer and EVENT_TEXT not in implementer
+    assert "Lockfiles: package-lock.json. The repository's lock step regenerates them" in implementer
     _, _, headers = mcp.calls[0]
     assert headers["X-SDLC-Subscription"] == "ci_implement" and headers["X-SDLC-Event-Delivery"] == "d-1"
 
@@ -352,6 +354,10 @@ def test_a_workspace_run_is_read_from_its_arguments_and_its_mcp_result():
     assert workspace_push(args, mcp_result) == {
         "paths": ["a.py", "b.py"], "pushed": True, "commit": "abc", "ok": False, "built": True, "failed_step": "build"
     }  # fmt: skip
+    locked = {"structuredContent": {"ok": True, "pushed": True, "lock_files": ["package-lock.json", 7]}}
+    assert workspace_push({"changes": [{"path": "package.json"}]}, locked)["paths"] == [
+        "package.json", "package-lock.json"
+    ]  # fmt: skip
     structured = {"structuredContent": {"ok": True, "pushed": False}, "content": []}
     assert workspace_push({}, structured)["pushed"] is False and workspace_push({}, structured)["ok"] is True
     assert workspace_push({}, "not a dict") == {

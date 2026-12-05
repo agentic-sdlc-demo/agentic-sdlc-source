@@ -80,6 +80,20 @@ def test_missing_environment_warns_but_validates(config_dir, capsys):
         ),
         (
             "env/example/teams/payments.yaml",
+            lambda d: d["systems"]["repositories"][0].update(
+                {"workspace": {"test": ["t"], "lock": {"when": ["*.json"], "run": ["l"], "files": ["p-lock.json"]}}}
+            ),
+            "'p-lock.json' in files also matches the manifest '*.json'",
+        ),
+        (
+            "env/example/teams/payments.yaml",
+            lambda d: d["systems"]["repositories"][0].update(
+                {"workspace": {"test": ["t"], "lock": {"when": ["package.json"], "run": ["l"], "files": ["../x"]}}}
+            ),
+            "does not match",
+        ),
+        (
+            "env/example/teams/payments.yaml",
             lambda d: d["systems"]["jira"][1].update({"default": True}),
             "jira: more than one default (PAY, CARD)",
         ),

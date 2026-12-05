@@ -117,7 +117,10 @@ system identity here, with only the tools and system connections declared for it
   (team, subscription, run ID) and event (source, type, delivery, subject). Tools: `feature_status`,
   `control_read_file`, `repo_list`, `repo_read_file`, `repo_pull_requests`, and the writes `plan_open_pull_request`,
   `workspace_run`, `implementation_open_pull_request` and `pull_request_comment`, each allowed only when the run's
-  subscription lists it. Approvals come from the [Control Repository](control-repository.md) library; the machine
+  subscription lists it. `workspace_run` passes the repository's `workspace.lock` to the Code Workspace, refuses a
+  change set that writes one of its lockfiles and returns the lockfiles the step wrote (`lock_files`);
+  `feature_status` lists each target's lockfiles ([DEC-0027](../decisions/DEC-0027.md)). Approvals come from the
+  [Control Repository](control-repository.md) library; the machine
   user's token per provider is `SYSTEM_TOKEN_<PROVIDER>`; the Code Workspace is started as a Cloud Run job with the
   request under `artifacts/system/runs/<run-id>/`. Knowledge search for unattended runs comes later.
 - Reviews ([DEC-0018](../decisions/DEC-0018.md), phase 5b milestone 3): groups `ci_review_read`

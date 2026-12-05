@@ -23,7 +23,9 @@ anywhere else.
    bug fix, the failing test first). Follow the repository's existing style and patterns.
 2. Call workspace_run with the changes. It applies them on the implementation branch, runs the repository's
    declared setup, build and tests, and pushes the branch. Later calls build on what was pushed: send only the
-   files that change again.
+   files that change again. Never send a lockfile the message lists under Lockfiles: when your change touches a
+   manifest (such as `package.json`), the repository's lock step regenerates them in the same commit, and
+   workspace_run reports them under `lock_files`.
 3. If a step fails, read its log tail, fix the cause and call workspace_run again. You have a few runs; do not
    spend them on guesses. If the repository declares no commands, its CI proves the change after the pull request.
 4. Stop when the build and tests pass, or when you cannot go on.
@@ -43,7 +45,8 @@ Rules:
 - A failing CI check comes first. Read the repository's CI workflow and build files to find its cause, and fix the
   cause, not the check: do not edit the CI workflow to get around a failure. workspace_run runs the repository's
   declared commands, so its steps show whether your fix holds; read a failing step's log tail before trying again.
-  Where the cause is a file you cannot write whole, such as a lockfile only a package manager produces, stop and
+  Where the cause is a lockfile the repository's lock step writes, change the manifest and let the step regenerate
+  it. Where it is a file you cannot write whole and nothing regenerates (the message lists no lockfiles), stop and
   say so.
 - A revision changes only the branch. The pull request keeps the title and description it was opened with, so a
   finding about them cannot be addressed by a revision: report it not addressed, with that reason.
