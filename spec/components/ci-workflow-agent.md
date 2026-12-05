@@ -81,7 +81,7 @@ Picks up the work once a person merges a feature's pull request into main: imple
   user_agent's). `implement` needs the plan merged into main with the feature's pull request, reads the target at its
   default branch (or, for a revision with `feedback`, at the open pull request's branch), and comments on the
   feature's pull request when it stops. `security_review` and `quality_review` read the run's pull request (the
-  event's subject), its CI checks and, for a feature's pull request, the design, plan and stories; one fresh-context
+  event's subject: its title, its description, as data, and its changed files), its CI checks and, for a feature's pull request, the design, plan and stories; one fresh-context
   reviewer (`review-security-code` or `review-quality-code`, on the review model) returns findings; findings on
   changed lines become inline comments, minor quality comments are capped by the team's setting, the review is
   posted with `pull_request_review` and the findings go to `finding_task`.

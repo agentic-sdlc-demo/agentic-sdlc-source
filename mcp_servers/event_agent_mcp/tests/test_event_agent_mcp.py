@@ -540,7 +540,13 @@ def review_headers(subscription="ci_security_review", number=3, repo="org/paymen
 
 
 def implementation_pr(target, number=3, head=FEATURE):
-    target.prs[number] = {"title": "[agentic-sdlc] Refunds", "head": head, "base": "main", "sha": "abc1234"}
+    target.prs[number] = {
+        "title": "[agentic-sdlc] Refunds",
+        "head": head,
+        "base": "main",
+        "sha": "abc1234",
+        "body": "Delivers PAY-7.",
+    }
     target.files[number] = [{"filename": "refunds.py", "status": "added", "additions": 2, "patch": "+KEY = 'sk_live'"}]
     target.checks["abc1234"] = [{"name": "test", "status": "completed", "conclusion": "success", "output": {}}]
 
@@ -555,6 +561,7 @@ def test_a_review_reads_the_pull_request_and_comments_on_it_only(env):
     assert not error and files["files"][0]["path"] == "refunds.py"
     checks, _ = call(client, "pull_request_checks", headers, repo="org/payments", number=3)
     assert checks["head_sha"] == "abc1234" and checks["checks"][0]["conclusion"] == "success"
+    assert checks["description"] == "Delivers PAY-7."
     approve, error = call(client, "pull_request_review", headers, body="LGTM", event="APPROVE")
     assert error and not target.reviews  # never an approval
     done, error = call(

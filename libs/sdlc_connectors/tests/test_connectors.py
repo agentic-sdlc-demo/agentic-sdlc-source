@@ -519,7 +519,14 @@ def test_github_gives_a_reviewer_the_files_and_checks_and_posts_comments_only():
             ("GET", "/repos/o/a/commits/abc1234/check-runs"): httpx.Response(200, json=checks),
             ("POST", "/repos/o/a/pulls/5/reviews"): httpx.Response(200, json={"id": 9, "html_url": "https://r/9"}),
             ("GET", "/repos/o/a/pulls/5"): httpx.Response(
-                200, json={"number": 5, "state": "open", "head": {"ref": "x", "sha": "abc1234"}, "title": "T"}
+                200,
+                json={
+                    "number": 5,
+                    "state": "open",
+                    "head": {"ref": "x", "sha": "abc1234"},
+                    "title": "T",
+                    "body": "TAS-1",
+                },
             ),
         }
     )
@@ -529,7 +536,7 @@ def test_github_gives_a_reviewer_the_files_and_checks_and_posts_comments_only():
     (check,) = repo.check_runs("abc1234")
     assert (check.name, check.conclusion, check.summary) == ("test", "failure", "2 failed")
     facts = repo.pull_request(5)
-    assert facts.head_sha == "abc1234" and facts.title == "T"
+    assert facts.head_sha == "abc1234" and facts.title == "T" and facts.body == "TAS-1"
     done = repo.review(5, "abc1234", "Two findings.", [{"path": "app.py", "line": 3, "body": "A secret."}])
     assert done == {"id": 9, "url": "https://r/9"}
     sent = json.loads(fake.seen[-1].content)

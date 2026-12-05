@@ -447,7 +447,7 @@ TOOLS: dict[str, Tool] = {
         ),
         Tool(
             "pull_request_checks",
-            "A pull request's title, branches and head commit, and the CI check results of that commit.",
+            "A pull request's title, description, branches and head commit, and the CI check results of that commit.",
             _schema({"repo": REPO, "number": {"type": "integer", "minimum": 1}}, ("repo", "number")),
             reviews.pull_request_checks,
         ),

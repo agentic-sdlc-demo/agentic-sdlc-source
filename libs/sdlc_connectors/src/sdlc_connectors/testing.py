@@ -155,6 +155,7 @@ class FakeGitHub:
                     "base": {"ref": body.get("base", "")},
                     "head": {"ref": body.get("head", ""), "sha": body.get("sha", f"{number:07d}abc")},
                     "title": body.get("title", ""),
+                    "body": body.get("body", ""),
                     "html_url": f"https://gh/pr/{number}",
                 },
             )

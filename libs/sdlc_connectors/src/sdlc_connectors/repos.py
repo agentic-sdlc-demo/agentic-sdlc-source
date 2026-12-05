@@ -27,6 +27,9 @@ class FileChange:
     content: str
 
 
+BODY_LIMIT = 20_000  # characters of a pull request's description kept in its facts
+
+
 @dataclass(frozen=True)
 class PullRequest:
     number: int
@@ -58,6 +61,7 @@ class PullRequestFacts:
     url: str = ""
     head_sha: str = ""
     title: str = ""
+    body: str = ""  # the description, cut to BODY_LIMIT
 
 
 @dataclass(frozen=True)
@@ -183,6 +187,7 @@ class GitHub:
             url=str(pr.get("html_url") or ""),
             head_sha=str((pr.get("head") or {}).get("sha") or ""),
             title=str(pr.get("title") or ""),
+            body=str(pr.get("body") or "")[:BODY_LIMIT],
         )
 
     def pull_request_files(self, number: int, limit: int = 300) -> list[ChangedFile]:

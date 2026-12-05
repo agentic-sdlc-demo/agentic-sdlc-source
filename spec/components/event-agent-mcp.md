@@ -121,7 +121,8 @@ system identity here, with only the tools and system connections declared for it
   user's token per provider is `SYSTEM_TOKEN_<PROVIDER>`; the Code Workspace is started as a Cloud Run job with the
   request under `artifacts/system/runs/<run-id>/`. Knowledge search for unattended runs comes later.
 - Reviews ([DEC-0018](../decisions/DEC-0018.md), phase 5b milestone 3): groups `ci_review_read`
-  (`pull_request_files`, `pull_request_checks`, `jira_read_issue`, the last for the team's Jira projects only) and
+  (`pull_request_files`; `pull_request_checks`, the pull request's title, description, branches and head commit with
+  its CI checks; `jira_read_issue`, for the team's Jira projects only) and
   `ci_review_write`. `pull_request_review` posts one review of the run's own pull request (the event's subject) at its
   head commit, event `COMMENT` only. `finding_task` raises the findings at or above the team's
   `reviews.<analysis>.jira_min_severity` as one Jira Task per pull request and analysis with the system Jira account

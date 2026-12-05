@@ -146,6 +146,7 @@ class FakeMcp:
                 "repo": arguments["repo"],
                 "number": arguments["number"],
                 "title": "[agentic-sdlc] Refunds",
+                "description": "Delivers PAY-7 and PAY-8.",
                 "state": self.pr_state,
                 "head_branch": self.head,
                 "base_branch": "main",
@@ -434,6 +435,7 @@ async def test_a_security_review_comments_inline_and_raises_the_jira_task(world)
     assert len(task["findings"]) == 2 and task["review_url"].endswith("#review-1")
     reviewer = next(t for r, t in script.seen if r == "security")
     assert "+KEY = 'sk_live'" in reviewer and "gitleaks: failure - 1 leak" in reviewer and "# Design" in reviewer
+    assert "# Description of the pull request" in reviewer and "Delivers PAY-7 and PAY-8." in reviewer
     assert "# Refunds" in reviewer and EVENT_TEXT not in reviewer
     assert mcp.named("pull_request_files")[0] == {"repo": "org/payments", "number": 3}
 

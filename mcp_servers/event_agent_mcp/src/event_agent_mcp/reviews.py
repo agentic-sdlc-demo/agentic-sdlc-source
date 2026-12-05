@@ -71,7 +71,7 @@ async def pull_request_files(platform: "Platform", run: "Run", args: dict[str, A
 
 
 async def pull_request_checks(platform: "Platform", run: "Run", args: dict[str, Any]) -> dict[str, Any]:
-    """The pull request's head commit, title and branches, and the CI checks of that commit."""
+    """The pull request's head commit, title, description and branches, and the CI checks of that commit."""
     client, repo = _repository(platform, run, args.get("repo"))
     _needs(client, "check_runs")
     number = _number(args)
@@ -83,6 +83,7 @@ async def pull_request_checks(platform: "Platform", run: "Run", args: dict[str, 
             "repo": repo,
             "number": number,
             "title": facts.title,
+            "description": facts.body,
             "state": facts.state,
             "head_branch": facts.head_branch,
             "base_branch": facts.base_branch,
