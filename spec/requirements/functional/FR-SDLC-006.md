@@ -50,6 +50,9 @@ and propose it as a pull request.
   it. A finding counts as addressed only when a push of the revision backs it: never for the pull request's title or
   description, which a revision does not change, never without a push and, for a finding that names a file, only
   when that file was pushed. The result also reports the last build.
+- **Lockfiles come from the package manager** ([DEC-0027](../../decisions/DEC-0027.md)). An implementation or
+  revision that changes a manifest the repository's `workspace.lock` declares pushes the lockfiles its lock step
+  regenerates, in the same commit; the implementer never writes a lockfile.
 - If the plan cannot be built as written, or open questions block it, the run comments the reason on the feature's
   pull request and stops rather than guessing.
 - The run sees only the merged artifacts, the target repository, the user's feedback and the platform's own
@@ -67,6 +70,10 @@ job) are retired.
 
 Changed by [DEC-0024](../../decisions/DEC-0024.md) (accepted): a revision reads its pull request's CI checks, and its
 result reports a finding as addressed only when the revision's own pushes back it.
+
+Changed by [DEC-0027](../../decisions/DEC-0027.md) (accepted 2026-12-05, not built yet): the lock step in the Code
+Workspace. Until it is built, a run that changes dependencies stops and says why, and a person regenerates the
+lockfile.
 
 Corresponds to the playbook's Build stage (plan mode, `plan.md`, then implementation). The agent edits code and runs tests in the [Code Workspace](../../components/code-workspace.md), a Cloud Run job.
 
