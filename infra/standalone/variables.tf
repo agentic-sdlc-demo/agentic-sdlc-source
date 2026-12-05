@@ -11,7 +11,7 @@ variable "env" {
 }
 
 variable "name_prefix" {
-  description = "Prefix of resource names. Empty: sdlc-<env>. Service account ids (<prefix>-interactive-agents is the longest) have at most 30 characters, so a long env needs a shorter prefix, such as sdlc-stg for staging."
+  description = "Prefix of resource names. Empty: sdlc-<env>. Service account ids (<prefix>-interactive-agents is the longest) have at most 30 characters, so a long env needs a shorter prefix, such as sdlc-stg for an env named staging."
   type        = string
   default     = ""
   validation {

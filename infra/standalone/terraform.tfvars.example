@@ -1,7 +1,7 @@
 # Copy to terraform.tfvars and fill in. Empty images and packages: that component is not deployed yet.
 project_id = ""
-env        = "staging" # also the configuration's config/env/<env>/
-name_prefix = "sdlc-stg" # resource names; sdlc-staging would make a service account id longer than 30 characters
+env        = "stg" # SDLC_ENV, the configuration's config/env/<env>/, and resource names sdlc-<env>-...
+# name_prefix = "" # resource names, when sdlc-<env> would make a service account id longer than 30 characters
 
 # Images, pushed by each component's pipeline to output image_repository:
 #   europe-west3-docker.pkg.dev/<project>/<name_prefix>/<component>:<commit>
