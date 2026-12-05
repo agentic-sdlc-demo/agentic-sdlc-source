@@ -26,23 +26,89 @@ own variable and applies.
 
 ## Deploying a new project
 
-From `agentic-sdlc-<commit>/terraform/`, with `gcloud auth application-default login` as a project owner:
+Stage a package from a clean commit, with the environment's configuration (`config/env/<env>/` names the service
+accounts that `terraform output identity_callers` prints: `sdlc-<env>-sdlc-ui`, `sdlc-<env>-interactive-agents` and
+`sdlc-<env>-event-agents` at `<project>.iam.gserviceaccount.com`):
 
-1. Once per project: `gcloud services enable cloudresourcemanager.googleapis.com serviceusage.googleapis.com
-   iap.googleapis.com --project <project>` and `gcloud beta services identity create --service=iap.googleapis.com
-   --project <project>` (IAP's service agent, sdlc_ui's only invoker).
-2. `cp terraform.tfvars.example terraform.tfvars`; set `project_id` and `env`. `terraform init`, then
-   `terraform apply`: the shared resources only.
-3. Secrets: add a version to each secret in `terraform output secrets` that the deployed components read
-   (`gcloud secrets versions add <secret> --data-file=-`).
-4. Configuration: write `config/env/<env>/` with the accounts in `terraform output identity_callers`, stage it
-   (`tools/stage_build.py --config-env <env>`) and copy `config/<env>/store/` to `terraform output config_bucket`.
-5. Images: build each Cloud Run component from its package folder and push it to `terraform output image_repository`
-   (`docker build -t <repository>/<component>:<commit> ../<component> && docker push ...`).
-6. Set the image and package variables and apply, in this order: user_agent_mcp, knowledge_search, knowledge_ingest,
-   `user_agent_package`, sdlc_ui, a2a_router; then event_agent_mcp, code_workspace, `ci_workflow_agent_package`,
-   event_gateway. Agent Runtime engines take several minutes to build.
+```sh
+uv run python tools/stage_build.py --all --config-env <env>
+cd .build/agentic-sdlc-<commit>/terraform
+```
+
+Every step below runs from that folder, with `gcloud auth login` and `gcloud auth application-default login` as a
+project owner. Announce each apply with its plan, and apply only the reviewed plan file.
+
+1. **Once per project.** Enable what Terraform needs before it can enable the rest:
+
+   ```sh
+   gcloud services enable cloudresourcemanager.googleapis.com serviceusage.googleapis.com iap.googleapis.com --project <project>
+   ```
+
+2. **Variables and state.** State lives in a bucket, under the environment's name:
+
+   ```sh
+   cp terraform.tfvars.example terraform.tfvars     # set project_id and env
+   cp backend.tf.example backend.tf
+   terraform init -backend-config="bucket=<state bucket>" -backend-config="prefix=<env>"
+   ```
+
+   Turn on versioning in the state bucket to recover an earlier state:
+   `gcloud storage buckets update gs://<state bucket> --versioning`.
+
+3. **Shared resources.** With no image or package set, the plan holds only `shared.tf` and the components' access
+   grants (about 100 resources: service accounts, buckets, empty secrets, Artifact Registry, VPC with Cloud NAT, APIs):
+
+   ```sh
+   terraform plan -out=<env>.tfplan
+   terraform apply <env>.tfplan
+   ```
+
+4. **Configuration.** Activate the package's bundle:
+
+   ```sh
+   gcloud storage cp --recursive "../config/<env>/store/*" "gs://$(terraform output -raw config_bucket)/"
+   ```
+
+5. **Secrets.** Before a component is deployed, add a version to each secret it reads (`terraform output secrets`):
+
+   ```sh
+   printf '%s' '<value>' | gcloud secrets versions add sdlc-<env>-<name> --data-file=- --project <project>
+   ```
+
+   | Component | Secrets |
+   |---|---|
+   | user_agent_mcp | `data-encryption-key` |
+   | event_agent_mcp | `system-pat-github`, `system-pat-jira` |
+   | code_workspace | `system-pat-github` |
+   | event_gateway | `webhook-github`, `system-pat-github` |
+   | sdlc_ui | `sdlc-ui-oauth-client`, `sdlc-ui-cookie-key` |
+
+6. **Images.** Build each Cloud Run component from its package folder and push it:
+
+   ```sh
+   REPO=$(terraform output -raw image_repository)
+   gcloud auth configure-docker <region>-docker.pkg.dev
+   docker build -t $REPO/user-agent-mcp:<commit> ../user_agent_mcp && docker push $REPO/user-agent-mcp:<commit>
+   ```
+
+   Likewise `knowledge_search`, `knowledge_ingest`, `event_agent_mcp`, `code_workspace`, `event_gateway`,
+   `a2a_router` and `sdlc_ui`.
+
+7. **Components, one at a time.** Set the variable in `terraform.tfvars`, then plan and apply as in step 3:
+
+   1. `user_agent_mcp_image`, `knowledge_search_image`, `knowledge_ingest_image`.
+   2. `user_agent_package = "../user_agent"`: the Agent Runtime engine takes several minutes to build.
+      `terraform output agent_engines` shows `projects/<project>/locations/<region>/reasoningEngines/<id>`.
+   3. sdlc_ui: first create IAP's service agent, its only invoker
+      (`gcloud beta services identity create --service=iap.googleapis.com --project <project>`), then set
+      `sdlc_ui_image` and `sdlc_ui_users`.
+   4. `a2a_router_image`.
+   5. `event_agent_mcp_image` and `code_workspace_image`, then `ci_workflow_agent_package = "../ci_workflow_agent"`,
+      then `event_gateway_image`.
+
+## Local files
 
 Staging the same commit again replaces this folder's Terraform files and keeps `*.tfvars`, state, plans,
-`backend.tf` and `.terraform/`. A new commit is a new package folder: bring them over, or keep the state in a
-bucket (`backend.tf.example`). Never commit `terraform.tfvars`, plans or state. The IAP OAuth client's secret, when used, is in the state.
+`backend.tf` and `.terraform/`. A new commit is a new package folder: copy `terraform.tfvars` and `backend.tf` over
+and run `terraform init` again with the same backend settings. Never commit `terraform.tfvars`, plans or state. The
+IAP OAuth client's secret, when used, is in the state.
