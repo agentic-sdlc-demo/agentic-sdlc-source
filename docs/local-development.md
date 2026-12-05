@@ -30,7 +30,7 @@ flowchart LR
 | Terraform | ≥ 1.9 | Only for [Google Cloud](gcp-deployment.md) |
 
 ```sh
-uv sync                        # all workspace members and dev tools into .venv
+uv sync --all-packages         # all workspace members and dev tools into .venv (plain `uv sync` skips the members)
 cd sdlc_ui && npm ci && cd ..  # the UI's dependencies
 ```
 

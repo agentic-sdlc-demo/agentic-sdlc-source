@@ -94,7 +94,7 @@ The full picture is in [docs/architecture.md](docs/architecture.md).
 Requires [uv](https://docs.astral.sh/uv/), Docker, Node.js 24 and the gcloud CLI.
 
 ```sh
-uv sync && (cd sdlc_ui && npm ci)
+uv sync --all-packages && (cd sdlc_ui && npm ci)
 uv run pytest && (cd sdlc_ui && npm test)                         # everything tests without credentials
 
 cp -r config/env/example config/env/local                          # then set identity mode trusted_header, your user

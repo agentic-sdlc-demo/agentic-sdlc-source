@@ -32,6 +32,7 @@ accounts that `terraform output identity_callers` prints: `sdlc-<env>-sdlc-ui`, 
 `sdlc-<env>-event-agents` at `<project>.iam.gserviceaccount.com`):
 
 ```sh
+uv sync --all-packages        # once per workspace: the tools import the workspace libraries
 uv run python tools/stage_build.py --all --config-env <env>
 cd .build/agentic-sdlc-<commit>/terraform
 ```
