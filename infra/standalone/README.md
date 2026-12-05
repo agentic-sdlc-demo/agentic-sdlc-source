@@ -22,6 +22,7 @@ own variable and applies.
 | `a2a_router.tf` | The A2A router (Cloud Run) |
 | `user_agent.tf` | user_agent (Agent Runtime) |
 | `ci_workflow_agent.tf` | ci_workflow_agent (Agent Runtime) |
+| `build_images.sh` | Builds and pushes the Cloud Run components' images from the package folders |
 | `variables.tf`, `outputs.tf`, `versions.tf` | Inputs, outputs, provider (local state; `backend.tf.example` for a bucket) |
 
 ## Deploying a new project
@@ -83,16 +84,17 @@ project owner. Announce each apply with its plan, and apply only the reviewed pl
    | event_gateway | `webhook-github`, `system-pat-github` |
    | sdlc_ui | `sdlc-ui-oauth-client`, `sdlc-ui-cookie-key` |
 
-6. **Images.** Build each Cloud Run component from its package folder and push it:
+6. **Images.** Build each Cloud Run component from its package folder and push it to
+   `terraform output image_repository`, tagged with the package's commit:
 
    ```sh
-   REPO=$(terraform output -raw image_repository)
-   gcloud auth configure-docker <region>-docker.pkg.dev
-   docker build -t $REPO/user-agent-mcp:<commit> ../user_agent_mcp && docker push $REPO/user-agent-mcp:<commit>
+   ./build_images.sh                      # every Cloud Run component in the package
+   ./build_images.sh user_agent_mcp       # or some of them; --no-push builds only
    ```
 
-   Likewise `knowledge_search`, `knowledge_ingest`, `event_agent_mcp`, `code_workspace`, `event_gateway`,
-   `a2a_router` and `sdlc_ui`.
+   It prints each image's `terraform.tfvars` line. `PYTHON_INDEX_URL` and `NPM_CONFIG_REGISTRY`, when set, are
+   passed as build arguments (a private package index and npm registry). By hand, per component:
+   `docker build --platform linux/amd64 -t <repository>/<image>:<commit> ../<component> && docker push ...`.
 
 7. **Components, one at a time.** Set the variable in `terraform.tfvars`, then plan and apply as in step 3:
 
