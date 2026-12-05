@@ -1,5 +1,9 @@
 ## 2026-12-05
 
+* **Accepted**: [DEC-0028](decisions/DEC-0028.md), by the user: every build package carries the standalone
+  Terraform bundle (`terraform/`), and the agents deploy to Agent Runtime from their packages' `agent_runtime/`. It
+  answers [DEC-0025](decisions/DEC-0025.md)'s open question on deploying agents from a package;
+  [Build Packaging](components/build-packaging.md) no longer calls it proposed.
 * [DEC-0027](decisions/DEC-0027.md) built: `workspace.lock` (`when`, `run`, `files`) in the teams schema, with the
   compiler refusing a lockfile glob that matches a manifest; the [Code Workspace](components/code-workspace.md)'s lock
   step before the commit; [event_agent_mcp](components/event-agent-mcp.md) passing it through, refusing a change set

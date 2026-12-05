@@ -37,7 +37,7 @@ build and deploy the platform's components. Each component becomes one folder th
 - Agents with a `deploy.py` (user_agent, ci_workflow_agent): add `agent_runtime/` to the package, left out of its
   image, with `source.tar.gz`, the source archive the agent's `deploy.py` sends, made deterministic (the same source
   gives the same bytes), and `engine.json` (entry point, Python version, class methods, commit)
-  ([DEC-0028](../decisions/DEC-0028.md), proposed).
+  ([DEC-0028](../decisions/DEC-0028.md)).
 - Copy `infra/standalone/` into every package as `terraform/`: one root module for a whole environment, with
   `shared.tf` and one file per component, each created once its image or package variable is set, so each
   component's pipeline applies its own part. It deploys the agents to Agent Runtime from their `agent_runtime/`.
@@ -93,7 +93,7 @@ build and deploy the platform's components. Each component becomes one folder th
 - `tools/stage_build.py` ([DEC-0025](../decisions/DEC-0025.md)). Every
   package of the eleven deployable components builds with `docker build` from its folder alone; each image starts
   its component, which then stops on its own missing configuration as the original image does.
-- `infra/standalone/` ([DEC-0028](../decisions/DEC-0028.md), proposed): `terraform validate` passes, and a plan
+- `infra/standalone/` ([DEC-0028](../decisions/DEC-0028.md)): `terraform validate` passes, and a plan
   from a staged package against a new project creates every component, both engines from their `agent_runtime/`.
 - ci_workflow_agent and operations_agent gained a Dockerfile, in the same form as the other components, so they are
   packaged like the rest.
