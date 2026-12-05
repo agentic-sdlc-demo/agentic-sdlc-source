@@ -66,17 +66,29 @@ variable "knowledge_ingest_image" {
 variable "sdlc_ui_image" {
   type    = string
   default = ""
+  validation {
+    condition     = var.sdlc_ui_image == "" || var.user_agent_package != ""
+    error_message = "sdlc_ui needs user_agent's engine: set user_agent_package too (README, step 7)."
+  }
 }
 
 variable "a2a_router_image" {
   type    = string
   default = ""
+  validation {
+    condition     = var.a2a_router_image == "" || var.user_agent_package != ""
+    error_message = "The A2A router needs user_agent's engine: set user_agent_package too (README, step 7)."
+  }
 }
 
 variable "event_gateway_image" {
   description = "event_gateway's image; the event runner job runs it too."
   type        = string
   default     = ""
+  validation {
+    condition     = var.event_gateway_image == "" || var.ci_workflow_agent_package != ""
+    error_message = "The event gateway needs ci_workflow_agent's engine: set ci_workflow_agent_package too (README, step 7)."
+  }
 }
 
 variable "code_workspace_image" {
@@ -88,12 +100,20 @@ variable "user_agent_package" {
   description = "Path of user_agent's package folder (agentic-sdlc-<commit>/user_agent)."
   type        = string
   default     = ""
+  validation {
+    condition     = var.user_agent_package == "" || fileexists("${var.user_agent_package}/agent_runtime/engine.json")
+    error_message = "user_agent_package must be user_agent's package folder (../user_agent), holding agent_runtime/engine.json."
+  }
 }
 
 variable "ci_workflow_agent_package" {
   description = "Path of ci_workflow_agent's package folder (agentic-sdlc-<commit>/ci_workflow_agent)."
   type        = string
   default     = ""
+  validation {
+    condition     = var.ci_workflow_agent_package == "" || fileexists("${var.ci_workflow_agent_package}/agent_runtime/engine.json")
+    error_message = "ci_workflow_agent_package must be ci_workflow_agent's package folder (../ci_workflow_agent), holding agent_runtime/engine.json."
+  }
 }
 
 # user_agent_mcp, event_agent_mcp ------------------------------------------------------------------------------------

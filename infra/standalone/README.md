@@ -97,7 +97,9 @@ project owner. Announce each apply with its plan, and apply only the reviewed pl
    passed as build arguments (a private package index and npm registry). By hand, per component:
    `docker build --platform linux/amd64 -t <repository>/<image>:<commit> ../<component> && docker push ...`.
 
-7. **Components, one at a time.** Set the variable in `terraform.tfvars`, then plan and apply as in step 3:
+7. **Components, one at a time.** Set the variable in `terraform.tfvars`, then plan and apply as in step 3. sdlc_ui and
+   the A2A router need `user_agent_package`, and the event gateway `ci_workflow_agent_package` (the plan refuses them
+   otherwise):
 
    1. `user_agent_mcp_image`, `knowledge_search_image`, `knowledge_ingest_image`.
    2. `user_agent_package = "../user_agent"`: the Agent Runtime engine takes several minutes to build.
