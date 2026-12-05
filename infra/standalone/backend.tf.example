@@ -1,0 +1,5 @@
+# Copy to backend.tf for state in a Cloud Storage bucket (created beforehand, versioned), then:
+#   terraform init -backend-config="bucket=<state bucket>" -backend-config="prefix=agentic-sdlc/<env>"
+terraform {
+  backend "gcs" {}
+}

@@ -6,7 +6,7 @@ tags: [component, platform, delivery]
 status: draft
 x-layer: platform
 x-folder: tools/
-x-depends-on: [/components/configuration-registry]
+x-depends-on: [/components/configuration-registry, /components/gcp-foundation, /components/agent-runtime]
 x-satisfies: [/requirements/non-functional/NFR-OPS-004]
 ---
 
@@ -34,6 +34,13 @@ build and deploy the platform's components. Each component becomes one folder th
   `NPM_CONFIG_REGISTRY` names the npm registry.
 - Add the component's README to each subfolder, and the repository's README to `agentic-sdlc-<commit>/`, for
   reference only.
+- Agents with a `deploy.py` (user_agent, ci_workflow_agent): add `agent_runtime/` to the package, left out of its
+  image, with `source.tar.gz`, the source archive the agent's `deploy.py` sends, made deterministic (the same source
+  gives the same bytes), and `engine.json` (entry point, Python version, class methods, commit)
+  ([DEC-0028](../decisions/DEC-0028.md), proposed).
+- Copy `infra/standalone/` into every package as `terraform/`: one root module for a whole environment, with
+  `shared.tf` and one file per component, each created once its image or package variable is set, so each
+  component's pipeline applies its own part. It deploys the agents to Agent Runtime from their `agent_runtime/`.
 - On request, stage one or more target environments' configuration, each in its own folder `config/<env>/`:
   validate and compile the shared YAML and `config/env/<env>/` as `sdlc-config publish` does, stopping before
   anything is staged if any environment is missing or does not validate.
@@ -45,19 +52,18 @@ build and deploy the platform's components. Each component becomes one folder th
 
 # Out of scope
 
-- Building, signing, transferring or deploying the packages: the regulated environment's own pipeline does that,
-  including copying `config/<env>/store/` to that environment's configuration bucket.
-- The Agent Runtime source packages that the agents' `deploy.py` stages for the development project.
+- Building, signing, transferring or deploying the packages: the regulated environment's own pipelines do that
+  (with the package's Terraform), including copying `config/<env>/store/` to that environment's configuration
+  bucket.
 - The regulated environment's private package index, npm registry and container registry.
-- Deploying the agents to Agent Runtime in the regulated environment (an open question in DEC-0025).
 
 # Interfaces
 
 - Command: `uv run python tools/stage_build.py [<component folder>... | --all] [--config-env ENV ...
   [--config-by NAME]] [--out DIR] [--allow-dirty]`. `--config-env` may be repeated; `--config-by` is who the staged
   activations name (default: git `user.name`).
-- Output: `agentic-sdlc-<commit>/` under `.build/` (or `--out`), with one subfolder per component,
-  `config/<env>/` for each `--config-env`, and the repository's README.
+- Output: `agentic-sdlc-<commit>/` under `.build/` (or `--out`), with one subfolder per component (agents with
+  `agent_runtime/`), `terraform/`, `config/<env>/` for each `--config-env`, and the repository's README.
 - Build arguments of the packages: `PYTHON_INDEX_URL` (Python components), `NPM_CONFIG_REGISTRY` (sdlc_ui).
 - Input contract: a Python component's Dockerfile has a `FROM ... AS build` stage followed by the runtime stage, and
   its `CMD` names a console script or `python -m <package>`; packaging stops with an error otherwise.
@@ -66,10 +72,14 @@ build and deploy the platform's components. Each component becomes one folder th
 
 - [Configuration Registry](configuration-registry.md): its compiler and bundle format, for `config/`. Otherwise it
   reads the repository (components' folders, libraries, the lock file) and calls no platform service.
+- [GCP Foundation](gcp-foundation.md): the standalone Terraform follows `infra/gcp/`, its development counterpart.
+- [Agent Runtime](agent-runtime.md): an agent's engine is deployed from its package's `agent_runtime/`, as the
+  agent's `deploy.py` deploys it in development.
 
 # Owns
 
-- The package layout and the generated Dockerfile, launcher and `pyproject.toml`. The configuration bundle's
+- The package layout, the generated Dockerfile, launcher and `pyproject.toml`, the agents' `agent_runtime/`, and
+  the standalone Terraform (`infra/standalone/`). The configuration bundle's
   format and activation pointer belong to the Configuration Registry.
 
 # Requirements
@@ -81,10 +91,12 @@ build and deploy the platform's components. Each component becomes one folder th
 - `tools/stage_build.py` ([DEC-0025](../decisions/DEC-0025.md)). Every
   package of the eleven deployable components builds with `docker build` from its folder alone; each image starts
   its component, which then stops on its own missing configuration as the original image does.
+- `infra/standalone/` ([DEC-0028](../decisions/DEC-0028.md), proposed): `terraform validate` passes, and a plan
+  from a staged package against a new project creates every component, both engines from their `agent_runtime/`.
 - ci_workflow_agent and operations_agent gained a Dockerfile, in the same form as the other components, so they are
   packaged like the rest.
 
 # Open questions
 
-- See [DEC-0025](../decisions/DEC-0025.md): what the regulated environment's Agent Runtime deployment takes from an
-  agent package, and checksums or signatures for handing packages over.
+- See [DEC-0025](../decisions/DEC-0025.md): checksums or signatures for handing packages over.
+- See [DEC-0028](../decisions/DEC-0028.md): Agent Runtime's package index, and one state or one per component.

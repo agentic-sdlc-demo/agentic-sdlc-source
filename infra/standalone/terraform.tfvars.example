@@ -1,0 +1,22 @@
+# Copy to terraform.tfvars and fill in. Empty images and packages: that component is not deployed yet.
+project_id = ""
+env        = "staging" # also the configuration's config/env/<env>/
+
+# Images, pushed by each component's pipeline to output image_repository:
+#   europe-west3-docker.pkg.dev/<project>/sdlc-<env>/<component>:<commit>
+user_agent_mcp_image   = ""
+knowledge_search_image = ""
+knowledge_ingest_image = ""
+event_agent_mcp_image  = ""
+code_workspace_image   = ""
+event_gateway_image    = "" # also the event runner job; needs ci_workflow_agent_package
+sdlc_ui_image          = "" # needs user_agent_package
+a2a_router_image       = "" # needs user_agent_package
+
+# Agent Runtime: the agent's package folder, holding agent_runtime/source.tar.gz and engine.json.
+user_agent_package        = "" # ../user_agent
+ci_workflow_agent_package = "" # ../ci_workflow_agent
+
+sdlc_ui_users        = [] # ["user:you@example.test"] or ["domain:example.test"]
+iap_oauth_client_id  = "" # IAP's own OAuth client, for users outside the project's organisation
+knowledge_refreshers = [] # ["user:you@example.test"]

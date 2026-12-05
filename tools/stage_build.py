@@ -41,15 +41,28 @@ as the configuration bucket holds it, already activated:
 Copying config/ENV/store/ to the root of that environment's configuration bucket makes it the active configuration;
 services pick it up within CONFIG_REFRESH_SECONDS. config/env/ENV/ is git-ignored, so the commit does not name it: the
 bundle's version, a hash of its content, does.
+
+An agent with a deploy.py (it runs on Agent Runtime) also gets `agent_runtime/` in its package, which its image leaves
+out: `source.tar.gz`, the source archive its deploy.py would send (the same files, made byte for byte the same from
+the same commit), and `engine.json`, the rest of the engine's specification (entry point, Python version, class
+methods, commit). The Terraform bundle deploys the engine from these two files.
+
+Every package also carries terraform/, a copy of infra/standalone/: the Terraform of a whole environment (shared
+resources, and one file per component, which its pipeline applies once the component's image or package is set).
 """
 
 import argparse
 import fnmatch
+import gzip
+import hashlib
+import importlib.util
+import io
 import json
 import re
 import shutil
 import subprocess
 import sys
+import tarfile
 import tomllib
 from pathlib import Path
 
@@ -292,8 +305,104 @@ def stage(component: Path, commit: str, folder: Path) -> Path:
     (folder / "Dockerfile").write_text("\n".join(lines) + "\n", encoding="utf-8")
     if (component / "README.md").is_file():  # reference only: kept out of the image
         shutil.copy2(component / "README.md", folder / "README.md")
-    (folder / ".dockerignore").write_text("Dockerfile\n.dockerignore\nREADME.md\n**/__pycache__\n", encoding="utf-8")
+    ignore = ["Dockerfile", ".dockerignore", "README.md", "**/__pycache__"]
+    if agent and (component / "deploy.py").is_file():
+        stage_agent_runtime(component, commit, folder / "agent_runtime")
+        ignore.append("agent_runtime")
+    (folder / ".dockerignore").write_text("\n".join(ignore) + "\n", encoding="utf-8")
     return folder
+
+
+AGENT_RUNTIME_README = """# Agent Runtime engine of {package}
+
+Staged by tools/stage_build.py (commit {commit}); the Terraform bundle's `{package}.tf` deploys it.
+
+- `source.tar.gz`: the source Agent Runtime runs, as `{deploy}` sends it ({entries} entries, sha256
+  {sha256}): `{package}/` with its skills in `{package}/skills/`, the libraries it imports at runtime, and
+  `requirements.txt` (third-party dependencies, pinned from uv.lock, installed by Agent Runtime). The source files
+  are those in `../app/`, from the same commit, laid out as Agent Runtime loads them.
+- `engine.json`: entry point, Python version, class methods and commit of the engine. Its environment variables,
+  service account and scaling are set by the Terraform bundle.
+"""
+
+
+def deterministic_archive(folder: Path) -> bytes:
+    """folder's files as a tar.gz with fixed times, owners and modes in name order: the same files, the same bytes,
+    so Terraform sees a change only when the source changes."""
+    raw = io.BytesIO()
+    with tarfile.open(fileobj=raw, mode="w", format=tarfile.PAX_FORMAT) as tar:
+        for path in sorted(folder.rglob("*"), key=lambda p: p.relative_to(folder).as_posix()):
+            info = tar.gettarinfo(str(path), arcname=path.relative_to(folder).as_posix())
+            info.mtime, info.uid, info.gid, info.uname, info.gname = 0, 0, 0, "", ""
+            info.mode = 0o755 if path.is_dir() else 0o644
+            if path.is_file():
+                with path.open("rb") as handle:
+                    tar.addfile(info, handle)
+            else:
+                tar.addfile(info)
+    packed = io.BytesIO()
+    with gzip.GzipFile(fileobj=packed, mode="wb", mtime=0) as gz:
+        gz.write(raw.getvalue())
+    return packed.getvalue()
+
+
+def stage_agent_runtime(component: Path, commit: str, folder: Path) -> None:
+    """The engine's source archive and specification, made as the agent's deploy.py makes them (its TARGET, staged by
+    tools/agent_runtime_deploy.py), for the Terraform bundle."""
+    import agent_runtime_deploy
+
+    spec = importlib.util.spec_from_file_location(f"{component.name}_deploy", component / "deploy.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    target = module.TARGET
+    source = agent_runtime_deploy.stage(target, commit)
+    entries = [target.package, *target.runtime_libs, "requirements.txt"]
+    tree = folder / "_tree"
+    if folder.exists():
+        shutil.rmtree(folder)
+    for entry in entries:  # only what deploy.py archives
+        (shutil.copytree if (source / entry).is_dir() else shutil.copy2)(source / entry, tree / entry)
+    archive = deterministic_archive(tree)
+    shutil.rmtree(tree)
+    (folder / "source.tar.gz").write_bytes(archive)
+    engine = {
+        "package": target.package,
+        "description": target.description,
+        "commit": commit,
+        "entrypoint_module": f"{target.package}.app",
+        "entrypoint_object": "app",
+        "requirements_file": "requirements.txt",
+        "python_version": "3.12",
+        "agent_framework": "custom",
+        "source_sha256": hashlib.sha256(archive).hexdigest(),
+        "class_methods": agent_runtime_deploy.class_methods(target, source),
+    }
+    (folder / "engine.json").write_text(json.dumps(engine, indent=2) + "\n", encoding="utf-8")
+    with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
+        count = len(tar.getnames())
+    text = AGENT_RUNTIME_README.format(
+        package=target.package,
+        deploy=(component / "deploy.py").relative_to(ROOT).as_posix(),
+        commit=commit,
+        entries=count,
+        sha256=engine["source_sha256"],
+    )
+    (folder / "README.md").write_text(text, encoding="utf-8")
+
+
+TERRAFORM = "infra/standalone"
+
+
+def copy_terraform(folder: Path) -> None:
+    """infra/standalone/ as git sees it (no .terraform/, state or variables files), to terraform/."""
+    if folder.exists():
+        shutil.rmtree(folder)
+    for rel in run("git", "ls-files", "--cached", "--others", "--exclude-standard", "--", TERRAFORM).splitlines():
+        path = ROOT / rel
+        if path.is_file():
+            target = folder / Path(rel).relative_to(TERRAFORM)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(path, target)
 
 
 def copy_as_is(component: Path, folder: Path) -> Path:
@@ -413,6 +522,8 @@ def main(argv: list[str] | None = None) -> int:
         else:
             stage(component, commit, folder)
         print(f"{component.relative_to(ROOT).as_posix()}: staged {folder}")
+    copy_terraform(parent / "terraform")
+    print(f"{TERRAFORM}: copied to {parent / 'terraform'}")
     shutil.copy2(ROOT / "README.md", parent / "README.md")  # the repository's README, for reference
     return 0
 

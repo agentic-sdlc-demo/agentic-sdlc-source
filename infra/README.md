@@ -1,7 +1,9 @@
 # infra
 
 Terraform for the Google Cloud environments ([GCP Foundation](../spec/components/gcp-foundation.md)). Only the
-development environment (`dev`, resource prefix `sdlc-dev`) exists. Step-by-step deployment:
+development environment (`dev`, resource prefix `sdlc-dev`) exists. `gcp/` is the development environment's; `standalone/` deploys a whole
+environment from a build package, agents included, and is copied into every package as `terraform/`
+([standalone/README.md](standalone/README.md), DEC-0028). Step-by-step deployment:
 [Deploying to Google Cloud](../docs/gcp-deployment.md).
 
 ## What it creates
