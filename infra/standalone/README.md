@@ -43,4 +43,6 @@ From `agentic-sdlc-<commit>/terraform/`, with `gcloud auth application-default l
    `user_agent_package`, sdlc_ui, a2a_router; then event_agent_mcp, code_workspace, `ci_workflow_agent_package`,
    event_gateway. Agent Runtime engines take several minutes to build.
 
-Never commit `terraform.tfvars`, plans or state. The IAP OAuth client's secret, when used, is in the state.
+Staging the same commit again replaces this folder's Terraform files and keeps `*.tfvars`, state, plans,
+`backend.tf` and `.terraform/`. A new commit is a new package folder: bring them over, or keep the state in a
+bucket (`backend.tf.example`). Never commit `terraform.tfvars`, plans or state. The IAP OAuth client's secret, when used, is in the state.

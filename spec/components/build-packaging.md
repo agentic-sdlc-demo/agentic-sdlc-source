@@ -41,6 +41,8 @@ build and deploy the platform's components. Each component becomes one folder th
 - Copy `infra/standalone/` into every package as `terraform/`: one root module for a whole environment, with
   `shared.tf` and one file per component, each created once its image or package variable is set, so each
   component's pipeline applies its own part. It deploys the agents to Agent Runtime from their `agent_runtime/`.
+  Staging the same commit again replaces the bundle's files and keeps the local ones (variables files, state,
+  plans, `backend.tf`, `.terraform/`).
 - On request, stage one or more target environments' configuration, each in its own folder `config/<env>/`:
   validate and compile the shared YAML and `config/env/<env>/` as `sdlc-config publish` does, stopping before
   anything is staged if any environment is missing or does not validate.

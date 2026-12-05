@@ -49,6 +49,8 @@ methods, commit). The Terraform bundle deploys the engine from these two files.
 
 Every package also carries terraform/, a copy of infra/standalone/: the Terraform of a whole environment (shared
 resources, and one file per component, which its pipeline applies once the component's image or package is set).
+Staging the same commit again replaces the bundle's files there and keeps the local ones: variables files, state,
+plans, backend.tf and .terraform/.
 """
 
 import argparse
@@ -391,12 +393,31 @@ def stage_agent_runtime(component: Path, commit: str, folder: Path) -> None:
 
 
 TERRAFORM = "infra/standalone"
+# What a person or pipeline adds to terraform/ when deploying from it: kept when the package is staged again.
+TERRAFORM_LOCAL = (
+    "*.tfvars",
+    "*.tfvars.json",
+    "*.tfstate",
+    "*.tfstate.*",
+    ".terraform.tfstate.lock.info",
+    "*.tfplan",
+    "backend.tf",
+    ".terraform",
+)
 
 
 def copy_terraform(folder: Path) -> None:
-    """infra/standalone/ as git sees it (no .terraform/, state or variables files), to terraform/."""
+    """infra/standalone/ as git sees it (no .terraform/, state or variables files), to terraform/. Staging again
+    replaces the bundle's files and keeps the local ones (TERRAFORM_LOCAL: variables, state, plans, backend.tf,
+    .terraform/) at the top of terraform/."""
     if folder.exists():
-        shutil.rmtree(folder)
+        for path in folder.iterdir():
+            if any(fnmatch.fnmatch(path.name, pattern) for pattern in TERRAFORM_LOCAL):
+                continue
+            if path.is_dir():
+                shutil.rmtree(path)
+            else:
+                path.unlink()
     for rel in run("git", "ls-files", "--cached", "--others", "--exclude-standard", "--", TERRAFORM).splitlines():
         path = ROOT / rel
         if path.is_file():
