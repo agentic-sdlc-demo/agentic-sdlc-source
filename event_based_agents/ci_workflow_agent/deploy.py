@@ -24,7 +24,7 @@ TARGET = Target(
     component=Path(__file__).resolve().parent,
     uv_package="sdlc-ci-workflow-agent",
     operations=["async_create_session", "async_get_session", "async_stream_query"],
-    description="ci_workflow_agent: plans and implements approved designs, one run per event",
+    description="ci_workflow_agent: implements approved plans and reviews pull requests, one run per event",
 )
 
 
