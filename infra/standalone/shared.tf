@@ -2,7 +2,7 @@
 # repository, the network, the buckets and the secrets. Applied first; every component file builds on it.
 
 locals {
-  prefix = "sdlc-${var.env}"
+  prefix = var.name_prefix != "" ? var.name_prefix : "sdlc-${var.env}"
 
   apis = [
     "aiplatform.googleapis.com",

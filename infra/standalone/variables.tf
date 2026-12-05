@@ -6,8 +6,18 @@ variable "project_id" {
 }
 
 variable "env" {
-  description = "Environment name: resource names (sdlc-<env>-...), SDLC_ENV, and the configuration's config/env/<env>/."
+  description = "Environment name: SDLC_ENV, resource names unless name_prefix is set, and the configuration's config/env/<env>/."
   type        = string
+}
+
+variable "name_prefix" {
+  description = "Prefix of resource names. Empty: sdlc-<env>. Service account ids (<prefix>-interactive-agents is the longest) have at most 30 characters, so a long env needs a shorter prefix, such as sdlc-stg for staging."
+  type        = string
+  default     = ""
+  validation {
+    condition     = length(var.name_prefix != "" ? var.name_prefix : "sdlc-${var.env}") + length("-interactive-agents") <= 30
+    error_message = "<prefix>-interactive-agents would be longer than 30 characters, the limit of a service account id: set a shorter name_prefix."
+  }
 }
 
 variable "region" {
@@ -29,7 +39,7 @@ variable "artifact_retention_days" {
 }
 
 # Images and packages: each empty value means "not deployed yet", so components can be applied one by one, each by
-# its own pipeline. Images: <region>-docker.pkg.dev/<project>/sdlc-<env>/<component>:<commit> (output
+# its own pipeline. Images: <region>-docker.pkg.dev/<project>/<prefix>/<component>:<commit> (output
 # image_repository), built from the component's package folder. Agents: the path of the agent's package folder,
 # which holds agent_runtime/source.tar.gz and agent_runtime/engine.json.
 
@@ -109,7 +119,7 @@ variable "sdlc_ui_users" {
 }
 
 variable "iap_oauth_client_id" {
-  description = "IAP's own OAuth client, for users outside the project's organisation; its secret is the latest version of sdlc-<env>-iap-oauth-client-secret, added first. Empty: the Google-managed client."
+  description = "IAP's own OAuth client, for users outside the project's organisation; its secret is the latest version of <prefix>-iap-oauth-client-secret, added first. Empty: the Google-managed client."
   type        = string
   default     = ""
 }
