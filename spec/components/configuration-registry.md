@@ -138,5 +138,5 @@ validates it, turns it into an immutable bundle and publishes it where every ser
   default `Task`, `Bug`). A subscription's event may come from `google_cloud` (`alert`, `deployment`,
   `job_execution`): it takes no `filters` and no `requesters`, since the team is the one declaring the service or
   job, and it may set `delay_minutes` (1 to 20). Branch filters may also capture `kind` and `fingerprint`. The
-  tool groups `ops_read` and `ops_write` are declared; operations_agent's six subscriptions are `enabled: false`
-  until its tools and engine are deployed.
+  tool groups `ops_read` and `ops_write` are declared; operations_agent's six subscriptions are on, and an
+  environment's system identity needs both groups for them (milestone 6).

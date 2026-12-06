@@ -48,3 +48,6 @@ Lets operators and workflow authors see where a run spent time, tokens and money
 # Realisation
 
 - Standard OpenTelemetry traces, metrics and logs; no per-run step transcripts for workflow authors.
+- Cloud Monitoring alerts on the Cloud Run services and jobs (5xx ratio, p95 latency, revisions that became ready or
+  failed to, failed job executions) go to the event gateway, where operations_agent diagnoses them for the team that
+  declares the service or job ([DEC-0030](../decisions/DEC-0030.md)).

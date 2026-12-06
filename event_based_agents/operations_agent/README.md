@@ -75,8 +75,9 @@ uv run python event_based_agents/operations_agent/deploy.py --env dev       # fr
 It creates or updates the engine `sdlc-operations-agent-dev`, running as the event agents' service account (the
 system identity, declared as the `event_agents` caller), with only the operations the event runner needs. It prints
 the resource name for `operations_agent_engine`, which the event gateway reaches through `AGENT_URLS`. Skills ship
-inside the engine: a change to `skills/` needs a redeploy. event_agent_mcp needs read access to the team's logs,
-metrics and Cloud Run resources, and the subscriptions stay `enabled: false` until then (phase 6 milestone 6).
+inside the engine: a change to `skills/` needs a redeploy. Its infrastructure (event_agent_mcp's read roles, the
+alert policies and their webhook channel) is in `infra/gcp/operations.tf`
+([deployment](../../docs/gcp-deployment.md), steps h and i).
 
 ## Operations
 

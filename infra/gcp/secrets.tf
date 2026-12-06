@@ -1,6 +1,7 @@
 # Secret Manager secrets (NFR-SEC-004): containers only; versions are added by hand, never by Terraform.
-# Each reaches its services as an environment variable. The one exception is iap-oauth-client-secret, which no
-# service reads: Terraform reads it to configure IAP (sdlc_ui.tf), so that value is in the Terraform state.
+# Each reaches its services as an environment variable. Two exceptions are read by Terraform, so their values are in
+# the Terraform state: iap-oauth-client-secret, which no service reads (IAP, sdlc_ui.tf), and webhook-google-cloud,
+# the password of Cloud Monitoring's webhook channel, which the event gateway checks (operations.tf, DEC-0030).
 locals {
   secrets = {
     "data-encryption-key"     = ["user_agent_mcp"]
@@ -10,6 +11,7 @@ locals {
     "webhook-github"          = ["event_gateway"]
     "webhook-bitbucket"       = ["event_gateway"]
     "webhook-jira"            = ["event_gateway"]
+    "webhook-google-cloud"    = ["event_gateway"]                                      # Cloud Monitoring's channel password; Terraform reads it too (operations.tf)
     "system-pat-github"       = ["event_agent_mcp", "code_workspace", "event_gateway"] # the gateway: simulated events (DEC-0016)
     "system-pat-bitbucket"    = ["event_agent_mcp", "code_workspace"]
     "system-pat-jira"         = ["event_agent_mcp"]

@@ -62,3 +62,10 @@ identity of services and data location are decided once.
 # Realisation
 
 - Terraform with remote state in Cloud Storage; projects per environment.
+- Operations ([DEC-0030](../decisions/DEC-0030.md), `infra/gcp/operations.tf`): event_agent_mcp holds
+  `roles/logging.viewer`, `roles/monitoring.viewer` and `roles/run.viewer` on the development project, and writes
+  `artifacts/teams/` through its own mount. One Cloud Monitoring `webhook_basicauth` channel delivers five alert
+  policies to the event gateway: a Cloud Run service's 5xx ratio and p95 latency (metric alerts, opened and closed),
+  and log-based alerts on Cloud Run's system events for a revision that became ready or failed to and a failed job
+  execution (the event runner's own left out). Each policy names its event in its user labels. The channel's password
+  is the `webhook-google-cloud` secret, read by Terraform like IAP's client secret.

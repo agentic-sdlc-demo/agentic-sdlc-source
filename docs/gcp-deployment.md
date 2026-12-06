@@ -68,8 +68,8 @@ Every `apply` is reviewed as a plan first; apply the saved plan file so what run
 
 ## 2. Secrets
 
-Terraform creates the containers only; add each value by hand. Only `iap-oauth-client-secret` is read by Terraform
-itself, so its value is in the state.
+Terraform creates the containers only; add each value by hand. Only `iap-oauth-client-secret` and
+`webhook-google-cloud` are read by Terraform itself, so their values are in the state.
 
 ```sh
 printf '%s' "$VALUE" | gcloud secrets versions add sdlc-dev-<name> --data-file=-
@@ -81,6 +81,7 @@ printf '%s' "$VALUE" | gcloud secrets versions add sdlc-dev-<name> --data-file=-
 | `sdlc-ui-oauth-client`, `sdlc-ui-cookie-key` | Reserved for sdlc_ui's own sign-in | sdlc_ui |
 | `iap-oauth-client-secret` | The secret of IAP's own OAuth client (`iap_oauth_client_id`); add it before setting that variable | Terraform (IAP settings) |
 | `webhook-github` (and `-bitbucket`, `-jira`) | The webhook's shared secret, also set on the provider's webhook | event_gateway |
+| `webhook-google-cloud` | A random password (`python -c "import secrets;print(secrets.token_urlsafe(32))"`) for Cloud Monitoring's webhook channel; add it before setting `ops_alerts_enabled` | event_gateway, Terraform (the channel) |
 | `system-pat-github` (and `-bitbucket`) | The machine user's token: contents and pull requests read/write on the teams' repositories | event_agent_mcp, code_workspace, event_gateway |
 | `system-pat-jira` | The system Jira account's API token (classic, unscoped; its email is `machine_users.jira_cloud`) | event_agent_mcp |
 
@@ -142,6 +143,8 @@ dev.tfplan`.
 | e | (run `event_based_agents/ci_workflow_agent/deploy.py --env dev`) then `event_agent_engine`, `event_gateway_image` | event_gateway, the event runner job |
 | f | `a2a_router_image` | a2a_router |
 | g | `knowledge_ingest_image`, `knowledge_search_image` (then run step 7) | the knowledge ingest job and its schedule; knowledge_search; user_agent_mcp's knowledge settings |
+| h | (run `event_based_agents/operations_agent/deploy.py --env dev`) then `operations_agent_engine` | `AGENT_URLS` naming it on the gateway and the event runner; event_agent_mcp's read roles (logs, metrics, Cloud Run) |
+| i | (add `webhook-google-cloud`) then `ops_alerts_enabled = true` | Cloud Monitoring's webhook channel to the gateway, five alert policies (5xx ratio, p95 latency, revision ready, revision failed, job execution failed) and the gateway's `WEBHOOK_SECRET_GOOGLE_CLOUD` ([DEC-0030](../spec/decisions/DEC-0030.md)) |
 
 After the first time, a change to one service is one build, one tag in `dev.tfvars`, one plan and apply.
 
@@ -151,12 +154,13 @@ After the first time, a change to one service is one build, one tag in `dev.tfva
 uv run python interactive_agents/user_agent/deploy.py --env dev --dry-run     # stage and print only
 uv run python interactive_agents/user_agent/deploy.py --env dev
 uv run python event_based_agents/ci_workflow_agent/deploy.py --env dev
+uv run python event_based_agents/operations_agent/deploy.py --env dev
 ```
 
 Each script reads the project, its service account and the MCP server's URL (and for user_agent, the event
 gateway's) from `terraform output`, stages the package with its libraries and skills under `.build/agent_runtime/`,
-and creates or updates the engine named `sdlc-<package>-<env>` (`sdlc-user-agent-dev`, `sdlc-ci-workflow-agent-dev`). It prints the engine's resource name for `agent_engine` /
-`event_agent_engine`. It refuses an uncommitted tree; if other work is in progress in your checkout, deploy from a
+and creates or updates the engine named `sdlc-<package>-<env>` (`sdlc-user-agent-dev`, `sdlc-ci-workflow-agent-dev`, `sdlc-operations-agent-dev`). It prints the engine's resource
+name for `agent_engine`, `event_agent_engine` or `operations_agent_engine`. It refuses an uncommitted tree; if other work is in progress in your checkout, deploy from a
 clean worktree:
 
 ```sh
@@ -194,6 +198,10 @@ Until the first run has published a store, Knowledge Search finds nothing.
   and publish the configuration.
 - **Webhooks**: point the provider's webhook at `terraform output -raw event_gateway_webhook_url` with the secret in
   `webhook-github`. Until then, members of `simulation.teams` can send simulated events from sdlc_ui's Events page.
+- **Cloud Monitoring** (step i): the alert policies cover every Cloud Run service and job of the project except the
+  event runner (a failed operations run must not start another); the gateway keeps only the services and jobs a team
+  in the environment's `system.yaml` declares in `systems.google_cloud`, and the system identity needs `ops_read` and
+  `ops_write`.
 
 ## 9. Check a deployment
 

@@ -50,7 +50,8 @@ Common to every Python service:
 |---|---|---|---|
 | `CONFIG_SOURCE` | required | `gs://<config bucket>` | Published bundles |
 | `PUBLIC_URL` | required | service URL | Audience of callers' ID tokens (`/simulate`, `/a2a`) |
-| `AGENT_URL` | required | the event agents' engine URL | `https://<region>-aiplatform.googleapis.com/v1/<engine>` |
+| `AGENT_URLS` | `AGENT_URLS` or `AGENT_URL` | each event agent's engine URL | `ci_workflow_agent=<URL>,operations_agent=<URL>` (DEC-0030) |
+| `AGENT_URL` | - | ci_workflow_agent's engine URL, when `AGENT_URLS` does not name it | `https://<region>-aiplatform.googleapis.com/v1/<engine>` |
 | `AGENT_AUTH` | `google` | `google` | `none` only locally |
 | `EVENTS_BUCKET` | required on GCP | artifact bucket | Where `events/` lives |
 | `EVENTS_DIR` | - | - | A folder instead of `EVENTS_BUCKET`, local only |
@@ -58,7 +59,7 @@ Common to every Python service:
 | `RUNNER_JOB` | required in `job` mode | `projects/<p>/locations/<r>/jobs/sdlc-dev-event-runner` | The event runner job |
 | `MAX_RUNS_PER_TEAM` | `5` | - | Runs of one team in progress at once |
 | `RUN_JOB` | - | set per execution | The event runner's run: `jobs/<run>.json` |
-| `WEBHOOK_SECRET_<PROVIDER>` | - | `WEBHOOK_SECRET_GITHUB` (secret `webhook-github`) | Verifies webhook signatures |
+| `WEBHOOK_SECRET_<PROVIDER>` | - | `WEBHOOK_SECRET_GITHUB` (secret `webhook-github`), `WEBHOOK_SECRET_GOOGLE_CLOUD` (secret `webhook-google-cloud`) | Verifies webhook signatures; Cloud Monitoring's basic-auth password |
 | `SYSTEM_TOKEN_<PROVIDER>` | - | `SYSTEM_TOKEN_GITHUB` | Reads pull requests for simulated events and requests |
 
 ## a2a_router

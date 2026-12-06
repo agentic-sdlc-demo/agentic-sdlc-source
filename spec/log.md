@@ -1,5 +1,11 @@
 ## 2026-12-06
 
+* **Changed**: phase 6 milestone 6 ([DEC-0030](decisions/DEC-0030.md)), development:
+  [GCP Foundation](components/gcp-foundation.md) gives event_agent_mcp the log, metric and Cloud Run read roles and
+  the `artifacts/teams/` mount, the event gateway `AGENT_URLS` with operations_agent's engine, and a Cloud Monitoring
+  webhook channel with five alert policies ([Observability](components/observability.md)); the
+  [Configuration Registry](components/configuration-registry.md) turns operations_agent's six subscriptions on, and
+  every environment's system identity gets `ops_read` and `ops_write` (development's also the team `sdlc-platform`).
 * **Changed**: phase 6 milestone 5 ([DEC-0030](decisions/DEC-0030.md)): [operations_agent](components/operations-agent.md)
   is built, on its own engine, with six workflows (`alert_triage`, `alert_closed`, `deployment_check`,
   `deployment_failed`, `job_failure`, `incident_confirm`) and the [Skill Library](components/skill-library.md)'s five

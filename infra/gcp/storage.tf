@@ -54,7 +54,7 @@ locals {
   artifact_folders = "projects/_/buckets/${google_storage_bucket.artifacts.name}/folders"
   store_prefixes = {
     user_agent_mcp  = ["artifacts/users/", "secrets/users/"]
-    event_agent_mcp = ["artifacts/system/"]
+    event_agent_mcp = ["artifacts/system/", "artifacts/teams/"] # team artifacts: incident and bug records (DEC-0030)
   }
   team_artifacts_prefix = "artifacts/teams/" # written by the system identity, read by the teams' members (DEC-0030)
 }

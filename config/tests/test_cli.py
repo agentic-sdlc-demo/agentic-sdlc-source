@@ -303,8 +303,8 @@ def test_missing_environment_warns_but_validates(config_dir, capsys):
             "ci_implement: filters.repository: which of the team's repositories the event comes from",
         ),
         (
-            "subscriptions.yaml",
-            lambda d: d["subscriptions"]["ops_confirm"].update({"enabled": True}),
+            "env/example/system.yaml",
+            lambda d: d["tool_groups"].remove("ops_write"),
             "ops_confirm: writes ['incident_jira', 'incident_record'] are not tools the system identity is given",
         ),
     ],
@@ -515,7 +515,7 @@ def test_the_system_identity_and_subscriptions_compile(config_dir, capsys):
 
 def test_operations_declarations_compile(config_dir):
     """DEC-0030: a team's Google Cloud services and jobs, its Jira issue types, and operations_agent's subscriptions,
-    which stay off until its tools are deployed."""
+    on, with the system identity given their tools."""
     edit(
         config_dir / "env/example/teams/payments.yaml",
         lambda d: d["systems"]["jira"][1].update({"issue_types": {"bug": "Defect"}}),
@@ -543,7 +543,8 @@ def test_operations_declarations_compile(config_dir):
         "ops_deployment_failed",
         "ops_job_failure",
     ]
-    assert not any(v["enabled"] for v in ops.values())
+    assert all(v["enabled"] for v in ops.values())
+    assert all("incident_record" in v["writes"] for k, v in ops.items() if k != "ops_confirm")
     assert ops["ops_deployment_check"]["delay_minutes"] == 15
     assert ops["ops_confirm"]["requesters"] == ["user_agent"]
     assert "filters" not in ops["ops_alert_triage"]

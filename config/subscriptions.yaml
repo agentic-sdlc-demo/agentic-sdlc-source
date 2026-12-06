@@ -9,8 +9,8 @@
 # request's own token, which makes it a revision of the open implementation pull request (DEC-0021).
 # `google_cloud` events are Cloud Monitoring alert notifications (DEC-0030): the team is the one whose
 # `systems.google_cloud` declares the service or job, so they take no filters, and `delay_minutes` makes the event
-# runner wait before calling the agent. operations_agent's subscriptions stay `enabled: false` until its tools and
-# engine are deployed (phase 6).
+# runner wait before calling the agent. operations_agent's runs need the `ops_read` and `ops_write` tool groups in
+# the environment's system.yaml.
 subscriptions:
   ci_implement:
     description: >-
@@ -66,7 +66,7 @@ subscriptions:
     event: {provider: google_cloud, type: alert, action: opened}
     writes: [incident_record, incident_jira]
     limits: {minutes: 10}
-    enabled: false
+    enabled: true
   ops_alert_closed:
     description: >-
       The alert closed: add the post-incident summary to the open record, and as a comment on its Jira issue once it
@@ -76,7 +76,7 @@ subscriptions:
     event: {provider: google_cloud, type: alert, action: closed}
     writes: [incident_record, incident_jira]
     limits: {minutes: 10}
-    enabled: false
+    enabled: true
   ops_deployment_check:
     description: >-
       A new revision of a team's service is ready: after the wait, compare its error rate and latency with the period
@@ -88,7 +88,7 @@ subscriptions:
     delay_minutes: 15
     writes: [incident_record, incident_jira, commit_comment]
     limits: {minutes: 10}
-    enabled: false
+    enabled: true
   ops_deployment_failed:
     description: >-
       A revision of a team's service failed to become ready: find the likely cause in its logs and record a bug
@@ -98,7 +98,7 @@ subscriptions:
     event: {provider: google_cloud, type: deployment, action: failed}
     writes: [incident_record, incident_jira, commit_comment]
     limits: {minutes: 10}
-    enabled: false
+    enabled: true
   ops_job_failure:
     description: >-
       An execution of a team's Cloud Run job failed: find the likely cause in its logs and record a bug
@@ -108,7 +108,7 @@ subscriptions:
     event: {provider: google_cloud, type: job_execution, action: failed}
     writes: [incident_record, incident_jira]
     limits: {minutes: 10}
-    enabled: false
+    enabled: true
   ops_confirm:
     description: >-
       An incident or bug record's pull request merged into main on a team's control repository, after a member
@@ -125,4 +125,4 @@ subscriptions:
     requesters: [user_agent]
     writes: [incident_jira, incident_record, pull_request_comment]
     limits: {minutes: 10}
-    enabled: false
+    enabled: true

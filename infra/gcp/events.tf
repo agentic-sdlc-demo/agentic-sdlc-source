@@ -168,6 +168,10 @@ resource "google_cloud_run_v2_service" "event_agent_mcp" {
         name       = "artifacts-system"
         mount_path = "/data/store/artifacts/system"
       }
+      volume_mounts {
+        name       = "artifacts-teams" # incident and bug records, written as the system identity (DEC-0030)
+        mount_path = "/data/store/${trimsuffix(local.team_artifacts_prefix, "/")}"
+      }
       # Cloud Storage FUSE mounts can take 15-20 s before the app starts (docs/gcp-deployment.md, Known issues):
       # allow up to 2 minutes instead of the default 30 s.
       startup_probe {
@@ -191,6 +195,14 @@ resource "google_cloud_run_v2_service" "event_agent_mcp" {
         bucket        = google_storage_bucket.artifacts.name
         read_only     = false
         mount_options = ["only-dir=artifacts/system"]
+      }
+    }
+    volumes {
+      name = "artifacts-teams"
+      gcs {
+        bucket        = google_storage_bucket.artifacts.name
+        read_only     = false
+        mount_options = ["implicit-dirs", "only-dir=${trimsuffix(local.team_artifacts_prefix, "/")}"]
       }
     }
   }
@@ -344,6 +356,10 @@ resource "google_cloud_run_v2_service" "event_gateway" {
         value = "https://${var.region}-aiplatform.googleapis.com/v1/${var.event_agent_engine}"
       }
       env {
+        name  = "AGENT_URLS" # one engine per agent (DEC-0030); AGENT_URL stays ci_workflow_agent's
+        value = local.agent_urls
+      }
+      env {
         name = "SYSTEM_TOKEN_GITHUB" # reads pull requests for simulated events (FR-TRIG-006, DEC-0016)
         value_source {
           secret_key_ref {
@@ -358,6 +374,18 @@ resource "google_cloud_run_v2_service" "event_gateway" {
           secret_key_ref {
             secret  = google_secret_manager_secret.platform["webhook-github"].secret_id
             version = "latest"
+          }
+        }
+      }
+      dynamic "env" { # only once the secret has a version: Cloud Run refuses a revision naming an empty secret
+        for_each = var.ops_alerts_enabled ? [1] : []
+        content {
+          name = "WEBHOOK_SECRET_GOOGLE_CLOUD"
+          value_source {
+            secret_key_ref {
+              secret  = google_secret_manager_secret.platform["webhook-google-cloud"].secret_id
+              version = "latest"
+            }
           }
         }
       }
@@ -431,6 +459,10 @@ resource "google_cloud_run_v2_job" "event_runner" {
         env {
           name  = "AGENT_URL"
           value = "https://${var.region}-aiplatform.googleapis.com/v1/${var.event_agent_engine}"
+        }
+        env {
+          name  = "AGENT_URLS" # one engine per agent (DEC-0030); AGENT_URL stays ci_workflow_agent's
+          value = local.agent_urls
         }
         env {
           name = "SYSTEM_TOKEN_GITHUB" # reads the pull request a follow-on review is for

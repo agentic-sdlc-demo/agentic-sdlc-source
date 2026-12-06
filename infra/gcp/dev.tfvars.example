@@ -30,6 +30,8 @@ iap_oauth_client_id = ""
 event_agent_mcp_image = "" # europe-west3-docker.pkg.dev/<project>/sdlc-dev/event-agent-mcp:<commit>
 code_workspace_image  = "" # europe-west3-docker.pkg.dev/<project>/sdlc-dev/code-workspace:<commit>
 event_agent_engine    = "" # projects/<number>/locations/europe-west3/reasoningEngines/<id>
+operations_agent_engine = "" # printed by event_based_agents/operations_agent/deploy.py (DEC-0030)
+ops_alerts_enabled      = false # true once the webhook-google-cloud secret has a version (operations.tf)
 event_gateway_image   = "" # europe-west3-docker.pkg.dev/<project>/sdlc-dev/event-gateway:<commit>
 
 # Phase 4b: the A2A router for Gemini Enterprise (DEC-0017).

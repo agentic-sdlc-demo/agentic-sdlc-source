@@ -145,6 +145,30 @@ variable "event_agent_engine" {
   default     = ""
 }
 
+variable "operations_agent_engine" {
+  description = "operations_agent's Agent Runtime resource, projects/<number>/locations/<region>/reasoningEngines/<id> (printed by event_based_agents/operations_agent/deploy.py). Empty: the gateway has no engine for it (DEC-0030)."
+  type        = string
+  default     = ""
+}
+
+variable "ops_alerts_enabled" {
+  description = "Cloud Monitoring's webhook channel to the event gateway and the operations alert policies (DEC-0030). Turn on only once the webhook-google-cloud secret has a version."
+  type        = bool
+  default     = false
+}
+
+variable "ops_latency_threshold_ms" {
+  description = "p95 request latency of a Cloud Run service above which the operations alert opens (DEC-0030)."
+  type        = number
+  default     = 5000
+}
+
+variable "ops_error_ratio_threshold" {
+  description = "Share of 5xx responses of a Cloud Run service above which the operations alert opens (DEC-0030)."
+  type        = number
+  default     = 0.05
+}
+
 variable "a2a_router_image" {
   description = "The A2A router's image (DEC-0017). Empty: the service is not created yet."
   type        = string
