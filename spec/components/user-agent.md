@@ -63,6 +63,8 @@ Elephant-Goldfish Model: it holds the whole conversation, and its documents are 
 # Owns
 
 - Nothing durable; drafts are the user's artifacts, and run state lives in the session.
+- A user's sessions are listed newest created first (`orderBy=create_time desc`, every page), not by `update_time`,
+  which Google's documentation reports can answer 503; sdlc_ui orders the chats by their last update.
 
 # Requirements
 

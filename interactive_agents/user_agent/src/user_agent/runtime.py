@@ -60,5 +60,7 @@ def adk_app(agent) -> "App":
 
 def create_app() -> UserAgentApp:
     from user_agent.agent import build_agent
+    from user_agent.sessions import session_service
 
-    return UserAgentApp(app=adk_app(build_agent()))
+    # The chats are listed in a named order (create_time desc); see user_agent.sessions.
+    return UserAgentApp(app=adk_app(build_agent()), session_service_builder=session_service)

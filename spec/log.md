@@ -1,5 +1,8 @@
 ## 2026-12-06
 
+* **Changed**: [user_agent](components/user-agent.md): a user's sessions are listed with `orderBy=create_time desc`,
+  every page, instead of ADK's unordered list; `update_time desc` is avoided, as Google's documentation reports it can
+  answer 503.
 * **Changed**: [event_agent_mcp](components/event-agent-mcp.md): when no tag points at a revision's image digest, its
   commit is the tag of the newest image index (of the package's last 20 versions) that holds it, since Docker's
   default build tags the index and Cloud Run runs the image in it.
