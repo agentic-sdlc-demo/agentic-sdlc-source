@@ -515,7 +515,9 @@ def test_a_stream_broken_off_without_a_result_fails_the_execution_so_it_is_retri
         if request.url.path.endswith(":streamQuery") and broken["n"] == 0:
             broken["n"] += 1
             engine.queries.append(json.loads(request.content))
-            return httpx.Response(200, text='data: {"author": "implementer", "content": {}}' + chr(10))
+            return httpx.Response(
+                200, text='data: {"author": "ci_workflow_agent", "output": {"repo": "org/payments"}}' + chr(10)
+            )
         return engine(request)
 
     store = DirStore(tmp_path)

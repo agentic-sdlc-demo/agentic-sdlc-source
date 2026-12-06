@@ -188,8 +188,10 @@ class Runner:
                     continue
                 if isinstance(item, dict) and (item.get("error_code") or item.get("error")):
                     errors += 1
-                if isinstance(item, dict) and isinstance(item.get("output"), dict):
-                    output = item["output"]  # the workflow's last output is its result
+                if isinstance(item, dict) and isinstance(item.get("output"), dict) and item["output"].get("status"):
+                    output = item[
+                        "output"
+                    ]  # the workflow's result has a status; a step's output (the route's inputs) has not
                 if time.monotonic() > deadline:
                     break
         timed_out = time.monotonic() > deadline
