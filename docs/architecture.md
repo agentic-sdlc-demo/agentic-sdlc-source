@@ -91,7 +91,7 @@ Locally, Docker Compose runs the same services (see [Local development](local-de
 | knowledge_ingest | Cloud Run job (by hand or scheduled) | [knowledge_ingest/](../knowledge_ingest/README.md) | Builds the knowledge store from declared sources and publishes it to the knowledge bucket |
 | event_gateway | Cloud Run service + job | [event_gateway/](../event_gateway/README.md) | Webhooks, simulated events and A2A requests in; runs out, through the event runner job |
 | ci_workflow_agent | Agent Runtime engine | [event_based_agents/ci_workflow_agent/](../event_based_agents/ci_workflow_agent/README.md) | Implementation, security review and quality review workflows |
-| operations_agent | Skeleton | [event_based_agents/operations_agent/](../event_based_agents/operations_agent/README.md) | Deployments, alerts and incidents (later phase) |
+| operations_agent | Agent Runtime engine (its own) | [event_based_agents/operations_agent/](../event_based_agents/operations_agent/README.md) | Alert triage, deployment checks, incident and bug records (DEC-0030) |
 | event_agent_mcp | Cloud Run service | [mcp_servers/event_agent_mcp/](../mcp_servers/event_agent_mcp/README.md) | MCP server for unattended runs, as the system identity |
 | code_workspace | Cloud Run job | [code_workspace/](../code_workspace/README.md) | Applies, builds, tests and pushes a change set |
 | config | Python package + YAML | [config/](../config/README.md) | The declared access model and the `sdlc-config` CLI |

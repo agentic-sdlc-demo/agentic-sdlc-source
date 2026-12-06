@@ -59,11 +59,12 @@ subscriptions:
   ops_alert_triage:
     description: >-
       A Cloud Monitoring alert opened on one of a team's services (5xx ratio, p95 latency): diagnose it with evidence
-      and create or update the incident's record, a team artifact; nothing goes to Jira (FR-SDLC-009, DEC-0030).
+      and create or update the incident's record, a team artifact; a confirmed record's Jira issue gets a comment for
+      the new occurrence (FR-SDLC-009, DEC-0030).
     agent: operations_agent
     workflow: alert_triage
     event: {provider: google_cloud, type: alert, action: opened}
-    writes: [incident_record]
+    writes: [incident_record, incident_jira]
     limits: {minutes: 10}
     enabled: false
   ops_alert_closed:
@@ -85,7 +86,7 @@ subscriptions:
     workflow: deployment_check
     event: {provider: google_cloud, type: deployment, action: ready}
     delay_minutes: 15
-    writes: [incident_record, commit_comment]
+    writes: [incident_record, incident_jira, commit_comment]
     limits: {minutes: 10}
     enabled: false
   ops_deployment_failed:
@@ -95,7 +96,7 @@ subscriptions:
     agent: operations_agent
     workflow: deployment_failed
     event: {provider: google_cloud, type: deployment, action: failed}
-    writes: [incident_record, commit_comment]
+    writes: [incident_record, incident_jira, commit_comment]
     limits: {minutes: 10}
     enabled: false
   ops_job_failure:
@@ -105,7 +106,7 @@ subscriptions:
     agent: operations_agent
     workflow: job_failure
     event: {provider: google_cloud, type: job_execution, action: failed}
-    writes: [incident_record]
+    writes: [incident_record, incident_jira]
     limits: {minutes: 10}
     enabled: false
   ops_confirm:

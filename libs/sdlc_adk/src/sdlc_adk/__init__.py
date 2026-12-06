@@ -79,6 +79,24 @@ def load_skills(folder: Path) -> dict[str, str]:
     return {s.frontmatter.name: s.instructions for s in load_skills_from_dir(folder)}
 
 
+def reading_budget(state_key: str, limits: dict[str, int]):
+    """An ADK before-tool callback refusing calls beyond `limits` (tool name -> calls); the count lives in the run's
+    state under `state_key`. Tools not in `limits` are not counted."""
+
+    def check(tool, args, tool_context):
+        limit = limits.get(getattr(tool, "name", ""))
+        if limit is None:
+            return None
+        used = dict(tool_context.state.get(state_key) or {})
+        if used.get(tool.name, 0) >= limit:
+            return {"error": "read_limit", "message": f"the reading budget ({limit} {tool.name} calls) is used up"}
+        used[tool.name] = used.get(tool.name, 0) + 1
+        tool_context.state[state_key] = used
+        return None
+
+    return check
+
+
 class StepError(Exception):
     """A tool call the MCP server refused or failed, with its code."""
 

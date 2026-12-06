@@ -2226,14 +2226,24 @@ source = { editable = "libs/sdlc_logging" }
 
 [[package]]
 name = "sdlc-operations-agent"
-version = "0.0.0"
+version = "0.1.0"
 source = { editable = "event_based_agents/operations_agent" }
 dependencies = [
+    { name = "google-adk", extra = ["mcp"] },
+    { name = "google-cloud-aiplatform", extra = ["agent-engines"] },
+    { name = "httpx" },
+    { name = "sdlc-adk" },
     { name = "sdlc-logging" },
 ]
 
 [package.metadata]
-requires-dist = [{ name = "sdlc-logging", editable = "libs/sdlc_logging" }]
+requires-dist = [
+    { name = "google-adk", extras = ["mcp"], specifier = ">=2.10,<3" },
+    { name = "google-cloud-aiplatform", extras = ["agent-engines"], specifier = ">=1.165,<2" },
+    { name = "httpx", specifier = ">=0.28" },
+    { name = "sdlc-adk", editable = "libs/sdlc_adk" },
+    { name = "sdlc-logging", editable = "libs/sdlc_logging" },
+]
 
 [[package]]
 name = "sdlc-policy"

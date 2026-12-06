@@ -31,7 +31,7 @@ from google.adk.agents import LlmAgent
 from google.adk.agents.context import Context
 from google.adk.workflow import START, FunctionNode, Workflow
 from pydantic import BaseModel, Field
-from sdlc_adk import StepError
+from sdlc_adk import StepError, reading_budget
 
 from ci_workflow_agent.identity import EVENT, INPUTS, WORKFLOW
 
@@ -96,23 +96,6 @@ def _subject(ctx: Context) -> tuple[str, int] | None:
     event = ctx.state.get(EVENT)
     match = SUBJECT.match(str((event or {}).get("subject") or "")) if isinstance(event, dict) else None
     return (match["repo"], int(match["number"])) if match else None
-
-
-def reading_budget(state_key: str, limits: dict[str, int]):
-    """A before-tool callback refusing reads beyond `limits`; the count lives in the run's state."""
-
-    def check(tool, args, tool_context):
-        limit = limits.get(getattr(tool, "name", ""))
-        if limit is None:
-            return None
-        used = dict(tool_context.state.get(state_key) or {})
-        if used.get(tool.name, 0) >= limit:
-            return {"error": "read_limit", "message": f"the reading budget ({limit} {tool.name} calls) is used up"}
-        used[tool.name] = used.get(tool.name, 0) + 1
-        tool_context.state[state_key] = used
-        return None
-
-    return check
 
 
 def _start(kit: Kit) -> FunctionNode:

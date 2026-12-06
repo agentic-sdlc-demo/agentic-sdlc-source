@@ -32,10 +32,11 @@ def skills():
 
 CODE_REVIEWERS = {"review-security-code", "review-quality-code"}  # ci_workflow_agent's (DEC-0018)
 KNOWLEDGE = {"knowledge-lookup"}  # global, brings the knowledge tools (DEC-0022)
+OPS = {"ops-alert-triage", "ops-alert-closed", "ops-deployment-check", "ops-deployment-failed", "ops-job-failure"}
 
 
 def test_every_skill_loads_and_is_named_after_its_folder(skills):
-    assert set(skills) == STAGES | REVIEWERS | CODE_REVIEWERS | KNOWLEDGE
+    assert set(skills) == STAGES | REVIEWERS | CODE_REVIEWERS | KNOWLEDGE | OPS
     for name in skills:
         assert (SKILLS / name / "SKILL.md").is_file()
 
@@ -92,3 +93,17 @@ def test_code_reviewers_return_findings_the_review_workflows_read(skills):
 def test_the_knowledge_skill_brings_the_knowledge_tools(skills):
     tools = skills["knowledge-lookup"].frontmatter.metadata["adk_additional_tools"]
     assert tools == ["knowledge_search", "knowledge_graph", "knowledge_read", "knowledge_sources"]
+
+
+def test_the_operations_skills_end_with_the_json_their_workflows_read(skills):
+    diagnosis = {"kind", "title", "summary", "impact", "evidence", "suspected_change", "reproduce", "links"}
+    expected = {
+        "ops-alert-triage": diagnosis,
+        "ops-deployment-failed": diagnosis,
+        "ops-job-failure": diagnosis,
+        "ops-alert-closed": {"title", "closing_summary", "evidence"},
+        "ops-deployment-check": {"outcome", "title", "summary", "evidence", "suspected_change"},
+    }
+    for name, keys in expected.items():
+        blocks = re.findall(r"```json\n(.*?)\n```", skills[name].instructions, re.S)
+        assert blocks and set(json.loads(blocks[-1])) == keys, name

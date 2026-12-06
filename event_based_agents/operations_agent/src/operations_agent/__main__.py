@@ -6,8 +6,9 @@ from operations_agent import NAME
 
 
 def main() -> int:
+    """operations_agent runs on Agent Runtime (app.py), started by the event gateway; there is nothing to run here."""
     configure_logging(NAME)
-    logging.getLogger(NAME).info("operations_agent skeleton: nothing to do yet")
+    logging.getLogger(NAME).info("operations_agent runs on Agent Runtime; deploy it with deploy.py")
     return 0
 
 

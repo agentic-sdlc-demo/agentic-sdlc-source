@@ -67,6 +67,12 @@ separate from workflow structure and from access rules.
   revision, as data checked against the code, and reports each by its ID.
 - [DEC-0027](../decisions/DEC-0027.md): the `implementation` skill never writes a lockfile the brief lists; the
   repository's lock step regenerates it. It stops for a lockfile only where the repository declares no lock step.
+- Operations ([DEC-0030](../decisions/DEC-0030.md)): operations_agent's `ops-alert-triage`, `ops-alert-closed`,
+  `ops-deployment-check`, `ops-deployment-failed` and `ops-job-failure`. Each reads the brief its workflow gathered
+  (metrics, logs, revisions or executions of the one declared service or job), may read more with the `ops_read` tools
+  within a budget, and ends with the JSON its workflow checks: a diagnosis (kind, title, summary, impact, evidence,
+  suspected change, reproduction, links), a closing summary, or a deployment's outcome (`healthy`, `degraded`,
+  `failed`).
 - `knowledge-lookup` ([DEC-0022](../decisions/DEC-0022.md)): global, not extendable by teams; how to search, explore the graph, read past a
   chunk and cite. Its frontmatter lists its tools (`metadata.adk_additional_tools`: `knowledge_search`,
   `knowledge_graph`, `knowledge_read`, `knowledge_sources`), which ADK's `SkillToolset` makes available once the

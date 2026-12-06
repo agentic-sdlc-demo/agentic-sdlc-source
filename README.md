@@ -6,8 +6,9 @@ and plan them. Event-based agents then implement and review those changes. Every
 person approves, and no agent approves or merges its own work.
 
 **Status:** phases 0 to 4 are done, and phase 5 is live on the development project: the event path,
-implementation and security and quality reviews on ci_workflow_agent. Its exit gate is in progress. Phases 6
-(operations_agent) and 7 (evaluation and hardening) are not started. See the
+implementation and security and quality reviews on ci_workflow_agent. Its exit gate is in progress. Phase 6
+(operations_agent) is in progress: its configuration, team artifacts, webhooks, tools and workflows are built; its
+infrastructure is next. Phase 7 (evaluation and hardening) is not started. See the
 [implementation plan](docs/plans/implementation-plan.md).
 
 ## How it works
@@ -75,7 +76,7 @@ The full picture is in [docs/architecture.md](docs/architecture.md).
 | `a2a_router/` | A2A entry point for Gemini Enterprise | [a2a_router](a2a_router/README.md) |
 | `interactive_agents/user_agent/` | The interactive agent and its workflows | [user_agent](interactive_agents/user_agent/README.md) |
 | `event_based_agents/ci_workflow_agent/` | Implementation and review workflows | [ci_workflow_agent](event_based_agents/ci_workflow_agent/README.md) |
-| `event_based_agents/operations_agent/` | Operations (skeleton) | [operations_agent](event_based_agents/operations_agent/README.md) |
+| `event_based_agents/operations_agent/` | Operations | [operations_agent](event_based_agents/operations_agent/README.md) |
 | `mcp_servers/user_agent_mcp/` | MCP server for user calls | [user_agent_mcp](mcp_servers/user_agent_mcp/README.md) |
 | `mcp_servers/event_agent_mcp/` | MCP server for unattended runs | [event_agent_mcp](mcp_servers/event_agent_mcp/README.md) |
 | `event_gateway/` | Webhooks, requests and the event runner | [event_gateway](event_gateway/README.md) |

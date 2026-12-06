@@ -1,5 +1,12 @@
 ## 2026-12-06
 
+* **Changed**: phase 6 milestone 5 ([DEC-0030](decisions/DEC-0030.md)): [operations_agent](components/operations-agent.md)
+  is built, on its own engine, with six workflows (`alert_triage`, `alert_closed`, `deployment_check`,
+  `deployment_failed`, `job_failure`, `incident_confirm`) and the [Skill Library](components/skill-library.md)'s five
+  operations skills. The event agents' runtime application and headers move to `libs/sdlc_adk`
+  (`sdlc_adk.event_runs`), shared with [ci_workflow_agent](components/ci-workflow-agent.md). The
+  [Configuration Registry](components/configuration-registry.md)'s alert, deployment and job subscriptions may also
+  call `incident_jira`, to comment a new occurrence on a confirmed record's issue.
 * **Changed**: phase 6 milestone 4 ([DEC-0030](decisions/DEC-0030.md)): [event_agent_mcp](components/event-agent-mcp.md)
   serves `ops_read` (logs, metrics, revisions and executions of the team's declared Cloud Run services and jobs) and
   `ops_write` (`incident_record` as a team artifact per fingerprint, `incident_jira` only for a record merged on the

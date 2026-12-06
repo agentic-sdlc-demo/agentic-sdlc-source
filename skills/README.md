@@ -27,6 +27,8 @@ written document (the Elephant-Goldfish Model).
 | `implementation-plan` | user_agent: `plan-<repo>.md` for one target repository from an approved design |
 | `implementation` | ci_workflow_agent: implementing a merged plan with tests through the Code Workspace, and addressing review findings in a revision |
 | `review-security-code`, `review-quality-code` | ci_workflow_agent's reviews of a pull request: findings with a severity (`blocker`, `major`, `minor`, `info`), location, evidence and fix |
+| `ops-alert-triage`, `ops-alert-closed` | operations_agent: diagnosing an opened alert with evidence, and the post-incident summary of a closed one |
+| `ops-deployment-check`, `ops-deployment-failed`, `ops-job-failure` | operations_agent: a new revision against the period before it, and the likely cause of a failed rollout or job execution |
 | `review-structure`, `review-style`, `review-clarity`, `review-design`, `review-readiness`, `review-technical-detail`, `review-simplicity` | The fresh-context reviewers of a document |
 
 The document reviewers are adapted from the Elephant-Goldfish Model's Goldfish reviewers (Apache-2.0); see
