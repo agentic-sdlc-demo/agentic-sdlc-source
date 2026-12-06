@@ -363,6 +363,22 @@ changing it during a run needs the user's explicit confirmation in chat.
   new input of `ci_implement`, so the configuration must be published). Milestone 3 live on development
   (2026-11-30): event_agent_mcp and the event gateway `2542354c92f9` (0 added, 3 changed), both engines redeployed.
   To check: a revision with the findings as feedback, then one without feedback once the reviews have recorded theirs.
+- **Exit gate met on development (2026-12-06)**, DEC-0018's gate as [DEC-0029](../../spec/decisions/DEC-0029.md)
+  amended it (no GitHub machine user; the system connection is the user's token). Evidence:
+  - The feature branch, the merge and the implementation: F-20261204 (control `sdlc-control#18`, merged by a person)
+    implemented as `app-source#8` with a passing build.
+  - The reviews: on `app-source#12`, a seeded hard-coded password found as a blocker by the security review (Jira
+    TAS-47) and by the quality review (TAS-48), each with its `records/` file.
+  - Feedback and findings: a revision with feedback in chat (`app-source#11`, with DEC-0027's lock step) and one from
+    Gemini Enterprise without feedback that addressed the 4 recorded findings (`app-source#12`, commit `1e22bf49`);
+    the reviews followed each new commit, and the quality review updated TAS-48 instead of raising a second task.
+  - Status and isolation: `run_status` reported the Gemini Enterprise request with its links; the implementation
+    run's state held only the event's facts, `control_id`, `repo`, `revision` and the feedback.
+  - Once only: a second simulation of the same commit was a duplicate (event gateway `24bcd13fb2d3`).
+  - Refusals: implementing an unmerged feature (`sdlc-control#19`, `not_merged`) and a repository outside the user's
+    teams (`constraint_denied`) refused in chat; the gateway refused a request without a token and one with another
+    audience (401); a valid undeclared caller's 403, a push to `main` and `APPROVE` are covered by the tests.
+  - Found on the way: the system token needs Pull requests: write (a review got 403 without it).
 - 5a milestones:
   1. Configuration (`subscriptions.yaml`, `system.yaml`, `workspace` on repositories, machine users) and the control
      repository logic moved into `libs/`.
