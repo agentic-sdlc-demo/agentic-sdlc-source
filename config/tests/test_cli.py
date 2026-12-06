@@ -294,6 +294,11 @@ def test_missing_environment_warns_but_validates(config_dir, capsys):
         ),
         (
             "subscriptions.yaml",
+            lambda d: d["subscriptions"]["ops_deployment_check"]["limits"].update({"minutes": 15}),
+            "ops_deployment_check: delay_minutes and limits.minutes are together at most 25",
+        ),
+        (
+            "subscriptions.yaml",
             lambda d: d["subscriptions"]["ci_implement"].pop("filters"),
             "ci_implement: filters.repository: which of the team's repositories the event comes from",
         ),

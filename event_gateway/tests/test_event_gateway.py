@@ -27,6 +27,8 @@ from event_gateway import SERVICE, create_app, create_gateway, run_job
 NOW = 1_800_000_000
 SECRET = "webhook-secret-never-logged"
 PAT = "system-pat-never-logged"
+CLOUD_SECRET = "monitoring-password-never-logged"
+PROJECT = "proj-dev"
 PUBLIC_URL = "https://gateway.example.test"
 INVOKER = "event-gateway@proj.iam.gserviceaccount.com"
 UI = "sdlc-ui@proj.iam.gserviceaccount.com"
@@ -81,8 +83,21 @@ CONFIG = {
                 {"provider": "github", "repo": "org/ledger", "default_branch": "main"},
                 {"provider": "github", "repo": "org/docs", "default_branch": "main"},
             ],
+            "google_cloud": [
+                {
+                    "project": PROJECT,
+                    "region": "europe-west3",
+                    "services": ["payments-api"],
+                    "jobs": ["payments-settle"],
+                    "source_repo": "org/payments",
+                }
+            ],
         },
-        "risk": {"control_repo": {"provider": "github", "repo": "org/risk-sdlc-control"}, "repositories": []},
+        "risk": {
+            "control_repo": {"provider": "github", "repo": "org/risk-sdlc-control"},
+            "repositories": [],
+            "google_cloud": [{"project": PROJECT, "region": "europe-west3", "services": ["risk-api"], "jobs": []}],
+        },
     },
     "subscriptions": {
         "ci_implement": {
@@ -103,6 +118,47 @@ CONFIG = {
         },
         "ci_security_review": {**REVIEW, "workflow": "security_review"},
         "ci_quality_review": {**REVIEW, "workflow": "quality_review"},
+        # DEC-0030: operations_agent
+        "ops_alert_triage": {
+            "agent": "operations_agent",
+            "workflow": "alert_triage",
+            "enabled": True,
+            "event": {"provider": "google_cloud", "type": "alert", "action": "opened"},
+            "writes": ["incident_record"],
+            "limits": {"minutes": 10},
+        },
+        "ops_deployment_check": {
+            "agent": "operations_agent",
+            "workflow": "deployment_check",
+            "enabled": True,
+            "event": {"provider": "google_cloud", "type": "deployment", "action": "ready"},
+            "delay_minutes": 15,
+            "writes": ["incident_record", "commit_comment"],
+            "limits": {"minutes": 10},
+        },
+        "ops_job_failure": {
+            "agent": "operations_agent",
+            "workflow": "job_failure",
+            "enabled": True,
+            "event": {"provider": "google_cloud", "type": "job_execution", "action": "failed"},
+            "writes": ["incident_record"],
+            "limits": {"minutes": 10},
+        },
+        "ops_confirm": {
+            "agent": "operations_agent",
+            "workflow": "incident_confirm",
+            "enabled": True,
+            "event": {"provider": "github", "type": "pull_request", "action": "closed"},
+            "filters": {
+                "repository": "control_repo",
+                "merged": True,
+                "base_branch": "^main$",
+                "head_branch": "^agentic-sdlc/(?P<kind>incident|bug)/(?P<fingerprint>[a-z0-9-]{1,80})$",
+            },
+            "requesters": ["user_agent"],
+            "writes": ["incident_jira", "incident_record", "pull_request_comment"],
+            "limits": {"minutes": 10},
+        },
     },
 }
 
@@ -155,6 +211,10 @@ class FakeQueue:
 class FakeRunner:
     def __init__(self):
         self.jobs, self.result, self.status = [], {}, "done"
+        self.agents = {"ci_workflow_agent", "operations_agent"}
+
+    def has_agent(self, agent):
+        return agent in self.agents
 
     async def run(self, job):
         self.jobs.append(job)
@@ -168,6 +228,21 @@ class FakeGitHub:
         (CONTROL, 5): {"state": "closed", "merged": True, "by": "grace", "head": FEATURE, "base": "main"},
         (CONTROL, 6): {"state": "closed", "merged": True, "by": "sdlc-bot", "head": FEATURE, "base": "main"},
         (CONTROL, 7): {"state": "open", "merged": False, "head": FEATURE, "base": "main"},
+        (CONTROL, 31): {
+            "state": "closed",
+            "merged": True,
+            "by": "grace",
+            "head": "agentic-sdlc/bug/fp-5xx",
+            "base": "main",
+        },
+        (CONTROL, 32): {
+            "state": "closed",
+            "merged": True,
+            "by": "sdlc-bot",
+            "head": "agentic-sdlc/bug/fp-x",
+            "base": "main",
+        },
+        (CONTROL, 33): {"state": "open", "merged": False, "head": "agentic-sdlc/incident/fp-y", "base": "main"},
         ("org/payments", 11): {"state": "open", "merged": False, "head": FEATURE, "base": "main"},
         ("org/payments", 12): {"state": "closed", "merged": False, "head": "fix/x", "base": "main"},
     }
@@ -213,9 +288,13 @@ def env(tmp_path):
         events_dir=tmp_path / "events",
         runner_job="projects/p/locations/r/jobs/sdlc-test-event-runner",
         max_runs_per_team=3,
-        agent_url="https://agent.example.test/v1/engine",
+        agent_urls={"ci_workflow_agent": "https://agent.example.test/v1/engine"},
         config_refresh_seconds=0,
-        secrets={"WEBHOOK_SECRET_GITHUB": SECRET, "SYSTEM_TOKEN_GITHUB": PAT},
+        secrets={
+            "WEBHOOK_SECRET_GITHUB": SECRET,
+            "SYSTEM_TOKEN_GITHUB": PAT,
+            "WEBHOOK_SECRET_GOOGLE_CLOUD": CLOUD_SECRET,
+        },
     )
     queue, runner, github = FakeQueue(), FakeRunner(), FakeGitHub()
     gateway = create_gateway(
@@ -585,7 +664,7 @@ def task_of(response) -> dict:
 def test_the_requests_card_is_public_and_only_a_requester_for_a_user_gets_in(env, caplog):
     client, queue, *_ = env
     card = client.get("/a2a/.well-known/agent-card.json").json()
-    assert {s["id"] for s in card["skills"]} == {"implement", "review"}
+    assert {s["id"] for s in card["skills"]} == {"implement", "review", "confirm"}
     with caplog.at_level(logging.INFO, logger=AUDIT_LOGGER):
         assert ask(client, headers={"A2A-Version": "1.0"}, skill="review").status_code == 401
         assert ask(client, headers=as_user(), skill="review").status_code == 403  # sdlc_ui is not a requester
@@ -655,3 +734,163 @@ def test_a_requested_review_is_followed_until_its_runs_end_and_only_by_its_reque
     assert data["jira"] == "PAY-60" and data["status"] == "done"
     other = a2a(client, "GetTask", {"id": task["id"]}, as_user("grace@example.test", caller=AGENT))
     assert "error" in other.json()  # another user's task is not found
+
+
+# Google Cloud events (DEC-0030) ---------------------------------------------------------------------------------
+
+
+def incident(kind="alert", state="open", action=None, service="payments-api", job=None, revision=None, execution=None,
+             incident_id="0.abc", project=PROJECT, location="europe-west3"):  # fmt: skip
+    labels = {"project_id": project, "location": location}
+    if service:
+        labels["service_name"] = service
+    if job:
+        labels["job_name"] = job
+    if revision:
+        labels["revision_name"] = revision
+    if execution:
+        labels["execution_name"] = execution
+    policy_labels = {"sdlc_event": kind, **({"sdlc_action": action} if action else {})}
+    return {
+        "version": "1.2",
+        "incident": {
+            "incident_id": incident_id,
+            "scoping_project_id": project,
+            "state": state,
+            "started_at": 1_800_000_000,
+            "summary": "the request body of the failing call",
+            "policy_name": "sdlc-dev 5xx ratio",
+            "condition_name": "5xx above 5%",
+            "resource": {"type": "cloud_run_revision", "labels": labels},
+            "policy_user_labels": policy_labels,
+        },
+    }
+
+
+def cloud(client, payload, password=CLOUD_SECRET):
+    import base64
+
+    auth = "Basic " + base64.b64encode(f"monitoring:{password}".encode()).decode()
+    return client.post("/webhooks/google_cloud", json=payload, headers={"Authorization": auth})
+
+
+def test_a_google_cloud_delivery_without_the_secret_is_refused(env, caplog):
+    client, queue, *_ = env
+    with caplog.at_level(logging.INFO, logger=AUDIT_LOGGER):
+        assert cloud(client, incident(), password="wrong").status_code == 401
+        assert client.post("/webhooks/google_cloud", json=incident()).status_code == 401
+    assert not queue.tasks
+    logged = " ".join(json.dumps(r.__dict__, default=str) for r in caplog.records)
+    assert "bad_credentials" in logged and CLOUD_SECRET not in logged
+
+
+def test_an_alert_starts_its_teams_triage_once_and_its_close_nothing_undeclared(env, caplog):
+    client, queue, *_ = env
+    with caplog.at_level(logging.INFO, logger=AUDIT_LOGGER):
+        first = cloud(client, incident())
+        again = cloud(client, incident())  # Monitoring redelivers
+    assert first.status_code == 202 and first.json()["runs"] == 1
+    assert again.json().get("duplicate") is True
+    (job,) = queue.jobs("ops_alert_triage")
+    assert job["team"] == "payments" and job["agent"] == "operations_agent" and job["minutes"] == 10
+    assert job["inputs"]["service"] == "payments-api" and job["inputs"]["incident_id"] == "0.abc"
+    assert job["event"]["subject"] == f"{PROJECT}/service/payments-api/incident/0.abc"
+    assert "not_before" not in job
+    logged = " ".join(json.dumps(r.__dict__, default=str) for r in caplog.records)
+    assert "request body of the failing call" not in logged  # the summary is not kept
+    # Closing it matches no subscription here (ops_alert_closed is not declared in this test's configuration).
+    assert cloud(client, incident(state="closed")).json() == {"matched": 0}
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        incident(service="risk-api"),  # risk is not a team the system identity acts for
+        incident(service="unknown-api"),
+        incident(project="other-project"),
+        incident(location="us-central1"),
+        {**incident(), "incident": {**incident()["incident"], "policy_user_labels": {}}},  # not a platform policy
+        incident(kind="deployment", action="deleted", revision="payments-api-00002-abc"),
+        {"no": "incident"},
+    ],
+)
+def test_an_incident_the_platform_does_not_declare_is_acknowledged_and_ignored(env, payload):
+    client, queue, *_ = env
+    response = cloud(client, payload)
+    assert response.status_code == 202 and response.json() == {"matched": 0} and not queue.tasks
+
+
+def test_a_ready_revision_waits_its_delay_and_a_failed_job_runs_at_once(env, monkeypatch):
+    client, queue, runner, gateway, _ = env
+    ready = incident(kind="deployment", action="ready", revision="payments-api-00007-xyz", incident_id="0.r1")
+    assert cloud(client, ready).json()["runs"] == 1
+    # Another incident for the same revision is the same delivery: it starts nothing more.
+    again = incident(kind="deployment", action="ready", revision="payments-api-00007-xyz", incident_id="0.r2")
+    assert cloud(client, again).json().get("duplicate") is True and len(queue.jobs("ops_deployment_check")) == 1
+    (job,) = queue.jobs("ops_deployment_check")
+    assert job["inputs"]["revision"] == "payments-api-00007-xyz"
+    assert job["event"]["subject"] == f"{PROJECT}/service/payments-api/revision/payments-api-00007-xyz"
+    assert 14 * 60 < job["not_before"] - __import__("time").time() <= 15 * 60
+
+    slept = []
+
+    async def sleep(seconds):
+        slept.append(seconds)
+
+    monkeypatch.setattr("event_gateway.asyncio.sleep", sleep)
+    assert asyncio.run(gateway.start(job))["status"] == "done"
+    assert len(slept) == 1 and 14 * 60 < slept[0] <= 15 * 60 and runner.jobs == [job]
+
+    failed = incident(kind="job_execution", action="failed", service=None, job="payments-settle",
+                      execution="payments-settle-8k2p")  # fmt: skip
+    assert cloud(client, failed).json()["runs"] == 1
+    (run,) = queue.jobs("ops_job_failure")
+    assert run["inputs"]["job"] == "payments-settle" and run["inputs"]["execution"] == "payments-settle-8k2p"
+    asyncio.run(gateway.start(run))
+    assert len(slept) == 1
+
+
+def test_a_run_of_an_agent_without_an_engine_is_skipped(env, caplog):
+    client, queue, runner, gateway, _ = env
+    runner.agents = {"ci_workflow_agent"}
+    cloud(client, incident())
+    (job,) = queue.jobs("ops_alert_triage")
+    with caplog.at_level(logging.INFO, logger=AUDIT_LOGGER):
+        assert asyncio.run(gateway.start(job)) == {"status": "skipped"}
+    assert not runner.jobs and "no_engine" in " ".join(str(getattr(r, "reason", "")) for r in caplog.records)
+
+
+def test_each_agent_runs_on_its_own_engine():
+    from event_gateway.settings import agent_urls
+
+    urls = agent_urls("operations_agent=https://ops.example.test/e/2/", "https://ci.example.test/e/1")
+    assert urls == {
+        "operations_agent": "https://ops.example.test/e/2",
+        "ci_workflow_agent": "https://ci.example.test/e/1",
+    }
+    with pytest.raises(SystemExit):
+        agent_urls("nobody=https://x.test")
+    with pytest.raises(SystemExit):
+        agent_urls("operations_agent")
+    runner = Runner(urls, DirStore.__new__(DirStore), None)
+    assert runner._url({"agent": "operations_agent"}) == "https://ops.example.test/e/2"
+    assert runner._url({"agent": "ci_workflow_agent"}) == "https://ci.example.test/e/1"
+    assert Runner("https://ci.example.test/e/1", None, None).agent_urls == {
+        "ci_workflow_agent": "https://ci.example.test/e/1"
+    }
+
+
+def test_a_merged_record_is_confirmed_by_its_webhook_or_a_request_once(env):
+    client, queue, *_ = env
+    task = task_of(ask(client, skill="confirm", repository=CONTROL, number=31))
+    assert task["status"]["state"] == "TASK_STATE_WORKING"
+    (job,) = queue.jobs("ops_confirm")
+    assert job["agent"] == "operations_agent" and job["workflow"] == "incident_confirm"
+    assert job["inputs"] == {"kind": "bug", "fingerprint": "fp-5xx"}
+    # The merge's webhook for the same pull request starts nothing more.
+    payload = pr_event(head="agentic-sdlc/bug/fp-5xx", number=31)
+    assert post(client, payload, delivery="d-31").json()["runs"] == 1 and len(queue.jobs("ops_confirm")) == 1
+    for number, code in ((32, "not_approved"), (33, "not_closed")):
+        refused = task_of(ask(client, skill="confirm", repository=CONTROL, number=number))
+        assert refused["status"]["state"] == "TASK_STATE_REJECTED"
+        assert refused["status"]["message"]["parts"][0]["text"].startswith(f"{code}:")

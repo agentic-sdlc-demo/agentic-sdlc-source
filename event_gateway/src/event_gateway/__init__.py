@@ -5,6 +5,10 @@ FR-IDN-004, NFR-OBS-003, DEC-0015).
   before its body is read further. A verified delivery is matched against the subscriptions of the active
   configuration (only the system identity's teams); a match claims the delivery (create-if-absent, so a redelivery
   starts nothing) and queues one task per matched subscription; the answer is immediate.
+- `POST /webhooks/google_cloud` (DEC-0030): public. Cloud Monitoring's webhook channel proves itself with basic
+  authentication, whose password is `WEBHOOK_SECRET_GOOGLE_CLOUD`; the incident becomes a `google_cloud` event for
+  the team that declares its service or job (triage.cloud_event), then takes the GitHub webhook's path. A
+  subscription's `delay_minutes` makes the event runner wait before it calls the agent.
 - `GET /simulate` and `POST /simulate` (FR-TRIG-006, DEC-0016): sdlc_ui only, for a member of a team the
   environment allows to simulate. The pull request's facts are read from the provider, and the event then takes the
   same path as a verified webhook, marked `simulated` with the user who sent it (simulate.py).
@@ -13,7 +17,8 @@ FR-IDN-004, NFR-OBS-003, DEC-0015).
   to its end (runs.py). When an implementation run opened or revised a pull request, the reviews of its new commit
   follow, as the webhook will start them (DEC-0018). At most `MAX_RUNS_PER_TEAM` runs of a team are in progress.
 - `/a2a` (DEC-0018): A2A 1.0 JSON-RPC for runs a declared requester (user_agent) asks for one of its users: the
-  implementation of a merged feature, or the reviews of an open pull request (requests.py). The agent card is at
+  implementation of a merged feature, the reviews of an open pull request, or the Jira issue of an incident or bug
+  record merged on the control repository (requests.py). The agent card is at
   `/a2a/.well-known/agent-card.json`.
 
 Every run is named by its event's facts (triage.run_name) and claimed once, so a webhook, a simulation and a request
@@ -50,7 +55,18 @@ from event_gateway.settings import Settings
 from event_gateway.simulate import Refused, build_event, delivery_id, options, simulating_user, why_not
 from event_gateway.simulate import allowed_teams as simulation_teams
 from event_gateway.store import DirStore, EventStore, GcsStore
-from event_gateway.triage import GITHUB, Event, Match, github_event, matches, run_name, verify_github
+from event_gateway.triage import (
+    GITHUB,
+    GOOGLE_CLOUD,
+    Event,
+    Match,
+    cloud_event,
+    github_event,
+    matches,
+    run_name,
+    verify_basic,
+    verify_github,
+)
 
 REVIEW_WORKFLOWS = ("security_review", "quality_review")
 STALE_SECONDS = 100 * 60  # an execution and its retries end well within this
@@ -116,6 +132,38 @@ class Gateway:
             return JSONResponse({"matched": 0}, 202)
         return await self.dispatch(event, found, bundle, fields)
 
+    async def google_cloud(self, request: Request) -> JSONResponse:
+        """A Cloud Monitoring incident (DEC-0030). Anything that is not a declared operations event is acknowledged
+        and ignored, so Monitoring does not retry it."""
+        fields: dict[str, Any] = {"provider": GOOGLE_CLOUD}
+        body = await request.body()
+        if len(body) > self.settings.max_body_bytes:
+            audit("event.rejected", reason="too_large", **fields)
+            return JSONResponse({"error": "too_large"}, 413)
+        if not verify_basic(self.settings.webhook_secret(GOOGLE_CLOUD), request.headers.get("authorization")):
+            audit("event.rejected", reason="bad_credentials", **fields)
+            return JSONResponse({"error": "unauthorized"}, 401)
+        try:
+            payload = await request.json()
+        except ValueError:
+            audit("event.rejected", reason="not_json", **fields)
+            return JSONResponse({"error": "bad_request"}, 400)
+        event = cloud_event(payload if isinstance(payload, dict) else {})
+        if event is None:
+            audit("event.ignored", reason="not_declared", **fields)
+            return JSONResponse({"matched": 0}, 202)
+        fields |= event.metadata()
+        try:
+            bundle = await self.config.acurrent()
+        except ConfigUnavailable:
+            audit("event.rejected", reason="config_unavailable", **fields)
+            return JSONResponse({"error": "unavailable"}, 503)  # Monitoring retries a failed delivery
+        found = matches(bundle.config, event)
+        if not found:
+            audit("event.ignored", config_version=bundle.version, **fields)
+            return JSONResponse({"matched": 0}, 202)
+        return await self.dispatch(event, found, bundle, fields)
+
     async def dispatch(
         self, event: Event, found: list[Match], bundle, fields: dict[str, Any], extra: dict[str, Any] | None = None
     ) -> JSONResponse:
@@ -152,6 +200,11 @@ class Gateway:
                 "inputs": dict(match.inputs),
                 "minutes": (match.subscription.get("limits") or {}).get("minutes", 25),
                 "run_id": run,
+                **(
+                    {"not_before": time.time() + 60 * int(match.subscription["delay_minutes"])}
+                    if match.subscription.get("delay_minutes")
+                    else {}
+                ),
                 "event": {**event.metadata(), "actor": event.actor, "received": received, **(extra or {})},
                 "config_version": bundle.version,
             }
@@ -284,7 +337,7 @@ class Gateway:
             )
         except Refused as exc:
             raise a2a.Refused(exc.code, exc.message) from None
-        if skill == "implement" and event.actor.lower() in _system_accounts(config, team):
+        if skill in ("implement", "confirm") and event.actor.lower() in _system_accounts(config, team):
             raise a2a.Refused("not_approved", f"{event.subject} was merged by a system account, not a person")
         found = [m for m in matches(config, event) if m.subscription_id in subs and m.team == team]
         if not found:
@@ -390,6 +443,13 @@ class Gateway:
         if not sub or not sub.get("enabled", True) or job.get("team") not in teams:
             audit("run.skipped", reason="no_longer_declared", config_version=bundle.version, **fields)
             return {"status": "skipped"}
+        if not self.runner.has_agent(str(job.get("agent") or "")):
+            audit("run.skipped", reason="no_engine", agent=job.get("agent"), **fields)
+            return {"status": "skipped"}
+        wait = float(job.get("not_before") or 0) - time.time()
+        if wait > 0:  # delay_minutes (DEC-0030): a retried execution waits only for what is left
+            audit("run.waiting", seconds=int(wait), **fields)
+            await asyncio.sleep(wait)
         audit("run.started", agent=job.get("agent"), workflow=job.get("workflow"), **fields)
         result = await self.runner.run(job)  # an exception fails the execution, and the job retries it
         audit("run.finished", status=result["status"], events=result["events"], **fields)
@@ -458,7 +518,7 @@ def create_gateway(settings: Settings, **overrides) -> Gateway:
     )
     credentials = Credentials()
     runner = overrides.pop("runner", None) or Runner(
-        settings.agent_url, store, credentials if settings.agent_auth == "google" else None
+        settings.agent_urls, store, credentials if settings.agent_auth == "google" else None
     )
     queue = overrides.pop("queue", None) or (
         None if settings.tasks_mode == "inline" else JobQueue(settings.runner_job, store, credentials)
@@ -504,6 +564,7 @@ def create_app(settings: Settings | None = None, gateway: Gateway | None = None)
     )
     routes = health_routes(SERVICE) + [
         Route("/webhooks/github", gateway.github, methods=["POST"]),
+        Route("/webhooks/google_cloud", gateway.google_cloud, methods=["POST"]),
         Route("/simulate", gateway.simulation_options, methods=["GET"]),
         Route("/simulate", gateway.simulate, methods=["POST"]),
         *create_agent_card_routes(card, card_url=f"{a2a.PATH}/.well-known/agent-card.json"),

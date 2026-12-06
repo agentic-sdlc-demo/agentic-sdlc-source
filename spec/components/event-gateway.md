@@ -99,3 +99,13 @@ notes on a tag, triage a new defect. This component turns schedules and events i
   that could not start is not claimed.
 - [DEC-0021](../decisions/DEC-0021.md): a request may add `revision` (a token) to an implementation; it
   names the run with the other facts. A run's result keeps the revision's `findings`.
+- [DEC-0030](../decisions/DEC-0030.md) milestone 3: `POST /webhooks/google_cloud` takes Cloud Monitoring incidents
+  from a webhook channel with basic authentication (`WEBHOOK_SECRET_GOOGLE_CLOUD` as the password) and turns each
+  into a `google_cloud` event (`alert`, `deployment` or `job_execution` from the policy's `sdlc_event` label, the
+  action from `sdlc_action` or the incident's state) for the system identity's team whose `systems.google_cloud`
+  declares the service or job; anything else is acknowledged and ignored. Its runs are named by the incident and
+  state, the revision or the execution, and get the project, service or job, revision or execution and incident as
+  inputs; the incident's summary is not kept. A subscription's `delay_minutes` sets the run's `not_before`, and the
+  event runner waits until then. Each agent runs on its own engine (`AGENT_URLS`; `AGENT_URL` stays
+  ci_workflow_agent's), and a run of an agent without one is skipped. `/a2a` takes `confirm` for an incident or bug
+  record's pull request merged on the control repository by a person (`ops_confirm`).

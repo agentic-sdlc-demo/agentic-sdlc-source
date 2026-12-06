@@ -1,5 +1,11 @@
 ## 2026-12-06
 
+* **Changed**: [Event Gateway](components/event-gateway.md), phase 6 milestone 3
+  ([DEC-0030](decisions/DEC-0030.md)): `/webhooks/google_cloud` with basic authentication turns Cloud Monitoring
+  incidents into `google_cloud` events for the team declaring the service or job; runs named by the incident, the
+  revision or the execution; `delay_minutes` waited out by the event runner (with the run's minutes at most 25, checked
+  by the [Configuration Registry](components/configuration-registry.md)); `AGENT_URLS`, one engine per agent; `confirm`
+  on `/a2a` for a record merged on the control repository.
 * **Changed**: phase 6 milestone 2 ([DEC-0030](decisions/DEC-0030.md)), team artifacts: the
   [Artifact Store](components/artifact-store.md) keeps them under `artifacts/teams/<team>/` for 30 days (the
   library `libs/sdlc_artifacts`); [user_agent_mcp](components/user-agent-mcp.md) lists them for the team's members

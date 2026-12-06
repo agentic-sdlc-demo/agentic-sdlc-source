@@ -4,11 +4,13 @@ a merged feature or to review a pull request.
 - **Who.** A declared caller of a surface some subscription lists in `requesters`, proved by its Google ID token,
   forwarding the user (DEC-0010). The session's origin surface (`X-SDLC-Origin-Surface`) is audited, and refused when
   it is not a declared user surface. Anything else gets 401 or 403 before the SDK sees the request.
-- **What.** The message's data part: `{"skill": "implement" | "review", "repository": "<owner>/<repo>",
+- **What.** The message's data part: `{"skill": "implement" | "review" | "confirm", "repository": "<owner>/<repo>",
   "number": <pull request>, "repo": "<target>", "feedback": "...", "revision": "<token>" (the last three
   implement only; `revision` asks for a revision that addresses the open review findings, DEC-0021)}`. The user must
   be a member of a team the system identity acts for whose repository it is. The gateway reads the pull request from
-  GitHub itself: `implement` needs the feature's pull request merged, `review` an open one.
+  GitHub itself: `implement` needs the feature's pull request merged, `review` an open one, `confirm` an incident or
+  bug record's pull request merged on the control repository (DEC-0030); a merge by a system account approves
+  neither.
 - **Then, as a webhook.** The event is built from those facts and triaged; each matching subscription that lists the
   caller's surface becomes runs named by the facts (triage.run_name), so asking twice starts nothing new.
 - **The task.** One A2A task per request, under `events/a2a/<user>/`, found only by its requester. Its state follows
@@ -57,8 +59,12 @@ if TYPE_CHECKING:
 PATH = "/a2a"
 ORIGIN_HEADER = "x-sdlc-origin-surface"
 IDENTITY, ORIGIN = "sdlc.identity", "sdlc.origin"
-SKILLS = {"implement": ("implement",), "review": ("security_review", "quality_review")}
-ACTIONS = {"implement": "closed", "review": "opened"}
+SKILLS = {
+    "implement": ("implement",),
+    "review": ("security_review", "quality_review"),
+    "confirm": ("incident_confirm",),  # DEC-0030
+}
+ACTIONS = {"implement": "closed", "review": "opened", "confirm": "closed"}
 ID = re.compile(r"^[A-Za-z0-9._:-]{1,200}$")
 MAX_FEEDBACK = 4_000
 DONE = {"done", "revised"}
@@ -157,6 +163,13 @@ def agent_card(public_url: str) -> AgentCard:
             description="ci_workflow_agent's security and quality reviews of an open pull request in the team's "
             "repositories: a comment-only review and a Jira task for serious findings.",
             tags=["sdlc"],
+        ),
+        AgentSkill(
+            id="confirm",
+            name="Raise a confirmed incident or bug in Jira",
+            description="operations_agent creates the one Jira issue of an incident or bug record whose pull request a "
+            "person merged into main on the team's control repository, after a team member confirmed it (DEC-0030).",
+            tags=["sdlc", "operations"],
         ),
     ]
     return AgentCard(

@@ -98,7 +98,7 @@ File: `config/subscriptions.yaml`. Schema: [`config/schemas/subscriptions.schema
 | `subscriptions.<id>.limits.file_reads` | integer (1..200) |  |  |
 | `subscriptions.<id>.enabled` | boolean |  | Default true; false keeps the subscription declared but matches nothing. |
 | `subscriptions.<id>.requesters` | list of string (pattern `^[a-z][a-z0-9_-]*$`) |  | The surfaces whose declared callers may request this run over A2A for a member of the team (DEC-0018); none: only events start it. |
-| `subscriptions.<id>.delay_minutes` | integer (1..20) |  | Only for google_cloud events: the event runner waits this long before calling the agent, so a health check sees traffic after a rollout (DEC-0030). |
+| `subscriptions.<id>.delay_minutes` | integer (1..20) |  | Only for google_cloud events: the event runner waits this long before calling the agent, so a health check sees traffic after a rollout (DEC-0030). With limits.minutes at most 25 together (an execution lasts 30). |
 | `subscriptions.<id>.inputs` | list of `"repo"` \| `"feedback"` \| `"revision"` |  | What a request may add to the event's facts: one target repository (repo), the user's feedback on an open pull request (feedback), or a revision's own token (revision); either makes the run a revision (DEC-0021). |
 
 ## identity

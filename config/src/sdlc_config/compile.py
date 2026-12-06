@@ -583,6 +583,9 @@ def _check_system(config: dict, problems: list[str], warnings: list[str], env: s
                 )
             if sub.get("requesters"):
                 problems.append(f"{at}: requesters: a google_cloud event cannot be requested")
+            minutes = (sub.get("limits") or {}).get("minutes", 25)
+            if sub.get("delay_minutes", 0) + minutes > 25:  # the event runner's execution lasts at most 30 minutes
+                problems.append(f"{at}: delay_minutes and limits.minutes are together at most 25")
         else:
             if "repository" not in filters:
                 problems.append(f"{at}: filters.repository: which of the team's repositories the event comes from")

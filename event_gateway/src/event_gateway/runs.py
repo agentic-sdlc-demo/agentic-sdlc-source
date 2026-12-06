@@ -35,7 +35,7 @@ def record_of(run: str) -> str:
 
 
 RESULT_KEYS = ("status", "code", "reason", "repo", "number", "analysis", "pull_request", "review", "counts", "jira",
-               "jira_note", "summary", "findings")  # fmt: skip
+               "jira_note", "summary", "findings", "record", "issue")  # fmt: skip
 
 
 def result_of(output: Any) -> dict[str, Any]:
@@ -107,11 +107,25 @@ class InlineQueue:
 
 
 class Runner:
-    """Starts and follows one run of an event agent's workflow on Agent Runtime."""
+    """Starts and follows one run of an event agent's workflow on Agent Runtime: each agent on its own engine
+    (`AGENT_URLS`, DEC-0030), the run's agent named by its subscription."""
 
-    def __init__(self, agent_url: str, store: EventStore, credentials: Credentials | None, client=None) -> None:
-        self.agent_url, self.store, self.credentials = agent_url, store, credentials
+    def __init__(
+        self, agent_urls: Mapping[str, str] | str, store: EventStore, credentials: Credentials | None, client=None
+    ) -> None:
+        if isinstance(agent_urls, str):  # one engine: ci_workflow_agent's (before DEC-0030)
+            agent_urls = {"ci_workflow_agent": agent_urls}
+        self.agent_urls, self.store, self.credentials = dict(agent_urls), store, credentials
         self.client = client or httpx.AsyncClient(timeout=httpx.Timeout(30, read=600))
+
+    def has_agent(self, agent: str) -> bool:
+        return bool(self.agent_urls.get(agent))
+
+    def _url(self, job: Mapping[str, Any]) -> str:
+        url = self.agent_urls.get(str(job.get("agent") or "ci_workflow_agent"))
+        if not url:
+            raise RuntimeError(f"no engine for {job.get('agent')!r}")
+        return url
 
     async def _headers(self) -> dict[str, str]:
         headers = {"Content-Type": "application/json"}
@@ -119,9 +133,9 @@ class Runner:
             headers["Authorization"] = f"Bearer {await self.credentials.token()}"
         return headers
 
-    async def _query(self, method: str, payload: Mapping[str, Any]) -> Any:
+    async def _query(self, url: str, method: str, payload: Mapping[str, Any]) -> Any:
         response = await self.client.post(
-            f"{self.agent_url}:query", json={"class_method": method, "input": payload}, headers=await self._headers()
+            f"{url}:query", json={"class_method": method, "input": payload}, headers=await self._headers()
         )
         response.raise_for_status()
         return response.json().get("output")
@@ -140,7 +154,7 @@ class Runner:
             "sdlc_inputs": job["inputs"],
             "sdlc_workflow": job["workflow"],
         }
-        created = await self._query("async_create_session", {"user_id": SYSTEM_USER, "state": state})
+        created = await self._query(self._url(job), "async_create_session", {"user_id": SYSTEM_USER, "state": state})
         session_id = str((created or {}).get("id") or "")
         if not session_id:
             raise RuntimeError("the agent runtime returned no session")
@@ -158,7 +172,7 @@ class Runner:
         events, errors, output = 0, 0, None
         async with self.client.stream(
             "POST",
-            f"{self.agent_url}:streamQuery?alt=sse",
+            f"{self._url(job)}:streamQuery?alt=sse",
             json={"class_method": "async_stream_query", "input": payload},
             headers=await self._headers(),
         ) as response:

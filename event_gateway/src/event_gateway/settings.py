@@ -21,6 +21,24 @@ def secret_variable(provider: str) -> str:
     return "WEBHOOK_SECRET_" + re.sub(r"[^A-Za-z0-9]", "_", provider).upper()
 
 
+AGENTS = ("ci_workflow_agent", "operations_agent")
+
+
+def agent_urls(value: str, single: str = "") -> dict[str, str]:
+    """`AGENT_URLS`: `<agent>=<engine URL>` pairs separated by commas (DEC-0030). `AGENT_URL`, the one engine before,
+    is ci_workflow_agent's when AGENT_URLS does not name it."""
+    found: dict[str, str] = {}
+    for pair in (p.strip() for p in value.split(",") if p.strip()):
+        agent, sep, url = pair.partition("=")
+        agent, url = agent.strip(), url.strip().rstrip("/")
+        if not sep or agent not in AGENTS or not url.startswith(("https://", "http://")):
+            raise SystemExit(f"AGENT_URLS: {pair!r} is not <agent>=<engine URL> with an agent of {', '.join(AGENTS)}")
+        found[agent] = url
+    if single and "ci_workflow_agent" not in found:
+        found["ci_workflow_agent"] = single.rstrip("/")
+    return found
+
+
 @dataclass(frozen=True)
 class Settings:
     env: str
@@ -34,8 +52,9 @@ class Settings:
     tasks_mode: str = "job"
     runner_job: str = ""
     max_runs_per_team: int = 5
-    # The event agents' Agent Runtime engine: https://<region>-aiplatform.googleapis.com/v1/projects/.../reasoningEngines/<id>
-    agent_url: str = ""
+    # Each event agent's Agent Runtime engine (DEC-0030), by agent:
+    # https://<region>-aiplatform.googleapis.com/v1/projects/.../reasoningEngines/<id>
+    agent_urls: Mapping[str, str] = field(default_factory=dict)
     agent_auth: str = "google"  # or none, in the local environment only
     config_refresh_seconds: float = 30.0
     max_body_bytes: int = 1_000_000
@@ -52,7 +71,9 @@ class Settings:
     def from_env(cls, environ: Mapping[str, str] | None = None) -> "Settings":
         e = os.environ if environ is None else environ
         env = e.get("SDLC_ENV", LOCAL)
-        missing = [k for k in ("CONFIG_SOURCE", "PUBLIC_URL", "AGENT_URL") if not e.get(k)]
+        missing = [k for k in ("CONFIG_SOURCE", "PUBLIC_URL") if not e.get(k)]
+        if not e.get("AGENT_URLS") and not e.get("AGENT_URL"):
+            missing.append("AGENT_URLS (or AGENT_URL)")
         if missing:
             raise SystemExit(f"{', '.join(missing)} must be set (fail closed)")
         if not e.get("EVENTS_BUCKET") and not (e.get("EVENTS_DIR") and env == LOCAL):
@@ -74,7 +95,7 @@ class Settings:
             tasks_mode=mode,
             runner_job=e.get("RUNNER_JOB", ""),
             max_runs_per_team=int(e.get("MAX_RUNS_PER_TEAM", "5")),
-            agent_url=e["AGENT_URL"].rstrip("/"),
+            agent_urls=agent_urls(e.get("AGENT_URLS", ""), e.get("AGENT_URL", "")),
             agent_auth=auth,
             config_refresh_seconds=float(e.get("CONFIG_REFRESH_SECONDS", "30")),
             secrets={k: v for k, v in e.items() if k.startswith(("WEBHOOK_SECRET_", "SYSTEM_TOKEN_")) and v},
