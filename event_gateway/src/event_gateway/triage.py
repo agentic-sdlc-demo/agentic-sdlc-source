@@ -155,6 +155,10 @@ def cloud_event(payload: Mapping[str, Any]) -> Event | None:
         return None
     project = labels.get("project_id") or str(incident.get("scoping_project_id") or "")
     service, job = labels.get("service_name", ""), labels.get("job_name", "")
+    if not service and isinstance(resource, Mapping) and resource.get("type") == "cloud_run_revision":
+        # A log-based alert's notification may carry only the revision's configuration_name, which on Cloud Run is
+        # its service's name.
+        service = labels.get("configuration_name", "")
     if not LABEL.match(project or "-") or not (service or job):
         return None
     incident_id = str(incident.get("incident_id") or "")

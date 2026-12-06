@@ -854,7 +854,11 @@ def test_an_incident_the_platform_does_not_declare_is_acknowledged_and_ignored(e
 
 def test_a_ready_revision_waits_its_delay_and_a_failed_job_runs_at_once(env, monkeypatch):
     client, queue, runner, gateway, _ = env
-    ready = incident(kind="deployment", action="ready", revision="payments-api-00007-xyz", incident_id="0.r1")
+    ready = incident(
+        kind="deployment", action="ready", service=None, revision="payments-api-00007-xyz", incident_id="0.r1"
+    )
+    # As Monitoring sends a log-based alert on a revision: configuration_name (the service), no service_name.
+    ready["incident"]["resource"]["labels"]["configuration_name"] = "payments-api"
     assert cloud(client, ready).json()["runs"] == 1
     # Another incident for the same revision is the same delivery: it starts nothing more.
     again = incident(kind="deployment", action="ready", revision="payments-api-00007-xyz", incident_id="0.r2")

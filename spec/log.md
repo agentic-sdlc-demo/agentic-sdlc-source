@@ -9,6 +9,10 @@
   `failed` (`no_result`) and fails the event runner's execution, so the job retries it and the resumable workflow
   continues the same session; before, it was recorded as `done` with no result. Only an output with a `status` is
   the workflow's result; a step's output (the route's inputs) is not.
+* **Changed**: [Event Gateway](components/event-gateway.md): Cloud Monitoring's notification of a log-based alert on a
+  Cloud Run revision carries its `configuration_name` but no `service_name`, so the service is taken from it (on Cloud
+  Run they are the same); before, every revision-ready notification was ignored. An ignored notification is audited
+  with the check that failed and the names of its labels.
 * **Changed**: phase 6 milestone 6 ([DEC-0030](decisions/DEC-0030.md)), development:
   [GCP Foundation](components/gcp-foundation.md) gives event_agent_mcp the log, metric and Cloud Run read roles and
   the `artifacts/teams/` mount, the event gateway `AGENT_URLS` with operations_agent's engine, and a Cloud Monitoring
