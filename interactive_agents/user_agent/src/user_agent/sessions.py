@@ -41,16 +41,27 @@ def list_path(engine_id: str, user_id: str | None, page_token: str = "") -> str:
     return f"reasoningEngines/{engine_id}/sessions?{urlencode(query)}"
 
 
+def _requester(api_client: Any) -> Any:
+    """The object that sends a raw request: the agentplatform AsyncClient's BaseApiClient (`_api_client`), which the
+    SDK's typed sessions.list uses too; the client itself if it has `async_request` (a google.genai client)."""
+    inner = getattr(api_client, "_api_client", None)
+    if inner is not None and hasattr(inner, "async_request"):
+        return inner
+    if hasattr(api_client, "async_request"):
+        return api_client
+    raise TypeError(f"{type(api_client).__name__} offers no raw request to list sessions in order")
+
+
 class OrderedSessionService(VertexAiSessionService):
     """VertexAiSessionService whose list names its order (`create_time desc`) and keeps it."""
 
     async def list_sessions(self, *, app_name: str, user_id: str | None = None) -> ListSessionsResponse:
         engine_id = self._get_reasoning_engine_id(app_name)
-        api_client = self._get_api_client()
+        requester = _requester(self._get_api_client())
         sessions: list[Session] = []
         token = ""
         for _ in range(MAX_PAGES):
-            response = await api_client.async_request("get", list_path(engine_id, user_id, token), {}, None)
+            response = await requester.async_request("get", list_path(engine_id, user_id, token), {}, None)
             body = json.loads(response.body) if response.body else {}
             for item in body.get("sessions") or ():
                 sessions.append(

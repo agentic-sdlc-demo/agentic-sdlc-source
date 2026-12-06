@@ -33,14 +33,18 @@ def test_every_page_is_read_in_the_order_agent_runtime_returns(monkeypatch):
     }
     paths = []
 
-    class Client:
+    class Requester:  # google.genai's BaseApiClient
         async def async_request(self, method, path, body, options):
             paths.append(path)
             token = parse_qs(urlsplit(path).query).get("pageToken", [""])[0]
             return SimpleNamespace(body=json.dumps(pages[token]))
 
     service = OrderedSessionService(project="p", location="europe-west3", agent_engine_id="123")
-    monkeypatch.setattr(service, "_get_api_client", lambda: Client())
+    # The client ADK builds (agentplatform's AsyncClient) sends raw requests through its `_api_client`.
+    client = service._build_api_client()
+    assert hasattr(client._api_client, "async_request")
+    monkeypatch.setattr(client, "_api_client", Requester())
+    monkeypatch.setattr(service, "_get_api_client", lambda: client)
     listed = asyncio.run(service.list_sessions(app_name="123", user_id="ada")).sessions
     assert [s.id for s in listed] == ["3", "1"] and listed[0].state == {"t": "c"}  # as returned, not re-sorted
     assert all("orderBy=create_time+desc" in p and p.startswith("reasoningEngines/123/sessions?") for p in paths)
