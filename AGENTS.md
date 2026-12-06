@@ -37,7 +37,8 @@ Conventions: [spec/conventions.md](spec/conventions.md). Start at [spec/index.md
 - Knowledge sources carry `tags`; teams, team roles and user groups carry `knowledge_tags` (DEC-0022). The tag
   `everyone` opens a source to broad context, and to a team's context only if the team lists it. Sources are no
   longer listed on teams directly.
-- Sessions, runs, artifacts and secrets belong to one user and are visible to no one else.
+- Sessions, runs, artifacts and secrets belong to one user and are visible to no one else; the exception is team
+  artifacts, written only by the system identity and readable by the team's members (DEC-0030).
 
 **Agents and MCP servers**
 - Python, Google ADK (latest stable), ADK graph workflows, on Agent Runtime. Interactive agents in

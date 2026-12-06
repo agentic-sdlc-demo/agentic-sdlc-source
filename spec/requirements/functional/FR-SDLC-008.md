@@ -15,8 +15,9 @@ The system shall have operations_agent follow build and deployment events, repor
 
 # Acceptance criteria
 
-- Build and deployment events (Cloud Build, Cloud Deploy, Cloud Run revisions) start the run ([FR-TRIG-005](FR-TRIG-005.md)).
-- The outcome is posted on the pull request, ticket or release the deployment belongs to.
+- Deployment events (Cloud Run revisions created, ready or failed) start the run ([FR-TRIG-005](FR-TRIG-005.md)).
+- The outcome is posted on the commit the revision's image was built from, and on the pull request that brought it
+  when there is one ([DEC-0030](../../decisions/DEC-0030.md) (accepted)).
 - After a rollout it compares error rate and latency with the period before, and reports the result.
 - On a failure it reads the build or deploy logs and posts the likely cause with evidence.
 - It runs only actions declared in configuration for that environment; none are declared for now, so it reports   only (a rollback in development is the first candidate); anything else is left to people.

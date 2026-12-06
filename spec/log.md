@@ -1,5 +1,16 @@
 ## 2026-12-06
 
+* **Accepted**: [DEC-0030](decisions/DEC-0030.md), decided by the user, phase 6: Google Cloud alerts (metric and log-based) as Cloud
+  Monitoring webhooks to the event gateway, no Pub/Sub; the team from a new `systems.google_cloud`;
+  [operations_agent](components/operations-agent.md) on its own engine with six workflows; `ops_read` tools on
+  [event_agent_mcp](components/event-agent-mcp.md); incident records as team artifacts that the team's members see in
+  their artifact list; incidents and bugs become Jira issues only after any team member confirms one in chat and a
+  person merges it on the team's control repository (DEC-0012); `incident_confirm` then starts from the merge's webhook
+  or an A2A request from chat; traces after the
+  exit gate. [FR-ART-002](requirements/functional/FR-ART-002.md) (team artifacts),
+  [FR-TRIG-005](requirements/functional/FR-TRIG-005.md), [FR-SDLC-008](requirements/functional/FR-SDLC-008.md),
+  [FR-SDLC-010](requirements/functional/FR-SDLC-010.md) and [FR-SDLC-012](requirements/functional/FR-SDLC-012.md)
+  say so; components follow in the milestones.
 * **Accepted**: [DEC-0029](decisions/DEC-0029.md), decided by the user: who may merge is the provider's branch rules'
   to enforce, and declaring a machine user (`machine_users`, `control_repo.system_accounts`) is optional; with none
   declared, every merge approves. [FR-CONN-004](requirements/functional/FR-CONN-004.md)'s criterion,

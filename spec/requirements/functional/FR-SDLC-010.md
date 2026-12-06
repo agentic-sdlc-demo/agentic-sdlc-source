@@ -16,11 +16,14 @@ The system shall have operations_agent create or update an incident or bug recor
 # Acceptance criteria
 
 - The record holds a summary, impact, timeline, evidence, the suspected change and links; an open record for the same problem is updated rather than duplicated.
-- It is created in the team's Jira project through the system Jira connection; Jira is the only tracker for now.
+- The record is a team artifact that every member of the team sees ([FR-ART-002](FR-ART-002.md)); a run never
+  writes it to Jira on its own.
 - A bug record carries what is needed to reproduce it, and a user can start features and stories from it ([FR-SDLC-002](FR-SDLC-002.md)).
 - Once the incident is resolved, the agent drafts a post-incident summary into the record.
-- Before an incident or bug is written to Jira, it is committed as a `records/` file on the team's control
-  repository, and the created keys are added after the write ([DEC-0012](../../decisions/DEC-0012.md) (accepted)).
+- Incidents and bugs alike reach Jira only after a member of the team confirms the record in chat and a person merges
+  it on the team's control repository ([DEC-0012](../../decisions/DEC-0012.md) (accepted)); the merge's webhook or
+  an A2A request from chat then starts one run that creates one issue in the team's Jira project through the system
+  Jira connection, and later occurrences comment on it ([DEC-0030](../../decisions/DEC-0030.md) (accepted)). Jira is the only tracker for now.
 
 # Notes
 
