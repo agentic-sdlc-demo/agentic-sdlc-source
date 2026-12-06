@@ -1,7 +1,7 @@
 "use client";
 
 import { usePathname, useRouter } from "next/navigation";
-import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 
 import {
   type ArtifactComment,
@@ -289,13 +289,20 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     );
   }, []);
 
+  // Once the list has loaded, a failed refresh (they run every 15 s) keeps it and stays quiet; the next one retries.
+  // Only a list that never loaded shows the error.
+  const chatsLoaded = useRef(false);
   const refreshChats = useCallback(() => {
     api<{ chats: Chat[] }>("/api/chats").then(
       (r) => {
+        chatsLoaded.current = true;
         setChats(r.chats);
         setChatsError("");
       },
-      (e: Error) => setChatsError(e.message),
+      (e: Error) => {
+        if (chatsLoaded.current) console.warn("chat list refresh failed; keeping the last list:", e.message);
+        else setChatsError(e.message);
+      },
     );
   }, []);
 

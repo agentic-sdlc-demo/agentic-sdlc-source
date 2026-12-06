@@ -77,6 +77,17 @@ test("an error status fails without passing the body on", async () => {
   await assert.rejects(new AgentClient(SETTINGS, TOKENS, impl).listSessions(USER), (e: Error) => !e.message.includes("secrets"));
 });
 
+test("the chat list is asked for again when Agent Runtime refuses it, up to three times", async () => {
+  let calls = 0;
+  const { impl } = recorder(() => (++calls < 3 ? new Response("", { status: 400 }) : Response.json({ output: { sessions: [] } })));
+  assert.deepEqual(await new AgentClient(SETTINGS, TOKENS, impl).listSessions(USER), { sessions: [] });
+  assert.equal(calls, 3);
+
+  const failing = recorder(() => new Response("", { status: 400 }));
+  await assert.rejects(new AgentClient(SETTINGS, TOKENS, failing.impl).listSessions(USER), /HTTP 400/);
+  assert.equal(failing.seen.length, 3);
+});
+
 test("user_agent_mcp gets the user and this service's ID token, and only /api", async () => {
   const { seen, impl } = recorder(() => Response.json({ artifacts: [] }));
   const mcp = new McpClient(SETTINGS, TOKENS, impl);

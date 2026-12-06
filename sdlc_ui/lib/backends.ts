@@ -21,6 +21,9 @@ export function isTeamName(value: unknown): value is string {
   return typeof value === "string" && /^[a-z][a-z0-9_-]{0,63}$/.test(value);
 }
 
+/** How many times a list of the user's chats is asked for before the failure is reported. */
+export const LIST_ATTEMPTS = 3;
+
 export class BackendError extends Error {
   readonly status: number;
 
@@ -96,8 +99,17 @@ export class AgentClient {
     return this.query("async_create_session", { user_id: user.id, state });
   }
 
-  listSessions(user: User): Promise<unknown> {
-    return this.query("async_list_sessions", { user_id: user.id });
+  /** The user's chats. A read, so a failed answer is asked again, up to LIST_ATTEMPTS in all: Agent Runtime has
+   * refused some session listings intermittently (a 400 from the engine's own permission denial). */
+  async listSessions(user: User): Promise<unknown> {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await this.query("async_list_sessions", { user_id: user.id });
+      } catch (error) {
+        if (attempt >= LIST_ATTEMPTS || !(error instanceof BackendError)) throw error;
+        console.warn(`agent async_list_sessions failed (attempt ${attempt} of ${LIST_ATTEMPTS}); asking again`);
+      }
+    }
   }
 
   getSession(user: User, sessionId: string): Promise<unknown> {
