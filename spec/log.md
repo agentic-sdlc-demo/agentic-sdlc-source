@@ -1,5 +1,9 @@
 ## 2026-12-06
 
+* **Changed**: [Event Gateway](components/event-gateway.md): the event runner lets a new session settle (5 s) and
+  tries a refused session creation, or a stream that fails or ends without the workflow's result, up to three more
+  times within the run (after 10, 30 and 60 s) on the same session, since Agent Runtime intermittently refuses an
+  engine its own session store in development. Only then is the execution failed for the job to retry.
 * **Changed**: phase 6 milestone 7 ([DEC-0030](decisions/DEC-0030.md)): Cloud Run reports every revision's image by
   digest, so [event_agent_mcp](components/event-agent-mcp.md) finds a revision's commit among the image's tags in
   Artifact Registry, and the [GCP Foundation](components/gcp-foundation.md) gives it `roles/artifactregistry.reader`

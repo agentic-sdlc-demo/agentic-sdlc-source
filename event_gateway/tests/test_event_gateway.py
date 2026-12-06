@@ -483,7 +483,8 @@ class FakeEngine:
 def test_the_runner_creates_the_session_once_keeps_the_result_and_a_retry_continues_it(tmp_path):
     engine = FakeEngine()
     store = DirStore(tmp_path)
-    runner = Runner("https://agent.test/v1/e", store, None, httpx.AsyncClient(transport=httpx.MockTransport(engine)))
+    client = httpx.AsyncClient(transport=httpx.MockTransport(engine))
+    runner = Runner("https://agent.test/v1/e", store, None, client, settle_seconds=0, retry_seconds=())
     job = {
         "subscription": "ci_implement",
         "workflow": "implement",
@@ -507,36 +508,51 @@ def test_the_runner_creates_the_session_once_keeps_the_result_and_a_retry_contin
     }  # only the kept keys
 
 
-def test_a_stream_broken_off_without_a_result_fails_the_execution_so_it_is_retried(tmp_path):
-    engine = FakeEngine()
-    broken = {"n": 0}
+CUT = 'data: {"author": "ci_workflow_agent", "output": {"repo": "org/payments"}}' + chr(10)  # a step, no result
+
+
+def cut_job(run: str) -> dict:
+    return {"subscription": "ci_implement", "workflow": "implement", "team": "payments", "inputs": {}, "minutes": 1,
+            "run_id": run, "event": {"delivery_id": "d-9", "event_source": "github"}}  # fmt: skip
+
+
+def test_a_stream_cut_off_or_a_refused_session_is_tried_again_within_the_run(tmp_path):
+    engine, refused, cut = FakeEngine(), {"n": 0}, {"n": 0}
 
     def handler(request: httpx.Request) -> httpx.Response:
-        if request.url.path.endswith(":streamQuery") and broken["n"] == 0:
-            broken["n"] += 1
+        if request.url.path.endswith(":query") and refused["n"] == 0:
+            refused["n"] += 1
+            return httpx.Response(400, json={"error": "403 PERMISSION_DENIED aiplatform.sessions.create"})
+        if request.url.path.endswith(":streamQuery") and cut["n"] < 2:
+            cut["n"] += 1
             engine.queries.append(json.loads(request.content))
-            return httpx.Response(
-                200, text='data: {"author": "ci_workflow_agent", "output": {"repo": "org/payments"}}' + chr(10)
-            )
+            return httpx.Response(200, text=CUT) if cut["n"] == 1 else httpx.Response(500)
         return engine(request)
 
     store = DirStore(tmp_path)
-    runner = Runner("https://agent.test/v1/e", store, None, httpx.AsyncClient(transport=httpx.MockTransport(handler)))
-    job = {
-        "subscription": "ci_implement",
-        "workflow": "implement",
-        "team": "payments",
-        "inputs": {},
-        "minutes": 1,
-        "run_id": "ci_implement:cut",
-        "event": {"delivery_id": "d-9", "event_source": "github"},
-    }
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    runner = Runner("https://agent.test/v1/e", store, None, client, settle_seconds=0, retry_seconds=(0, 0, 0))
+    done = asyncio.run(runner.run(cut_job("ci_implement:cut")))
+    assert done["status"] == "done" and done["session_id"] == "s-1" and engine.sessions == 1
+    messages = [json.loads(q["input"]["message"]) for q in engine.queries if "message" in q["input"]]
+    assert [m["resumed"] for m in messages] == [False, True, True]  # cut off, refused (500), then the result
+
+
+def test_a_run_that_never_gives_a_result_fails_the_execution_so_the_job_retries_it(tmp_path):
+    engine = FakeEngine()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith(":streamQuery"):
+            return httpx.Response(200, text=CUT)
+        return engine(request)
+
+    store = DirStore(tmp_path)
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    runner = Runner("https://agent.test/v1/e", store, None, client, settle_seconds=0, retry_seconds=(0, 0))
     with pytest.raises(RuntimeError, match="without the workflow's result"):
-        asyncio.run(runner.run(job))
-    record = asyncio.run(store.read(record_of("ci_implement:cut")))
+        asyncio.run(runner.run(cut_job("ci_implement:never")))
+    record = asyncio.run(store.read(record_of("ci_implement:never")))
     assert record["status"] == "failed" and record["result"]["code"] == "no_result" and record["session_id"] == "s-1"
-    retried = asyncio.run(runner.run(job))
-    assert retried["status"] == "done" and retried["session_id"] == "s-1" and engine.sessions == 1
 
 
 def test_deliveries_are_claimed_once_in_the_bucket():

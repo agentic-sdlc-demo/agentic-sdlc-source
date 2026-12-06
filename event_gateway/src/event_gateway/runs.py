@@ -110,13 +110,27 @@ class Runner:
     """Starts and follows one run of an event agent's workflow on Agent Runtime: each agent on its own engine
     (`AGENT_URLS`, DEC-0030), the run's agent named by its subscription."""
 
+    # Agent Runtime intermittently refuses an engine its own session store (403 inside the engine, seen in
+    # development): a new session is left to settle, and a call or stream that fails is tried again within the run.
+    SETTLE_SECONDS = 5.0
+    RETRY_SECONDS = (10.0, 30.0, 60.0)
+
     def __init__(
-        self, agent_urls: Mapping[str, str] | str, store: EventStore, credentials: Credentials | None, client=None
+        self,
+        agent_urls: Mapping[str, str] | str,
+        store: EventStore,
+        credentials: Credentials | None,
+        client=None,
+        *,
+        settle_seconds: float | None = None,
+        retry_seconds: tuple[float, ...] | None = None,
     ) -> None:
         if isinstance(agent_urls, str):  # one engine: ci_workflow_agent's (before DEC-0030)
             agent_urls = {"ci_workflow_agent": agent_urls}
         self.agent_urls, self.store, self.credentials = dict(agent_urls), store, credentials
         self.client = client or httpx.AsyncClient(timeout=httpx.Timeout(30, read=600))
+        self.settle_seconds = self.SETTLE_SECONDS if settle_seconds is None else settle_seconds
+        self.retry_seconds = self.RETRY_SECONDS if retry_seconds is None else retry_seconds
 
     def has_agent(self, agent: str) -> bool:
         return bool(self.agent_urls.get(agent))
@@ -154,21 +168,29 @@ class Runner:
             "sdlc_inputs": job["inputs"],
             "sdlc_workflow": job["workflow"],
         }
-        created = await self._query(self._url(job), "async_create_session", {"user_id": SYSTEM_USER, "state": state})
+        created = None
+        for wait in (*self.retry_seconds, None):
+            try:
+                created = await self._query(
+                    self._url(job), "async_create_session", {"user_id": SYSTEM_USER, "state": state}
+                )
+                break
+            except httpx.HTTPError:
+                if wait is None:
+                    raise
+                await asyncio.sleep(wait)
         session_id = str((created or {}).get("id") or "")
         if not session_id:
             raise RuntimeError("the agent runtime returned no session")
         await self.store.write(record_name, {"session_id": session_id, "run_id": job["run_id"], "status": "running"})
         return session_id, True
 
-    async def run(self, job: Mapping[str, Any]) -> dict[str, Any]:
-        """Runs the workflow to its end within the subscription's minutes; returns {status, events, session_id}."""
-        session_id, created = await self.session(job)
+    async def _stream(self, job: Mapping[str, Any], session_id: str, resumed: bool, deadline: float):
+        """One stream of the run; (events, errors, the workflow's result or None)."""
         message = json.dumps(
-            {"workflow": job["workflow"], "inputs": job["inputs"], "event": job["event"], "resumed": not created}
+            {"workflow": job["workflow"], "inputs": job["inputs"], "event": job["event"], "resumed": resumed}
         )
         payload = {"user_id": SYSTEM_USER, "session_id": session_id, "message": message}
-        deadline = time.monotonic() + 60 * int(job.get("minutes") or 25)
         events, errors, output = 0, 0, None
         async with self.client.stream(
             "POST",
@@ -188,21 +210,43 @@ class Runner:
                     continue
                 if isinstance(item, dict) and (item.get("error_code") or item.get("error")):
                     errors += 1
+                # The workflow's result has a status; a step's output (the route's inputs) has not.
                 if isinstance(item, dict) and isinstance(item.get("output"), dict) and item["output"].get("status"):
-                    output = item[
-                        "output"
-                    ]  # the workflow's result has a status; a step's output (the route's inputs) has not
+                    output = item["output"]
                 if time.monotonic() > deadline:
                     break
+        return events, errors, output
+
+    async def run(self, job: Mapping[str, Any]) -> dict[str, Any]:
+        """Runs the workflow to its end within the subscription's minutes; returns {status, events, session_id}.
+        A stream that fails or ends without the workflow's result is tried again on the same session (the workflow
+        is resumable) after a wait, as long as the run has time left."""
+        session_id, created = await self.session(job)
+        if created and self.settle_seconds:
+            await asyncio.sleep(self.settle_seconds)  # a new session is not always readable at once
+        deadline = time.monotonic() + 60 * int(job.get("minutes") or 25)
+        events, errors, output, resumed = 0, 0, None, not created
+        for wait in (*self.retry_seconds, None):
+            try:
+                seen, failed, output = await self._stream(job, session_id, resumed, deadline)
+                events, errors = events + seen, errors + failed
+            except httpx.HTTPError:
+                errors += 1
+            if output is not None or time.monotonic() > deadline or wait is None:
+                break
+            if time.monotonic() + wait > deadline:
+                break
+            resumed = True
+            await asyncio.sleep(wait)
         timed_out = time.monotonic() > deadline
         if output is None and not timed_out:
-            # The engine broke off the run (for example Agent Runtime refusing its own session store): recorded as
-            # failed, then raised, so the job retries the execution and the resumable workflow continues the session.
+            # Still no result: recorded as failed, then raised, so the job retries the execution and the resumable
+            # workflow continues the session.
             failed = {"status": "failed", "code": "no_result", "reason": "the run ended without the workflow's result"}
             record = {"session_id": session_id, "run_id": job["run_id"], "status": "failed", "result": failed}
             await self.store.write(record_of(job["run_id"]), record)
             raise RuntimeError(f"{job['run_id']}: the stream ended without the workflow's result ({errors} errors)")
-        status = "timed_out" if timed_out else ("failed" if errors else "done")
+        status = "timed_out" if timed_out else ("failed" if errors and output is None else "done")
         result = result_of(output)
         record = {"session_id": session_id, "run_id": job["run_id"], "status": status, "result": result}
         await self.store.write(record_of(job["run_id"]), record)
