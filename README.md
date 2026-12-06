@@ -5,9 +5,9 @@ and teams. People work with an interactive agent to explore ideas, write feature
 and plan them. Event-based agents then implement and review those changes. Every stage ends with an artifact a
 person approves, and no agent approves or merges its own work.
 
-**Status:** phases 0 to 4 are done, and phase 5 is live on the development project: the event path,
-implementation and security and quality reviews on ci_workflow_agent. Its exit gate is in progress. Phase 6
-(operations_agent) is deployed to the development project, with its alerts on; its exit gate is in progress. Phase 7 (evaluation and hardening) is not started. See the
+**Status:** phases 0 to 5 are done; phase 5 put the event path, implementation and security and quality reviews on
+ci_workflow_agent live on the development project. Phase 6 (operations_agent) is deployed to the development
+project, with its alerts on; its exit gate is in progress. Phase 7 (evaluation and hardening) is not started. See the
 [implementation plan](docs/plans/implementation-plan.md).
 
 ## How it works
