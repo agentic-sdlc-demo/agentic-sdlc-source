@@ -124,7 +124,5 @@ A2A router). A change to `skills/` needs a redeploy.
 
 ## Operations
 
-Sessions are Agent Runtime sessions of the user; sdlc_ui lists them as chats. The list asks Agent Runtime for
-`orderBy=create_time desc` and reads every page (`user_agent.sessions`), since Google's documentation advises against
-`update_time desc`, which can answer 503; sdlc_ui sorts the chats by their last update itself. Every tool call is audited by
+Sessions are Agent Runtime sessions of the user; sdlc_ui lists them as chats. Every tool call is audited by
 user_agent_mcp with the session's user; traces go to Cloud Trace.
