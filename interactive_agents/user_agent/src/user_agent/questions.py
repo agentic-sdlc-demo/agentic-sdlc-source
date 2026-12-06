@@ -150,3 +150,20 @@ def merge_question(published: dict[str, Any], reason: str | None) -> dict:
     if reason:
         summary = f"It is not approved yet: {reason}. " + summary
     return {"summary": summary, "message": summary + " Reply “merged” once it is merged, or “cancel”."}
+
+
+def record_question(record: dict[str, Any]) -> dict:
+    """Confirming an incident or bug record before it goes to the control repository (DEC-0030)."""
+    kind, title = record.get("kind") or "incident", record.get("title") or record.get("fingerprint") or "this record"
+    summary = (
+        f"Confirm the {kind} “{title}” for team {record.get('team')}? I will commit it as you to the team's control "
+        f"repository and open a pull request into main. When someone merges it, one Jira {kind} issue is created from "
+        "it; closing it unmerged writes nothing."
+    )
+    content = str(record.get("content") or "")
+    preview = content if len(content) <= PREVIEW_CHARS else content[:PREVIEW_CHARS].rstrip() + "\n\n…"
+    return {
+        "summary": summary,
+        "message": summary + " Reply “yes” to confirm or “no” to stop here.",
+        "document": {"kind": kind, "title": title, "preview": preview},
+    }

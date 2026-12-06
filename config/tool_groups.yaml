@@ -36,7 +36,7 @@ tool_groups:
     description: >-
       The run's team's control repository: the feature's branch with its artifacts approved in chat, the feature's
       pull request into main, and their approval (FR-SDLC-013, DEC-0012, DEC-0018).
-    tools: [control_publish, control_status, control_pull_requests, feature_open, feature_targets, feature_finalize]
+    tools: [control_publish, control_status, control_pull_requests, feature_open, feature_targets, feature_finalize, record_status, record_publish]
   implementation:
     everyone: true
     description: >-

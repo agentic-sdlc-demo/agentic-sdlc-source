@@ -1005,6 +1005,7 @@ def set_team_scope(kit: Kit) -> Workflow:
 
 def build_workflows(kit: Kit) -> list[Workflow]:
     from user_agent.implementation import implementation_workflows
+    from user_agent.records import record_workflows
     from user_agent.runs import run_workflows
 
     return [
@@ -1015,4 +1016,5 @@ def build_workflows(kit: Kit) -> list[Workflow]:
         hand_off_design(kit),
         *implementation_workflows(kit),
         *run_workflows(kit),
+        *record_workflows(kit),
     ]

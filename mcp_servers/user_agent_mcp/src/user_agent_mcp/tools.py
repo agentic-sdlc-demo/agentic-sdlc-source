@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any
 import sdlc_artifacts
 from sdlc_logging import audit
 
-from user_agent_mcp import control, systems
+from user_agent_mcp import control, records, systems
 from user_agent_mcp.errors import ToolError
 
 if TYPE_CHECKING:
@@ -587,6 +587,33 @@ TOOLS: dict[str, Tool] = {
                 ("control_id",),
             ),
             control.feature_finalize,
+            write=True,
+        ),
+        Tool(
+            "record_status",
+            "Where an incident or bug record of the run's team stands (DEC-0030): the record (kind, state, Jira key) "
+            "and its pull request on the control repository: not published, open, or merged (with its number).",
+            _schema(
+                {"fingerprint": {"type": "string", "description": "The record's fingerprint (its artifact name)."}},
+                ("fingerprint",),
+            ),
+            records.record_status,
+        ),
+        Tool(
+            "record_publish",
+            "Only after the user confirmed an incident or bug record in chat: commit it as the user to the team's "
+            "control repository and open its pull request into main. Merging it approves the record's one Jira issue. "
+            "The user may change the kind, the title or the text.",
+            _schema(
+                {
+                    "fingerprint": {"type": "string"},
+                    "kind": {"type": "string", "enum": ["incident", "bug"]},
+                    "title": {"type": "string", "maxLength": 150},
+                    "content": {"type": "string", "description": "The record's Markdown as the user approved it."},
+                },
+                ("fingerprint",),
+            ),
+            records.record_publish,
             write=True,
         ),
         Tool(

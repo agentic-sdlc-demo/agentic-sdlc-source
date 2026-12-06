@@ -82,6 +82,7 @@ export function describeAnswer(kind: string | undefined, result: string | undefi
   }
   if (kind === "team_scope") return word === "yes" ? `You switched the chat to ${to ?? "the new team"}.` : "You kept the chat's team.";
   if (kind === "artifact_approval") return word === "yes" ? "You approved it." : "You did not approve it.";
+  if (kind === "record_confirmation") return word === "yes" ? "You confirmed the record." : "You did not confirm the record.";
   if (kind === "merge_wait") return word.startsWith("cancel") ? "You stopped here; the pull request stays open." : "You said it is merged.";
   return text ? `You answered: ${text}` : "Answered.";
 }

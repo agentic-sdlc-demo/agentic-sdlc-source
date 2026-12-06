@@ -253,6 +253,18 @@ function Question({ args, respond, result }: { args: Args; respond: Respond; res
           </button>
         </div>
         </>
+      ) : payload.kind === "record_confirmation" ? (
+        <>
+        <Preview payload={payload} />
+        <div className="actions">
+          <button type="button" className="primary" onClick={() => respond?.("yes")} disabled={!respond}>
+            Confirm and open a pull request
+          </button>
+          <button type="button" onClick={() => respond?.("no")} disabled={!respond}>
+            Not now
+          </button>
+        </div>
+        </>
       ) : payload.kind === "merge_wait" ? (
         <div className="actions">
           {link && (

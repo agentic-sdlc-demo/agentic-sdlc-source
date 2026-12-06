@@ -108,6 +108,17 @@ system identity here, with only the tools and system connections declared for it
 - MCP specification revision 2026-07-28, the current stable one.
 - One Cloud Run service `event-agent-mcp` in europe-west3 under its own service account, with the artifact bucket
   mounted as a Cloud Storage volume; IAM conditions limit it to `artifacts/system/`; system connection secrets as environment variables.
+- Phase 6 milestone 4 ([DEC-0030](../decisions/DEC-0030.md)): `ops_read` (`ops_logs`, `ops_metrics`, `ops_revisions`, `ops_executions`) reads Cloud
+  Logging, Cloud Monitoring and the Cloud Run Admin API with the service's own credentials, only for a service or job
+  the run's team declares in `systems.google_cloud`, with every query built from that declaration and bounded (6
+  hours, 200 entries, no request bodies). `ops_write`: `incident_record` keeps one team artifact per fingerprint
+  under `artifacts/teams/<team>/` (computed from the service or job, the source and the alert policy);
+  `incident_jira` writes the record's one Jira issue only once `incidents/<fp>.md` or `bugs/<fp>.md` is on the
+  control repository's main from a pull request a person merged, finds an existing one by its label
+  `sdlc-fp-<fingerprint>` first, comments its key on that pull request and marks the record `confirmed`, and later
+  comments on it; `commit_comment` reports a deployment on the commit its revision's image tag names in the
+  service's `source_repo`, and on the pull request that brought it. The read roles and the `artifacts/teams/` mount
+  come with milestone 6.
 
 # Open questions
 

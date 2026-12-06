@@ -94,6 +94,8 @@ class FakeMcp:
         self.plan_approved = False
         self.feature_merged = False
         self.saved: dict[str, str] = {}
+        self.records: dict[str, dict] = {}  # the team's records (team artifacts, DEC-0030)
+        self.record_merged = False
 
     async def call(self, ctx: Any, name: str, arguments: dict | None = None) -> dict:
         arguments = arguments or {}
@@ -178,6 +180,30 @@ class FakeMcp:
         if name == "artifact_save":
             self.saved[arguments["name"]] = arguments["content"]
             return {"name": arguments["name"], "version": 1}
+        if name == "artifact_read" and arguments.get("team"):
+            if arguments["name"] not in self.records:
+                raise StepError("not_found", "no such artifact")
+            return self.records[arguments["name"]]
+        if name == "record_publish":
+            pr = {"number": 40, "url": "https://gh/pr/40", "branch": f"agentic-sdlc/{arguments['kind']}/x"}
+            return {
+                "fingerprint": arguments["fingerprint"],
+                "kind": arguments["kind"],
+                "pull_request": pr,
+                "repository": "org/payments-sdlc-control",
+            }
+        if name == "record_status":
+            pr = (
+                {"state": "merged", "number": 40}
+                if self.record_merged
+                else {"state": "open", "number": 40, "url": "https://gh/pr/40"}
+            )
+            return {
+                "fingerprint": arguments["fingerprint"],
+                "repository": "org/payments-sdlc-control",
+                "state": pr["state"],
+                "pull_request": pr,
+            }
         if name == "artifact_read":
             if arguments["name"] not in self.saved:
                 raise StepError("not_found", "no such artifact")
@@ -662,3 +688,52 @@ async def test_the_chat_returns_to_broad_search_or_takes_a_team_only_after_the_u
     ((interrupt, _),) = (await turn(runner, session, text="back to broad"))["requests"]
     kept = (await turn(runner, session, answer=(interrupt, "no")))["results"]["set_team_scope"]
     assert kept["status"] == "stopped" and (await state_of(runner, session))[TEAM_KEY] == "payments"
+
+
+# Incident and bug records (DEC-0030) ------------------------------------------------------------------------------
+
+FP = "alert-payments-api-1a2b3c4d"
+
+
+async def test_a_record_is_confirmed_in_chat_then_published_as_a_pull_request(world):
+    script, mcp, runner = world
+    mcp.records[FP] = {
+        "name": FP,
+        "team": "payments",
+        "kind": "incident",
+        "state": "open",
+        "title": "Refunds fail with 5xx",
+        "content": "---\nfingerprint: x\n---\n# Incident: Refunds fail with 5xx\n\nA bad deploy.",
+    }
+    script.calls["confirm it"] = ("confirm_record", {"team": "payments", "fingerprint": FP, "kind": "bug"})
+    script.calls["confirm the other"] = ("confirm_record", {"team": "payments", "fingerprint": "job-x-00000000"})
+    session = await start(runner)
+    ((interrupt, request),) = (await turn(runner, session, text="confirm it"))["requests"]
+    payload = request["payload"]
+    assert payload["kind"] == "record_confirmation" and payload["fingerprint"] == FP
+    assert "Confirm the bug “Refunds fail with 5xx” for team payments" in payload["summary"]
+    assert payload["document"]["preview"].startswith("# Incident: Refunds fail with 5xx")  # no front matter
+    done = (await turn(runner, session, answer=(interrupt, "yes")))["results"]["confirm_record"]
+    assert done["status"] == "published" and done["pull_request"]["number"] == 40 and done["kind"] == "bug"
+    published = next(args for name, args, _ in mcp.calls if name == "record_publish")
+    assert published == {"fingerprint": FP, "kind": "bug"}  # the text and title stay the record's own
+    ((interrupt, _),) = (await turn(runner, session, text="confirm it"))["requests"]
+    stopped = (await turn(runner, session, answer=(interrupt, "no")))["results"]["confirm_record"]
+    assert stopped["code"] == "not_approved" and mcp.names().count("record_publish") == 1
+    missing = (await turn(runner, session, text="confirm the other"))["results"]["confirm_record"]
+    assert missing["code"] == "not_found"
+    mcp.records[FP] |= {"state": "confirmed", "jira": "PAY-77"}
+    already = (await turn(runner, session, text="confirm it"))["results"]["confirm_record"]
+    assert already["code"] == "already_done" and "PAY-77" in already["reason"]
+
+
+async def test_the_records_jira_issue_is_requested_only_after_the_merge(world):
+    script, mcp, runner = world
+    script.calls["write its issue"] = ("request_record_issue", {"team": "payments", "fingerprint": FP})
+    session = await start(runner)
+    early = (await turn(runner, session, text="write its issue"))["results"]["request_record_issue"]
+    assert early["code"] == "not_merged" and "https://gh/pr/40" in early["reason"] and not mcp.runs.sent
+    mcp.record_merged = True
+    asked = (await turn(runner, session, text="write its issue"))["results"]["request_record_issue"]
+    assert asked["status"] == "requested" and asked["skill"] == "confirm"
+    assert mcp.runs.sent == [{"skill": "confirm", "repository": "org/payments-sdlc-control", "number": 40}]

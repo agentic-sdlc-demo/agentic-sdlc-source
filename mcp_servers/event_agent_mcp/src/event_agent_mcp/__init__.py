@@ -13,6 +13,7 @@ from sdlc_identity import GoogleTokens
 from starlette.applications import Starlette
 
 from event_agent_mcp.http import build_app
+from event_agent_mcp.ops import GoogleCloud
 from event_agent_mcp.platform import Platform
 from event_agent_mcp.settings import Settings
 from event_agent_mcp.workspace import JobRunner, LocalRunner
@@ -32,6 +33,7 @@ def create_platform(settings: Settings, **overrides) -> Platform:
         "store": ConfigStore(source_from_url(settings.config_source), settings.env, settings.config_refresh_seconds),
         "tokens": GoogleTokens(),
         "workspace": workspace,
+        "cloud": GoogleCloud(),
         **overrides,
     }
     return Platform(settings, **parts)

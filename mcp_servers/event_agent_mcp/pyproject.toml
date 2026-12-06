@@ -12,6 +12,7 @@ dependencies = [
     "sdlc-connectors",
     "sdlc-control",
     "sdlc-workspace",
+    "sdlc-artifacts",
     "mcp>=2.2,<3",
     "httpx>=0.28",
     "google-auth>=2.40",

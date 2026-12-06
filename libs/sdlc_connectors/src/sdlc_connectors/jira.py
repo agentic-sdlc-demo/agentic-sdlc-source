@@ -163,6 +163,20 @@ class Jira:
         self.http.request("PUT", f"{self.api}/issue/{key}", json={"fields": fields})
         return self.get_issue(key)
 
+    def find_by_label(self, project: str, label: str) -> list[Issue]:
+        """The issues of one project carrying a label, oldest first (a record's `sdlc-fp-<fingerprint>`, DEC-0030)."""
+        if not LABEL.match(label) or not re.match(r"^[A-Z][A-Z0-9_]{0,19}$", project):
+            raise ConnectorError("invalid", "not a project key or label")
+        return self.search(f'project = "{project}" AND labels = "{label}" ORDER BY created ASC', limit=10)
+
+    def add_comment(self, key: str, text: str) -> str:
+        """A comment on an issue; returns its ID."""
+        if not KEY.match(key):
+            raise ConnectorError("invalid", "not a Jira issue key")
+        body = {"body": text_to_adf(text) if self.edition == CLOUD else text}
+        done = self.http.request("POST", f"{self.api}/issue/{key}/comment", json=body) or {}
+        return str(done.get("id") or "")
+
     def field_id(self, names: tuple[str, ...]) -> str | None:
         """The ID of the first field whose name is one of `names` (custom fields such as story points differ per
         site and project), or None."""

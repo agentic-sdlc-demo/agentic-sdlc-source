@@ -146,6 +146,11 @@ The MCP server for user calls ([DEC-0002](../decisions/DEC-0002.md), accepted; [
   limits and audit apply. Calls may carry `X-SDLC-Run-Id` and `X-SDLC-Step` for the audit record and lineage;
   each audit record names the user, the surface and the caller that vouched for the user.
 - Runs in the local Docker Compose environment against local or development-project dependencies.
+- Phase 6 milestone 4 ([DEC-0030](../decisions/DEC-0030.md)): `record_publish` commits an incident or bug record the user confirmed in chat, read
+  from the run's team's team artifacts (audited), to `incidents/<fp>.md` or `bugs/<fp>.md` on
+  `agentic-sdlc/<kind>/<fp>` of the control repository as the user, and opens its one pull request into main; a
+  record already merged or already in Jira is refused (`already_done`). `record_status` reports the record and its
+  pull request (not published, open, or merged with its number).
 
 # Open questions
 

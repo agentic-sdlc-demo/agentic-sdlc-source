@@ -16,6 +16,7 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from sdlc_artifacts import TeamArtifacts
 from sdlc_config_store import ConfigStore, DirSource, make_bundle, make_pointer
 from sdlc_connectors.testing import FakeGitHub
+from sdlc_control import front_matter, with_front_matter
 from sdlc_identity import GoogleTokens
 from sdlc_logging import AUDIT_LOGGER
 from starlette.testclient import TestClient
@@ -701,6 +702,8 @@ SYSTEMS_CONFIG = {
                 "feature_open",
                 "feature_targets",
                 "feature_finalize",
+                "record_status",
+                "record_publish",
             ],
         },
         "implementation": {"description": "-", "tools": ["plan_publish"]},
@@ -1271,3 +1274,52 @@ def test_a_team_skill_is_served_only_in_its_teams_context(env):
     for headers in (in_team(), in_team("platform")):
         assert get_skill(client, headers, "payments-pci-review")["error"] == "not_found"
     assert get_skill(client, in_team("payments"), "knowledge-lookup")["error"] == "not_found"
+
+
+def test_a_member_confirms_a_record_as_a_pull_request_and_a_person_merges_it(senv, env, ctrl):
+    """DEC-0030: the record (a team artifact) goes to the control repository as the user; only a person's merge
+    approves it, and a merged or already confirmed record is not published again."""
+    client, _ = senv
+    _, _, _, store_root = env
+    fp = "alert-payments-api-1a2b3c4d"
+    meta = {
+        "fingerprint": fp,
+        "kind": "incident",
+        "state": "open",
+        "title": "Refunds fail with 5xx",
+        "team": "payments",
+        "first_seen": "2026-12-06T10:00:00Z",
+        "occurrence_count": 2,
+        "sections": {"summary": "x"},
+    }
+    body = with_front_matter("# Incident: Refunds fail with 5xx\n\nA bad deploy.", meta)
+    TeamArtifacts(store_root).save("payments", fp, body, labels={"kind": "incident", "state": "open"})
+
+    first = tool(client, TEAM, "record_status", fingerprint=fp)
+    assert first.get("state") == "not_published", first
+    out = tool(client, TEAM, "record_publish", fingerprint=fp, kind="bug", title="Refund rollout broke 5xx")
+    number = out["pull_request"]["number"]
+    pr = ctrl.prs[number]
+    assert pr["head"] == f"agentic-sdlc/bug/{fp}" and pr["base"] == "main"
+    assert pr["title"] == "[agentic-sdlc] Bug: Refund rollout broke 5xx" and "one Jira bug issue in PAY" in pr["body"]
+    text = ctrl.file(f"agentic-sdlc/bug/{fp}", f"bugs/{fp}.md")
+    written = front_matter(text)
+    assert (
+        written["confirmed_by"] == "ada@example.test" and written["kind"] == "bug" and written["occurrence_count"] == 2
+    )
+    assert "sections" not in written and "A bad deploy." in text and f"bugs/{fp}.md" not in ctrl.trees["main"]
+    again = tool(client, TEAM, "record_publish", fingerprint=fp)  # the incident kind: still the same fingerprint
+    assert again["already_open"] is True and len(ctrl.prs) == 1
+    assert tool(client, TEAM, "record_status", fingerprint=fp)["pull_request"]["state"] == "open"
+    ctrl.merge(number, "sdlc-bot")
+    assert tool(client, TEAM, "record_status", fingerprint=fp)["state"] != "merged"
+    ctrl.merge(number, "grace")
+    status = tool(client, TEAM, "record_status", fingerprint=fp)
+    assert status["state"] == "merged" and status["pull_request"]["number"] == number
+    assert status["pull_request"]["kind"] == "bug" and status["repository"] == "org/payments-sdlc-control"
+    assert tool(client, TEAM, "record_publish", fingerprint=fp)["error"] == "already_done"
+    assert tool(client, TEAM, "record_publish", fingerprint="alert-nothing-00000000")["error"] == "not_found"
+    assert tool(client, TEAM, "record_publish", fingerprint="../x")["error"] == "invalid_argument"
+    confirmed = {**meta, "fingerprint": "job-settle-0000aaaa", "state": "confirmed", "jira": "PAY-77"}
+    TeamArtifacts(store_root).save("payments", "job-settle-0000aaaa", with_front_matter("# Bug", confirmed))
+    assert tool(client, TEAM, "record_publish", fingerprint="job-settle-0000aaaa")["error"] == "already_done"

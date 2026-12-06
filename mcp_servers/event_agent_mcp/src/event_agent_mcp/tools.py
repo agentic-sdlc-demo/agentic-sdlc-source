@@ -349,7 +349,7 @@ async def pull_request_comment(platform: "Platform", run: "Run", args: dict[str,
     return await _call(comment)
 
 
-from event_agent_mcp import reviews  # noqa: E402  (the review tools use the helpers above)
+from event_agent_mcp import ops, records, reviews  # noqa: E402  (these tools use the helpers above)
 
 CONTROL = {"type": "string", "pattern": CONTROL_ID.pattern, "description": "The feature's control ID."}
 REPO = {"type": "string", "minLength": 1, "maxLength": 200, "description": "One of the team's repositories."}
@@ -513,6 +513,125 @@ TOOLS: dict[str, Tool] = {
             "raise nothing.",
             _schema({"findings": reviews.FINDINGS, "review_url": {"type": "string", "maxLength": 500}}, ("findings",)),
             reviews.finding_task,
+            write=True,
+        ),
+        # Operations (DEC-0030) -----------------------------------------------------------------------------------
+        Tool(
+            "ops_logs",
+            "Log entries of one of the team's declared Cloud Run services or jobs: a window of at most 6 hours, "
+            "severity at least a level (default WARNING), newest first, at most 200; optionally one revision or "
+            "execution, or entries containing a text. Request bodies are left out.",
+            _schema(
+                {
+                    "service": records.SERVICE,
+                    "job": records.JOB,
+                    "project": records.PROJECT,
+                    "revision": {"type": "string", "maxLength": 100},
+                    "execution": {"type": "string", "maxLength": 100},
+                    "minutes": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": ops.MAX_MINUTES,
+                        "description": "Default 60.",
+                    },
+                    "end": {"type": "string", "description": "RFC 3339 end of the window; default now."},
+                    "severity": {"enum": list(ops.SEVERITIES)},
+                    "contains": {"type": "string", "maxLength": 100},
+                    "limit": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": ops.MAX_ENTRIES,
+                        "description": "Default 100.",
+                    },
+                }
+            ),
+            ops.ops_logs,
+        ),
+        Tool(
+            "ops_metrics",
+            "Per step over a window of at most 6 hours: a service's requests, 5xx responses, 5xx ratio and p95 "
+            "latency, or a job's executions by outcome; with totals. Compare a window after a change with one before.",
+            _schema(
+                {
+                    "service": records.SERVICE,
+                    "job": records.JOB,
+                    "project": records.PROJECT,
+                    "minutes": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": ops.MAX_MINUTES,
+                        "description": "Default 60.",
+                    },
+                    "end": {"type": "string", "description": "RFC 3339 end of the window; default now."},
+                }
+            ),
+            ops.ops_metrics,
+        ),
+        Tool(
+            "ops_revisions",
+            "A declared service's recent revisions, newest first: image, the commit its tag names, created, ready "
+            "(with the condition's reason) and traffic.",
+            _schema(
+                {
+                    "service": records.SERVICE,
+                    "project": records.PROJECT,
+                    "limit": {"type": "integer", "minimum": 1, "maximum": ops.MAX_ITEMS},
+                },
+                ("service",),
+            ),
+            ops.ops_revisions,
+        ),
+        Tool(
+            "ops_executions",
+            "A declared job's recent executions and their outcomes.",
+            _schema(
+                {
+                    "job": records.JOB,
+                    "project": records.PROJECT,
+                    "limit": {"type": "integer", "minimum": 1, "maximum": ops.MAX_ITEMS},
+                },
+                ("job",),
+            ),
+            ops.ops_executions,
+        ),
+        Tool(
+            "incident_record",
+            "Create or update the team's record of one failure (a team artifact its members see): the fingerprint is "
+            "computed from the service or job, the source and, for an alert, its policy. Each call adds this run's "
+            "occurrence; the parts given replace the record's (a new record needs a title).",
+            _schema(records.RECORD_SCHEMA, ("source",)),
+            records.incident_record,
+            write=True,
+        ),
+        Tool(
+            "incident_jira",
+            "Without a comment: create the record's one Jira issue, only once its pull request is merged on the "
+            "control repository (not_approved otherwise), and put its key on that pull request and the record. With "
+            "a comment: add it to the record's existing issue (a new occurrence, a post-incident summary).",
+            _schema(
+                {
+                    "fingerprint": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,79}$"},
+                    "comment": {"type": "string", "maxLength": records.MAX_TEXT},
+                },
+                ("fingerprint",),
+            ),
+            records.incident_jira,
+            write=True,
+        ),
+        Tool(
+            "commit_comment",
+            "Report a deployment's outcome on the commit a revision's image is tagged with, in the service's source "
+            "repository, and on the merged pull request that brought it.",
+            _schema(
+                {
+                    "service": records.SERVICE,
+                    "project": records.PROJECT,
+                    "revision": {"type": "string", "maxLength": 100},
+                    "body": {"type": "string", "minLength": 1, "maxLength": 20_000},
+                },
+                ("service", "revision", "body"),
+            ),
+            records.commit_comment,
             write=True,
         ),
     )

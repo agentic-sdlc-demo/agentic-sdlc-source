@@ -83,3 +83,5 @@ do this as the user, so the downstream system's own permissions still apply.
   comments, always with event `COMMENT`; the pull request facts carry its head commit and title. Jira updates an
   issue's summary and description. Bitbucket answers `not_supported` for these for now.
 - [DEC-0021](../decisions/DEC-0021.md): GitHub's open pull requests carry their head commit.
+- Phase 6 ([DEC-0030](../decisions/DEC-0030.md)): Jira finds a project's issues by label and comments on an issue; GitHub resolves a commit from a
+  prefix, lists the merged pull requests that brought it and comments on it.

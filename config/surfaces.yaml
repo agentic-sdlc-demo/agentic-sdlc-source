@@ -20,5 +20,5 @@ surfaces:
       The event agents' deployment (ci_workflow_agent, operations_agent) acting as the system identity through
       event_agent_mcp (DEC-0007, DEC-0015); its grants come from env/<env>/system.yaml only.
     system: true
-    tool_groups: [repositories, ci_read, ci_write, code_workspace, ci_review_read, ci_review_write]
+    tool_groups: [repositories, ci_read, ci_write, code_workspace, ci_review_read, ci_review_write, ops_read, ops_write]
     # knowledge search for unattended runs: later

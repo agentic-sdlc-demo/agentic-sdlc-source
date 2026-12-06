@@ -50,8 +50,13 @@ flowchart LR
 | `pull_request_files`, `pull_request_checks`, `jira_read_issue` | A pull request's changed files, its title, description and CI checks, and the team's Jira issues, for reviews |
 | `pull_request_review` | The run's review of its pull request by the machine user, event `COMMENT` only; its structured `findings` are recorded with the feature for a revision to address ([DEC-0021](../../spec/decisions/DEC-0021.md)) |
 | `finding_task` | One Jira Task per pull request and analysis for findings at or above the team's severity, recorded first under `records/` |
+| `ops_logs`, `ops_metrics`, `ops_revisions`, `ops_executions` | `ops_read` ([DEC-0030](../../spec/decisions/DEC-0030.md)): logs (at most 6 hours, 200 entries, no request bodies), request count, 5xx ratio and p95 latency or job outcomes per step, revisions (image, commit tag, ready, traffic) and executions of one Cloud Run service or job the run's team declares in `systems.google_cloud`; read with this service's own credentials |
+| `incident_record` | `ops_write`: the record of one failure as a team artifact under `artifacts/teams/<team>/<fingerprint>/`, created or updated with its diagnosis, evidence and occurrences; the fingerprint is computed from the service or job, the source and the alert policy |
+| `incident_jira` | `ops_write`: the record's one Jira issue (labels `sdlc-<kind>`, `sdlc-fp-<fingerprint>`, type from the team's `issue_types`) only once `incidents/<fp>.md` or `bugs/<fp>.md` is on main of the control repository from a pull request a person merged; its key on that pull request and on the record; later, comments on that issue |
+| `commit_comment` | `ops_write`: a deployment's outcome on the commit a revision's image tag names, in the service's `source_repo`, and on the merged pull request that brought it |
 
-Each write is recorded in the feature's `features/<id>/links.yaml` on its branch in the control repository.
+Each write of a feature's run is recorded in the feature's `features/<id>/links.yaml` on its branch in the control
+repository. The operations tools never change a service, a revision or traffic.
 
 ## Configuration
 
@@ -93,6 +98,9 @@ CONFIG_SOURCE=.data/config STORE_MOUNT_PATH=.data/store WORKSPACE_MODE=local uv 
 Terraform: [infra/gcp/events.tf](../../infra/gcp/events.tf). Runs as `sdlc-dev-event-agent-mcp`; mounts only
 `artifacts/system/`; reads `system-pat-github` and `system-pat-jira`; may start the Code Workspace job with overrides
 and read its executions (both granted on that job only). Only the event agents' service account may invoke it.
+The operations tools (DEC-0030) need `roles/logging.viewer`, `roles/monitoring.viewer` and `roles/run.viewer` on the
+project and a second mount, `artifacts/teams/` at `$STORE_MOUNT_PATH/artifacts/teams`, read-write: both come with
+phase 6 milestone 6.
 
 ```sh
 TAG=$(git rev-parse --short=12 HEAD); REPO=europe-west3-docker.pkg.dev/<project>/sdlc-dev

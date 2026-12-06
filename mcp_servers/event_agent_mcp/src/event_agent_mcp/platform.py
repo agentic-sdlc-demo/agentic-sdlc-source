@@ -12,12 +12,14 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from sdlc_artifacts import TeamArtifacts
 from sdlc_config_store import Bundle, ConfigStore
 from sdlc_identity import GoogleTokens, IdentitySettings, SystemCaller, identify_system
 from sdlc_logging import audit
 from sdlc_policy import EffectivePolicy, NotATeamMember, system_policy
 
 from event_agent_mcp.errors import ToolError
+from event_agent_mcp.ops import GoogleCloud
 from event_agent_mcp.settings import Settings
 from event_agent_mcp.tools import TOOLS, Tool
 from event_agent_mcp.workspace import WorkspaceRunner
@@ -80,12 +82,20 @@ class Run:
 
 class Platform:
     def __init__(
-        self, settings: Settings, store: ConfigStore, tokens: GoogleTokens, workspace: WorkspaceRunner | None = None
+        self,
+        settings: Settings,
+        store: ConfigStore,
+        tokens: GoogleTokens,
+        workspace: WorkspaceRunner | None = None,
+        cloud: GoogleCloud | None = None,
+        team_artifacts: TeamArtifacts | None = None,
     ) -> None:
         self.settings = settings
         self.store = store
         self.tokens = tokens
         self.workspace = workspace
+        self.cloud = cloud  # Google Cloud reads for ops_read (DEC-0030)
+        self.team_artifacts = team_artifacts or TeamArtifacts(settings.store_root)  # incident and bug records
         self.audiences = frozenset({settings.public_url, f"{settings.public_url}/mcp"})
 
     async def identify(self, headers: Mapping[str, str]) -> tuple[SystemCaller, Bundle]:

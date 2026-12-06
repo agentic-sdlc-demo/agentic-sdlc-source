@@ -48,6 +48,8 @@ test("recorded answers read as sentences", () => {
   assert.equal(describeAnswer("team_scope", "yes", "payments"), "You switched the chat to payments.");
   assert.equal(describeAnswer("team_scope", "no"), "You kept the chat's team.");
   assert.equal(describeAnswer("artifact_approval", "yes"), "You approved it.");
+  assert.equal(describeAnswer("record_confirmation", "yes"), "You confirmed the record.");
+  assert.equal(describeAnswer("record_confirmation", "no"), "You did not confirm the record.");
   assert.equal(describeAnswer("merge_wait", "cancel"), "You stopped here; the pull request stays open.");
   assert.equal(describeAnswer("feature_approval", JSON.stringify({ approve: true, epic: "PAY-5" })), "You approved it under epic PAY-5.");
   assert.equal(describeAnswer("feature_approval", JSON.stringify({ approve: false })), "You did not approve it yet.");

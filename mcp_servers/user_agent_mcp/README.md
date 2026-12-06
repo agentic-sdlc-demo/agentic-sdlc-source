@@ -57,6 +57,7 @@ flowchart LR
 | `control_publish`, `plan_publish` | The design and each `plan-<repo>.md`, approved in chat, committed to the feature's branch |
 | `control_status`, `control_pull_requests` | Approvals, the feature's pull request and its state |
 | `feature_finalize` | `[agentic-sdlc] <feature>` pull request into main, once every plan is approved |
+| `record_publish`, `record_status` | An incident or bug record (a team artifact) the user confirmed in chat, committed as the user to `incidents/<fp>.md` or `bugs/<fp>.md` on `agentic-sdlc/<kind>/<fp>` with its pull request into main; where the record's pull request stands ([DEC-0030](../../spec/decisions/DEC-0030.md)) |
 
 HTTP API for sdlc_ui, same identity, policy and audit: `GET /api/me`, `GET /api/artifacts`,
 `GET|DELETE /api/artifacts/{name}`, `GET /api/connections`, `PUT|DELETE /api/connections/{provider}`,

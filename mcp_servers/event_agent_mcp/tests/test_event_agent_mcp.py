@@ -3,6 +3,7 @@ plan and implementation chain on the feature branches (DEC-0015), against faked 
 
 import json
 import logging
+import re
 from pathlib import Path
 
 import httpx
@@ -11,6 +12,7 @@ import pytest
 import yaml
 from cryptography.hazmat.primitives.asymmetric import rsa
 from event_agent_mcp import SERVICE, create_app, create_platform
+from event_agent_mcp.ops import GoogleCloud
 from event_agent_mcp.settings import Settings
 from event_agent_mcp.tools import TOOLS
 from sdlc_config_store import DirSource, make_bundle, make_pointer
@@ -44,6 +46,8 @@ CONFIG = {
             "tools": ["pull_request_files", "pull_request_checks", "jira_read_issue"],
         },
         "ci_review_write": {"description": "-", "tools": ["pull_request_review", "finding_task"]},
+        "ops_read": {"description": "-", "tools": ["ops_logs", "ops_metrics", "ops_revisions", "ops_executions"]},
+        "ops_write": {"description": "-", "tools": ["incident_record", "incident_jira", "commit_comment"]},
     },
     "surfaces": {
         "event_agents": {
@@ -56,6 +60,8 @@ CONFIG = {
                 "code_workspace",
                 "ci_review_read",
                 "ci_review_write",
+                "ops_read",
+                "ops_write",
             ],
         },
         "user_agent": {"description": "-", "tool_groups": ["repositories"]},
@@ -87,7 +93,16 @@ CONFIG = {
     "members": {},
     "blocked": [],
     "system": {
-        "tool_groups": ["repositories", "ci_read", "ci_write", "code_workspace", "ci_review_read", "ci_review_write"],
+        "tool_groups": [
+            "repositories",
+            "ci_read",
+            "ci_write",
+            "code_workspace",
+            "ci_review_read",
+            "ci_review_write",
+            "ops_read",
+            "ops_write",
+        ],
         "sources": [],
         "teams": ["payments"],
         "machine_users": {"github": "sdlc-bot", "jira_cloud": "sdlc-bot@example.test"},
@@ -125,6 +140,27 @@ CONFIG = {
             "writes": ["pull_request_review", "finding_task"],
             "limits": {},
         },
+        "ops_alert_triage": {
+            "description": "-",
+            "agent": "operations_agent",
+            "workflow": "alert_triage",
+            "enabled": True,
+            "writes": ["incident_record", "incident_jira"],
+        },
+        "ops_deployment_check": {
+            "description": "-",
+            "agent": "operations_agent",
+            "workflow": "deployment_check",
+            "enabled": True,
+            "writes": ["commit_comment", "incident_record", "incident_jira"],
+        },
+        "ops_confirm": {
+            "description": "-",
+            "agent": "operations_agent",
+            "workflow": "incident_confirm",
+            "enabled": True,
+            "writes": ["incident_jira", "incident_record"],
+        },
         "off": {
             "description": "-",
             "agent": "ci_workflow_agent",
@@ -136,7 +172,22 @@ CONFIG = {
     "team_systems": {
         "payments": {
             "jira": [
-                {"provider": "jira_cloud", "base_url": "https://pay.atlassian.net", "project": "PAY", "default": True}
+                {
+                    "provider": "jira_cloud",
+                    "base_url": "https://pay.atlassian.net",
+                    "project": "PAY",
+                    "default": True,
+                    "issue_types": {"incident": "Task", "bug": "Bug"},
+                }
+            ],
+            "google_cloud": [
+                {
+                    "project": "proj-dev",
+                    "region": "europe-west3",
+                    "services": ["payments-api"],
+                    "jobs": ["payments-settle"],
+                    "source_repo": "org/payments",
+                }
             ],
             "confluence": [],
             "repositories": [
@@ -195,10 +246,22 @@ class FakeJira:
         self.links: list[tuple[str, str]] = []
         self.web: list[tuple[str, str]] = []
         self.auth: list[str] = []
+        self.comments: dict[str, list] = {}
 
     def handle(self, request: httpx.Request) -> httpx.Response:
         self.auth.append(request.headers.get("authorization", ""))
         path, method = request.url.path.removeprefix("/rest/api/3"), request.method
+        if method == "POST" and path == "/search/jql":
+            label = re.search(r'labels = "([^"]+)"', json.loads(request.content)["jql"])
+            found = [
+                {"key": k, "fields": {"summary": i["summary"], "issuetype": {"name": i["type"]}}}
+                for k, i in self.issues.items()
+                if label and label.group(1) in (i.get("fields") or {}).get("labels", ())
+            ]
+            return httpx.Response(200, json={"issues": found})
+        if method == "POST" and path.endswith("/comment"):
+            self.comments.setdefault(path.split("/")[2], []).append(json.loads(request.content)["body"])
+            return httpx.Response(201, json={"id": "c1"})
         if method == "POST" and path == "/issue":
             fields = json.loads(request.content)["fields"]
             key = f"PAY-{50 + len(self.issues)}"
@@ -222,6 +285,104 @@ class FakeJira:
         if method == "POST" and path.endswith("/remotelink"):
             self.web.append((path.split("/")[2], json.loads(request.content)["object"]["url"]))
             return httpx.Response(201, json={})
+        return httpx.Response(404)
+
+
+DEPLOYED = "abcdef123456"  # the commit the newest revision's image is tagged with
+DEPLOYED_FULL = DEPLOYED + "7" * 28
+
+
+class FakeCloud:
+    """Cloud Logging, Cloud Monitoring and the Cloud Run Admin API for project proj-dev, as the service account reads
+    them: every request is kept, so a test can see what was asked."""
+
+    RUN = "/v2/projects/proj-dev/locations/europe-west3"
+
+    def __init__(self):
+        self.requests: list[httpx.Request] = []
+
+    def handle(self, request: httpx.Request) -> httpx.Response:
+        self.requests.append(request)
+        assert request.headers["authorization"] == "Bearer cloud-token"
+        host, path = request.url.host, request.url.path
+        if host == "logging.googleapis.com" and path == "/v2/entries:list":
+            entry = {
+                "timestamp": "2026-12-06T10:00:00Z",
+                "severity": "ERROR",
+                "logName": "projects/proj-dev/logs/run.googleapis.com%2Fstderr",
+                "resource": {"labels": {"revision_name": "payments-api-00002-bad"}},
+                "jsonPayload": {"message": "boom", "card_number": "4111 1111 1111 1111"},
+                "httpRequest": {
+                    "requestMethod": "POST",
+                    "status": 500,
+                    "requestUrl": "https://payments.example/refunds?token=secret",
+                    "latency": "0.4s",
+                },
+            }
+            return httpx.Response(200, json={"entries": [entry, {"textPayload": "x" * 5000, "severity": "ERROR"}]})
+        if host == "monitoring.googleapis.com":
+            metric = request.url.params["filter"]
+            at = ["2026-12-06T10:01:00Z", "2026-12-06T10:02:00Z"]
+            if "request_count" in metric:
+                series = [
+                    {
+                        "metric": {"labels": {"response_code_class": "2xx"}},
+                        "points": [
+                            {"interval": {"endTime": at[0]}, "value": {"int64Value": "90"}},
+                            {"interval": {"endTime": at[1]}, "value": {"int64Value": "80"}},
+                        ],
+                    },
+                    {
+                        "metric": {"labels": {"response_code_class": "5xx"}},
+                        "points": [
+                            {"interval": {"endTime": at[1]}, "value": {"int64Value": "20"}},
+                        ],
+                    },
+                ]
+            elif "request_latencies" in metric:
+                series = [{"points": [{"interval": {"endTime": at[1]}, "value": {"doubleValue": 5300.04}}]}]
+            else:
+                series = [
+                    {
+                        "metric": {"labels": {"result": "failed"}},
+                        "points": [
+                            {"interval": {"endTime": at[0]}, "value": {"int64Value": "1"}},
+                        ],
+                    }
+                ]
+            return httpx.Response(200, json={"timeSeries": series})
+        if host == "run.googleapis.com" and path == f"{self.RUN}/services/payments-api":
+            return httpx.Response(
+                200, json={"trafficStatuses": [{"revision": "payments-api-00001-good", "percent": 100}]}
+            )
+        if host == "run.googleapis.com" and path == f"{self.RUN}/services/payments-api/revisions":
+            image = "europe-west3-docker.pkg.dev/proj-dev/r/payments-api"
+            revisions = [
+                {
+                    "name": f"{self.RUN[4:]}/services/payments-api/revisions/payments-api-00001-good",
+                    "createTime": "2026-12-05T10:00:00Z",
+                    "containers": [{"image": f"{image}:0123456789ab"}],
+                    "conditions": [{"type": "Ready", "state": "CONDITION_SUCCEEDED"}],
+                },
+                {
+                    "name": f"{self.RUN[4:]}/services/payments-api/revisions/payments-api-00002-bad",
+                    "createTime": "2026-12-06T10:00:00Z",
+                    "containers": [{"image": f"{image}:{DEPLOYED}"}],
+                    "conditions": [
+                        {"type": "Ready", "state": "CONDITION_FAILED", "reason": "HealthCheckContainerError"}
+                    ],
+                },
+            ]
+            return httpx.Response(200, json={"revisions": revisions})
+        if host == "run.googleapis.com" and path == f"{self.RUN}/jobs/payments-settle/executions":
+            execution = {
+                "name": "x/executions/payments-settle-abc12",
+                "createTime": "2026-12-06T09:00:00Z",
+                "taskCount": 1,
+                "failedCount": 1,
+                "conditions": [{"type": "Completed", "state": "CONDITION_FAILED"}],
+            }
+            return httpx.Response(200, json={"executions": [execution]})
         return httpx.Response(404)
 
 
@@ -317,8 +478,13 @@ def env(tmp_path, systems):
         tokens={"SYSTEM_TOKEN_GITHUB": SYSTEM_TOKEN, "SYSTEM_TOKEN_JIRA_CLOUD": "jira-system-token"},
     )
     workspace = Workspace(target)
+    cloud = FakeCloud()
+    SYSTEMS["cloud"] = cloud
     platform = create_platform(
-        settings, tokens=GoogleTokens(verify_id_token=verify_locally, clock=lambda: NOW), workspace=workspace
+        settings,
+        tokens=GoogleTokens(verify_id_token=verify_locally, clock=lambda: NOW),
+        workspace=workspace,
+        cloud=GoogleCloud(token=lambda: "cloud-token", transport=httpx.MockTransport(cloud.handle)),
     )
     platform.store.load()
     with TestClient(create_app(platform=platform)) as client:
@@ -389,6 +555,7 @@ def test_a_run_sees_only_the_writes_its_subscription_declares(env):
     client, *_ = env
     reads = {"feature_status", "control_read_file", "repo_list", "repo_read_file", "repo_pull_requests"}
     reads |= {"pull_request_files", "pull_request_checks", "jira_read_issue"}
+    reads |= {"ops_logs", "ops_metrics", "ops_revisions", "ops_executions"}
     assert listed(client, run_headers("ci_comment")) == reads | {"pull_request_comment"}
     assert listed(client, run_headers("ci_implement")) == reads | {
         "implementation_open_pull_request",
@@ -652,3 +819,241 @@ def test_a_review_reads_only_the_teams_jira_and_needs_a_review_run(env):
     assert error and other["error"] == "constraint_denied"
     wrong, error = call(client, "pull_request_review", review_headers("ci_implement"), body="x")
     assert error and wrong["error"] == "not_allowed"  # not one of ci_implement's writes
+
+
+# Operations (DEC-0030) -------------------------------------------------------------------------------------------
+
+
+def ops_headers(subscription: str = "ops_alert_triage", run_id: str = "ops-1", subject: str = "") -> dict[str, str]:
+    headers = run_headers(subscription, run_id=run_id)
+    headers |= {
+        "X-SDLC-Event-Source": "google_cloud",
+        "X-SDLC-Event-Type": "alert.opened",
+        "X-SDLC-Event-Subject": subject or "proj-dev/service/payments-api/incident/0.abc",
+    }
+    return headers
+
+
+def test_logs_are_read_only_for_the_teams_declared_services_without_request_bodies(env):
+    client, *_ = env
+    cloud = SYSTEMS["cloud"]
+    found, error = call(
+        client, "ops_logs", ops_headers(), service="payments-api", minutes=30, revision="payments-api-00002-bad"
+    )
+    assert not error, found
+    sent = json.loads(cloud.requests[-1].content)
+    assert sent["resourceNames"] == ["projects/proj-dev"] and sent["pageSize"] == 100
+    assert 'resource.labels.service_name="payments-api"' in sent["filter"]
+    assert (
+        'resource.labels.revision_name="payments-api-00002-bad"' in sent["filter"]
+        and "severity>=WARNING" in sent["filter"]
+    )
+    first, second = found["entries"]
+    assert first["message"] == "boom" and "card_number" not in json.dumps(first)
+    assert first["request"] == {"method": "POST", "status": 500, "path": "/refunds", "latency": "0.4s"}
+    assert len(second["message"]) == 2_000
+    for bad, code in (
+        ({"service": "billing-api"}, "constraint_denied"),
+        ({"service": "payments-api", "project": "proj-prod"}, "constraint_denied"),
+        ({"service": "payments-api", "job": "payments-settle"}, "invalid_argument"),
+        ({"service": "payments-api", "minutes": 361}, "invalid_argument"),
+        ({"service": "payments-api", "revision": 'x" OR severity>=DEBUG'}, "invalid_argument"),
+        ({"job": "payments-settle", "end": "2020-01-01T00:00:00Z"}, "invalid_argument"),
+    ):
+        out, error = call(client, "ops_logs", ops_headers(), **bad)
+        assert error and out["error"] == code, (bad, out)
+    job, error = call(
+        client, "ops_logs", ops_headers(), job="payments-settle", contains='say "hi"', execution="payments-settle-abc12"
+    )
+    assert not error
+    sent = json.loads(cloud.requests[-1].content)["filter"]
+    assert 'resource.type="cloud_run_job"' in sent and '"say \\"hi\\""' in sent and "payments-settle-abc12" in sent
+
+
+def test_metrics_revisions_and_executions(env):
+    client, *_ = env
+    metrics, error = call(client, "ops_metrics", ops_headers(), service="payments-api", minutes=120)
+    assert not error, metrics
+    assert metrics["step_seconds"] == 120 and metrics["totals"] == {
+        "requests": 190,
+        "errors_5xx": 20,
+        "error_ratio": 0.1053,
+    }
+    assert metrics["points"][1] == {
+        "at": "2026-12-06T10:02:00Z",
+        "requests": 100,
+        "errors_5xx": 20,
+        "error_ratio": 0.2,
+        "p95_ms": 5300.0,
+    }
+    job, _ = call(client, "ops_metrics", ops_headers(), job="payments-settle")
+    assert job["totals"] == {"failed": 1}
+    revisions, error = call(client, "ops_revisions", ops_headers(), service="payments-api")
+    assert not error, revisions
+    newest, older = revisions["revisions"]
+    assert newest["name"] == "payments-api-00002-bad" and newest["commit"] == DEPLOYED and newest["ready"] is False
+    assert newest["ready_condition"]["reason"] == "HealthCheckContainerError" and older["traffic_percent"] == 100
+    executions, _ = call(client, "ops_executions", ops_headers(), job="payments-settle")
+    assert executions["executions"][0]["outcome"] == "failed"
+    wrong, error = call(client, "ops_revisions", ops_headers(), job="payments-settle")
+    assert error and wrong["error"] == "invalid_argument"
+
+
+def record_of(tmp_store: Path, fp: str) -> dict:
+    from sdlc_artifacts import TeamArtifacts
+    from sdlc_control import front_matter
+
+    found = TeamArtifacts(tmp_store).read("payments", fp)
+    return found | {"meta": front_matter(found["content"])}
+
+
+def test_a_record_is_one_team_artifact_per_fingerprint_with_its_occurrences(env, tmp_path):
+    client, *_ = env
+    args = {"service": "payments-api", "source": "alert", "policy": "payments-api 5xx ratio"}
+    first, error = call(
+        client,
+        "incident_record",
+        ops_headers(),
+        **args,
+        title="Refunds fail with 5xx",
+        summary="A bad deploy.",
+        evidence=["20% 5xx at 10:02"],
+    )
+    assert not error, first
+    assert (
+        first["created"]
+        and first["kind"] == "incident"
+        and first["state"] == "open"
+        and first["fingerprint"].startswith("alert-payments-api-")
+    )
+    again, _ = call(client, "incident_record", ops_headers(run_id="ops-2"), **args, impact="Refunds fail.")
+    assert not again["created"] and again["new_occurrence"] is False and again["occurrences"] == 1  # the same incident
+    later, _ = call(
+        client,
+        "incident_record",
+        ops_headers(run_id="ops-3", subject="proj-dev/service/payments-api/incident/0.def"),
+        **args,
+    )
+    assert later["fingerprint"] == first["fingerprint"] and later["occurrences"] == 2 and later["version"] == 3
+    record = record_of(tmp_path / "store", first["fingerprint"])
+    assert record["kind"] == "incident" and record["state"] == "open" and record["team"] == "payments"
+    assert record["meta"]["sections"] == {
+        "summary": "A bad deploy.",
+        "evidence": ["20% 5xx at 10:02"],
+        "impact": "Refunds fail.",
+    }
+    assert "## Timeline" in record["content"] and "# Incident: Refunds fail with 5xx" in record["content"]
+    other, _ = call(
+        client,
+        "incident_record",
+        ops_headers(),
+        service="payments-api",
+        source="alert",
+        policy="p95 latency",
+        title="Slow",
+    )
+    assert other["fingerprint"] != first["fingerprint"]
+    for bad, code in (
+        ({"service": "payments-api", "source": "alert", "title": "x"}, "invalid_argument"),  # an alert needs its policy
+        ({"service": "payments-api", "source": "rollout"}, "invalid_argument"),  # a new record needs a title
+        ({"service": "billing-api", "source": "rollout", "title": "x"}, "constraint_denied"),
+        (
+            {"job": "payments-settle", "source": "job", "title": "x", "links": ["javascript:alert(1)"]},
+            "invalid_argument",
+        ),
+    ):
+        out, error = call(client, "incident_record", ops_headers(), **bad)
+        assert error and out["error"] == code, (bad, out)
+
+
+def confirm_record(ctrl: FakeGitHub, kind: str, fp: str, by: str = "grace", number: int = 40) -> None:
+    """A team member's record pull request on the control repository, merged by `by`."""
+    branch = f"agentic-sdlc/{kind}/{fp}"
+    meta = {"fingerprint": fp, "kind": kind, "title": "Refunds fail with 5xx", "confirmed_by": "ada@example.test"}
+    ctrl.trees[branch] = {}
+    ctrl.push(branch, f"{kind}s/{fp}.md", with_front_matter("# Incident: Refunds fail with 5xx\n\nA bad deploy.", meta))
+    ctrl.prs[number] = {"title": "[agentic-sdlc] Incident: x", "head": branch, "base": "main", "body": ""}
+    ctrl.merge(number, by=by)
+
+
+def test_a_jira_issue_only_for_a_record_a_person_merged_and_only_once(env, tmp_path):
+    client, ctrl, *_ = env
+    jira = SYSTEMS["jira"]
+    record, _ = call(
+        client,
+        "incident_record",
+        ops_headers(),
+        service="payments-api",
+        source="alert",
+        policy="5xx",
+        title="Refunds fail with 5xx",
+    )
+    fp = record["fingerprint"]
+    refused, error = call(client, "incident_jira", ops_headers("ops_confirm"), fingerprint=fp)
+    assert error and refused["error"] == "not_approved" and len(jira.issues) == 1
+    nothing, error = call(client, "incident_jira", ops_headers(), fingerprint=fp, comment="Seen again.")
+    assert error and nothing["error"] == "not_approved"
+    confirm_record(ctrl, "incident", fp, by="sdlc-bot")  # a machine user's merge approves nothing
+    refused, error = call(client, "incident_jira", ops_headers("ops_confirm"), fingerprint=fp)
+    assert error and refused["error"] == "not_approved" and "system account" in refused["message"]
+    confirm_record(ctrl, "bug", fp, number=41)  # the member changed the kind to bug; a person merged it
+    issue, error = call(client, "incident_jira", ops_headers("ops_confirm"), fingerprint=fp)
+    assert not error, issue
+    assert issue["how"] == "created" and issue["kind"] == "bug" and issue["pull_request"] == 41
+    created = jira.issues[issue["key"]]
+    assert created["type"] == "Bug" and created["summary"] == "[agentic-sdlc] Bug: Refunds fail with 5xx"
+    assert created["fields"]["labels"] == ["sdlc-bug", f"sdlc-fp-{fp}"]
+    assert "A bad deploy." in json.dumps(created["fields"]["description"]) and "confirmed_by" not in json.dumps(
+        created["fields"]
+    )
+    assert issue["key"] in ctrl.comments[41][0]
+    kept = record_of(tmp_path / "store", fp)
+    assert kept["state"] == "confirmed" and kept["jira"] == issue["key"] and kept["kind"] == "bug"
+    again, _ = call(client, "incident_jira", ops_headers("ops_confirm", run_id="ops-9"), fingerprint=fp)
+    assert again["how"] == "existing" and again["key"] == issue["key"] and len(jira.issues) == 2
+    later, _ = call(
+        client,
+        "incident_record",
+        ops_headers(run_id="ops-4", subject="x/incident/2"),
+        service="payments-api",
+        source="alert",
+        policy="5xx",
+    )
+    assert later["jira"] == issue["key"] and later["state"] == "confirmed" and later["kind"] == "bug"
+    noted, error = call(client, "incident_jira", ops_headers(), fingerprint=fp, comment="Seen again at 11:00.")
+    assert not error and noted["how"] == "commented" and "Seen again" in json.dumps(jira.comments[issue["key"]])
+
+
+def test_a_deployments_outcome_goes_on_its_commit_and_pull_request(env):
+    client, _, target, *_ = env
+    target.commit_pulls[DEPLOYED_FULL] = [7]
+    headers = ops_headers(
+        "ops_deployment_check", subject="proj-dev/service/payments-api/revision/payments-api-00002-bad"
+    )
+    done, error = call(
+        client,
+        "commit_comment",
+        headers,
+        service="payments-api",
+        revision="payments-api-00002-bad",
+        body="Rollout failed: health check.",
+    )
+    assert not error, done
+    assert done["commit"] == DEPLOYED_FULL and done["pull_request"]["number"] == 7
+    assert (
+        "Rollout failed" in target.commit_comments[DEPLOYED_FULL][0]
+        and "payments-api-00002-bad" in target.comments[7][0]
+    )
+    unknown, error = call(
+        client, "commit_comment", headers, service="payments-api", revision="payments-api-00009-zzz", body="x"
+    )
+    assert error and unknown["error"] == "not_found"
+    not_declared, error = call(
+        client,
+        "commit_comment",
+        ops_headers("ops_alert_triage"),
+        service="payments-api",
+        revision="payments-api-00002-bad",
+        body="x",
+    )
+    assert error and not_declared["error"] == "not_allowed"  # not one of ops_alert_triage's writes

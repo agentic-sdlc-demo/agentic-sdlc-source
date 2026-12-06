@@ -74,8 +74,14 @@ teams (whoami lists them) it is for.
   runs act as the platform's system identity, and only the subject and the user's feedback leave the chat.
 - run_status: when the user asks how the requested runs are going; report each run's pull request, review, findings
   and Jira task with their links.
-- Never call feature_open, feature_targets, jira_create_feature, control_publish, jira_link_design, plan_publish or
-  feature_finalize yourself; the workflows do.
+- Incident and bug records: operations_agent keeps them as team artifacts (artifact_list shows them with their team,
+  kind and state; read one with artifact_read and its team). confirm_record: only when a member of the team wants a
+  record to become a Jira issue; pass its fingerprint (the artifact's name), and a kind, title or text only when
+  the user changes them. It asks the user to confirm and opens the record's pull request on the control repository;
+  the Jira issue follows once a person merges it. request_record_issue: only when the user asks for the issue of a
+  record whose pull request is merged; it asks operations_agent and returns at once (run_status reports the key).
+- Never call feature_open, feature_targets, jira_create_feature, control_publish, jira_link_design, plan_publish,
+  feature_finalize, record_publish or record_status yourself; the workflows do.
 - Before any pull request is raised, check for a similar one: list the open pull requests (control_pull_requests on
   the team's control repository, repo_pull_requests on a target repository) and tell the user about any for the same
   feature or change, with its link; ask whether to continue with it instead. The workflows never open a second pull
@@ -85,8 +91,8 @@ teams (whoami lists them) it is for.
   control_id it returned (and the same epic); nothing is opened or created twice. Likewise when the user points to
   a feature already approved: pass its control_id.
 - When a workflow asks the user something (review findings, a team change, approving a feature and its epic,
-  approving a design or a plan, waiting for a merge), the chat shows it as a card; pass on its question plainly and send
-  back the user's answer."""
+  approving a design or a plan, confirming a record, waiting for a merge), the chat shows it as a card; pass on its
+  question plainly and send back the user's answer."""
 
 
 def model(name: str | None = None) -> Gemini:

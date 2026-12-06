@@ -29,6 +29,8 @@ class FakeGitHub:
         self.files: dict[int, list[dict]] = {}  # a pull request's changed files, as GitHub lists them
         self.checks: dict[str, list[dict]] = {}  # a commit's check runs
         self.reviews: dict[int, list[dict]] = {}  # the reviews posted on a pull request
+        self.commit_pulls: dict[str, list[int]] = {}  # a commit (full ID) and the merged pull requests that brought it
+        self.commit_comments: dict[str, list[str]] = {}  # the comments posted on a commit
 
     def merge(self, number: int, by: str = "grace") -> None:
         pr = self.prs[number]
@@ -136,6 +138,23 @@ class FakeGitHub:
             self.reviews.setdefault(number, []).append(json.loads(request.content))
             n = len(self.reviews[number])
             return httpx.Response(200, json={"id": n, "html_url": f"https://gh/pr/{number}#review-{n}"})
+        if method == "GET" and path.startswith("/commits/") and path.endswith("/pulls") and "|" not in path:
+            sha = path.split("/")[2]
+            return httpx.Response(
+                200,
+                json=[
+                    {"number": n, "state": "closed", "merged_at": "t", "html_url": f"https://gh/pr/{n}", "title": "-"}
+                    for n in self.commit_pulls.get(sha, [])
+                ],
+            )
+        if method == "POST" and path.startswith("/commits/") and path.endswith("/comments"):
+            sha = path.split("/")[2]
+            self.commit_comments.setdefault(sha, []).append(json.loads(request.content)["body"])
+            return httpx.Response(201, json={"html_url": f"https://gh/commit/{sha}#comment"})
+        if method == "GET" and path.startswith("/commits/") and path.count("/") == 2 and "|" not in path:
+            ref = path.split("/")[2]
+            sha = next((s for s in self.commit_pulls if s.startswith(ref)), None)
+            return httpx.Response(200, json={"sha": sha}) if sha else httpx.Response(404)
         if method == "GET" and path.startswith("/commits/") and path.endswith("/check-runs"):
             sha = path.split("/")[2]
             return httpx.Response(200, json={"check_runs": self.checks.get(sha, [])})

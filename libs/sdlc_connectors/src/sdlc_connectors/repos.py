@@ -244,6 +244,44 @@ class GitHub:
         done = self.http.request("POST", f"/repos/{self.repo}/issues/{int(number)}/comments", json={"body": body})
         return (done or {}).get("html_url", "")
 
+    # A deployed commit (DEC-0030): image tags are commits of the source repository.
+
+    def commit(self, ref: str) -> str:
+        """The full ID of a commit given by a prefix of at least 7 hex digits."""
+        if not re.match(r"^[0-9a-f]{7,40}$", ref):
+            raise ConnectorError("invalid", "not a commit")
+        found = self.http.request("GET", f"/repos/{self.repo}/commits/{ref}") or {}
+        sha = str(found.get("sha") or "")
+        if not re.match(r"^[0-9a-f]{40}$", sha):
+            raise ConnectorError("not_found", "no such commit")
+        return sha
+
+    def commit_pull_requests(self, sha: str) -> list[PullRequestFacts]:
+        """The merged pull requests that brought a commit."""
+        if not re.match(r"^[0-9a-f]{40}$", sha):
+            raise ConnectorError("invalid", "not a commit")
+        found = self.http.request("GET", f"/repos/{self.repo}/commits/{sha}/pulls") or []
+        return [
+            PullRequestFacts(
+                number=int(p["number"]),
+                state=str(p.get("state") or ""),
+                merged=bool(p.get("merged_at")),
+                base_branch=str((p.get("base") or {}).get("ref") or ""),
+                head_branch=str((p.get("head") or {}).get("ref") or ""),
+                url=str(p.get("html_url") or ""),
+                title=str(p.get("title") or ""),
+            )
+            for p in found
+            if isinstance(p, dict) and p.get("number") and p.get("merged_at")
+        ]
+
+    def commit_comment(self, sha: str, body: str) -> str:
+        """A comment on a commit; returns its link."""
+        if not re.match(r"^[0-9a-f]{40}$", sha):
+            raise ConnectorError("invalid", "not a commit")
+        done = self.http.request("POST", f"/repos/{self.repo}/commits/{sha}/comments", json={"body": body[:60_000]})
+        return (done or {}).get("html_url", "")
+
     def archive(self, ref: str, max_bytes: int = MAX_ARCHIVE) -> bytes:
         """The repository at a branch or commit as a .tar.gz, with one top-level folder (DEC-0016)."""
         _check(branch=ref)

@@ -41,6 +41,8 @@ flowchart LR
 | `revise_implementation` | Asks for a revision of an open implementation pull request: the open review findings, and the user's feedback if any ([DEC-0021](../../spec/decisions/DEC-0021.md)) |
 | `request_reviews` | Asks for the security and quality reviews of an open pull request |
 | `run_status` | Reports the runs requested in this chat: state, pull requests, reviews, findings, Jira tasks |
+| `confirm_record` | Shows an incident or bug record of the team (a team artifact), and on the user's confirmation opens its pull request on the control repository as the user ([DEC-0030](../../spec/decisions/DEC-0030.md)) |
+| `request_record_issue` | Once the record's pull request is merged, asks operations_agent for its Jira issue (A2A `confirm` to the event gateway) |
 
 Approvals are questions to the user (`adk_request_input`) that sdlc_ui renders as cards and the A2A router turns
 into `input-required`; a workflow resumes only on the answer to its own question.

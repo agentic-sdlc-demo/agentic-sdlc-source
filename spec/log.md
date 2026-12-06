@@ -1,5 +1,14 @@
 ## 2026-12-06
 
+* **Changed**: phase 6 milestone 4 ([DEC-0030](decisions/DEC-0030.md)): [event_agent_mcp](components/event-agent-mcp.md)
+  serves `ops_read` (logs, metrics, revisions and executions of the team's declared Cloud Run services and jobs) and
+  `ops_write` (`incident_record` as a team artifact per fingerprint, `incident_jira` only for a record merged on the
+  control repository, `commit_comment` on a deployed commit and its pull request);
+  [user_agent_mcp](components/user-agent-mcp.md) `record_publish` and `record_status`; [user_agent](components/user-agent.md)
+  `confirm_record` and `request_record_issue`; [sdlc_ui](components/sdlc-ui.md)'s record confirmation card; the
+  [Control Repository](components/control-repository.md)'s `incidents/` and `bugs/` records; the
+  [Connectors](components/connectors.md)' Jira label search and comment, and GitHub commit comments. The event agents'
+  surface lists `ops_read` and `ops_write`.
 * **Changed**: [Event Gateway](components/event-gateway.md), phase 6 milestone 3
   ([DEC-0030](decisions/DEC-0030.md)): `/webhooks/google_cloud` with basic authentication turns Cloud Monitoring
   incidents into `google_cloud` events for the team declaring the service or job; runs named by the incident, the

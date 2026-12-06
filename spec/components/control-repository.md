@@ -35,6 +35,9 @@ of that repository are the same for both, so they live once, in `libs/sdlc_contr
 - Implementations: the pull request from `agentic-sdlc/feature/<control-id>` on the target repository into its
   default branch, titled `[agentic-sdlc] <feature summary>`, with the control ID and Jira keys in its description;
   only for a merged plan, and never a second one; the change set's limits.
+- Incident and bug records ([DEC-0030](../decisions/DEC-0030.md)): `incidents/<fingerprint>.md` or `bugs/<fingerprint>.md`, committed as the
+  member who confirmed it in chat on `agentic-sdlc/<kind>/<fingerprint>` with one pull request into main
+  (`sdlc_control.records`); approved only when a person merges it, and never changed after; its Jira issue follows.
 
 # Out of scope
 

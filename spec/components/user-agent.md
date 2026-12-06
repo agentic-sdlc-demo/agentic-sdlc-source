@@ -125,6 +125,11 @@ Elephant-Goldfish Model: it holds the whole conversation, and its documents are 
 - [DEC-0021](../decisions/DEC-0021.md) milestone 2: `revise_implementation` takes optional feedback and
   sends a `revision` token of its own, so each revision a person asks for is a run; the revision addresses the
   open review findings, and `run_status` shows which it addressed.
+- Phase 6 milestone 4 ([DEC-0030](../decisions/DEC-0030.md)): `confirm_record` reads an incident or bug record of the team (a team artifact),
+  asks the user to confirm it in a card (the kind, title or text changed only when the user says so) and has
+  user_agent_mcp open its pull request on the control repository as the user; `request_record_issue`, once that pull
+  request is merged, asks the event gateway's `/a2a` for `confirm` (`{skill: confirm, repository, number}`), so
+  operations_agent writes the Jira issue.
 - Knowledge ([DEC-0022](../decisions/DEC-0022.md)): in chat, the knowledge tools come only with the `knowledge-lookup` skill, through ADK's
   `SkillToolset` (listed in the instruction, loaded on demand); the main toolset leaves them out. Drafters,
   reviewers and revisers are single-turn: they get the knowledge tools directly and the skill's text before the
