@@ -49,6 +49,7 @@ output "urls" {
     knowledge_search      = local.knowledge_search_url
     event_gateway         = local.event_gateway_url
     github_webhook        = "${local.event_gateway_url}/webhooks/github"
+    google_cloud_webhook  = "${local.event_gateway_url}/webhooks/google_cloud" # Cloud Monitoring's channel (DEC-0030)
   }
 }
 
@@ -57,6 +58,7 @@ output "agent_engines" {
   value = {
     user_agent        = local.user_agent_name
     ci_workflow_agent = local.ci_workflow_agent_name
+    operations_agent  = local.operations_agent_name
   }
 }
 

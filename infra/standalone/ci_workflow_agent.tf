@@ -1,7 +1,7 @@
 # ci_workflow_agent on Agent Runtime (components ci-workflow-agent, agent-runtime; DEC-0007, DEC-0015), deployed from
 # its package as user_agent is (agent_runtime/source.tar.gz and engine.json). It runs as the event agents' service
 # account, the system identity, which event_agent_mcp knows as the `event_agents` caller; the event gateway starts
-# runs on it. Created once ci_workflow_agent_package is set. operations_agent has no engine yet.
+# runs on it. Created once ci_workflow_agent_package is set. operations_agent has its own engine (operations_agent.tf).
 
 locals {
   ci_workflow_agent_on     = var.ci_workflow_agent_package != ""

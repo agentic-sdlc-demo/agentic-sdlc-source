@@ -1,5 +1,10 @@
 ## 2026-12-06
 
+* **Changed**: [Build Packaging](components/build-packaging.md): the standalone Terraform (`infra/standalone/`)
+  catches up with phase 6 ([DEC-0030](decisions/DEC-0030.md)): operations_agent's engine from its package (named in
+  the event gateway's `AGENT_URLS`), event_agent_mcp's read roles and its `artifacts/teams/` access and mount, the
+  `webhook-google-cloud` secret, and behind `ops_alerts_enabled` Cloud Monitoring's webhook channel and five alert
+  policies with the gateway's `WEBHOOK_SECRET_GOOGLE_CLOUD`.
 * **Changed**: [event_agent_mcp](components/event-agent-mcp.md): when no tag points at a revision's image digest, its
   commit is the tag of the newest image index (of the package's last 20 versions) that holds it, since Docker's
   default build tags the index and Cloud Run runs the image in it.

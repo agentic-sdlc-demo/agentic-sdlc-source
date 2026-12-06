@@ -189,8 +189,9 @@ resource "google_storage_bucket" "knowledge" {
 # Secrets ------------------------------------------------------------------------------------------------------------
 
 # Secret Manager (NFR-SEC-004): containers and their readers only; versions are added by hand, never by Terraform.
-# Each reaches its services as an environment variable. iap-oauth-client-secret is read by Terraform only
-# (sdlc_ui.tf), so that value is in the Terraform state.
+# Each reaches its services as an environment variable. Two are read by Terraform, so their values are in the
+# Terraform state: iap-oauth-client-secret, which no service reads (sdlc_ui.tf), and webhook-google-cloud, the
+# password of Cloud Monitoring's webhook channel, which the event gateway checks (operations_agent.tf, DEC-0030).
 locals {
   secrets = {
     "data-encryption-key"     = ["user_agent_mcp"]
@@ -200,6 +201,7 @@ locals {
     "webhook-github"          = ["event_gateway"]
     "webhook-bitbucket"       = ["event_gateway"]
     "webhook-jira"            = ["event_gateway"]
+    "webhook-google-cloud"    = ["event_gateway"] # Cloud Monitoring's channel password; Terraform reads it too
     "system-pat-github"       = ["event_agent_mcp", "code_workspace", "event_gateway"]
     "system-pat-bitbucket"    = ["event_agent_mcp", "code_workspace"]
     "system-pat-jira"         = ["event_agent_mcp"]

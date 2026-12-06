@@ -1,7 +1,9 @@
 # The event gateway on Cloud Run and the event runner job (component event-gateway; DEC-0015, DEC-0019). The gateway
 # is public: GitHub's webhooks carry no Google identity, so every delivery is verified by its signature, and /simulate
 # and /a2a need a declared caller's ID token. Runs are executions of the event runner job, from the gateway's image,
-# which follow the run on ci_workflow_agent's engine to its end. Created once event_gateway_image is set and
+# which follow the run on its agent's engine to its end (AGENT_URLS: ci_workflow_agent's, and operations_agent's once
+# deployed; DEC-0030). Cloud Monitoring's alerts arrive at /webhooks/google_cloud, checked against
+# WEBHOOK_SECRET_GOOGLE_CLOUD once ops_alerts_enabled is set. Created once event_gateway_image is set and
 # ci_workflow_agent is deployed.
 
 locals {
@@ -18,6 +20,11 @@ locals {
     EVENTS_BUCKET = google_storage_bucket.artifacts.name
     RUNNER_JOB    = local.event_runner_job
     AGENT_URL     = "${local.agent_api}/${local.ci_workflow_agent_name}"
+    # One engine per agent (DEC-0030); AGENT_URL stays ci_workflow_agent's.
+    AGENT_URLS = join(",", concat(
+      ["ci_workflow_agent=${local.agent_api}/${local.ci_workflow_agent_name}"],
+      local.operations_agent_on ? ["operations_agent=${local.agent_api}/${local.operations_agent_name}"] : [],
+    ))
   }
 }
 
@@ -98,6 +105,18 @@ resource "google_cloud_run_v2_service" "event_gateway" {
           secret_key_ref {
             secret  = local.secret_id["webhook-github"]
             version = "latest"
+          }
+        }
+      }
+      dynamic "env" { # only once the secret has a version: Cloud Run refuses a revision naming an empty secret
+        for_each = var.ops_alerts_enabled ? [1] : []
+        content {
+          name = "WEBHOOK_SECRET_GOOGLE_CLOUD" # Cloud Monitoring's webhook channel (operations_agent.tf)
+          value_source {
+            secret_key_ref {
+              secret  = local.secret_id["webhook-google-cloud"]
+              version = "latest"
+            }
           }
         }
       }

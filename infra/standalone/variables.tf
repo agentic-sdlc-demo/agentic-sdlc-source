@@ -122,6 +122,16 @@ variable "ci_workflow_agent_package" {
   }
 }
 
+variable "operations_agent_package" {
+  description = "Path of operations_agent's package folder (agentic-sdlc-<commit>/operations_agent). Set: its engine, named in the event gateway's AGENT_URLS, and event_agent_mcp's read roles (DEC-0030)."
+  type        = string
+  default     = ""
+  validation {
+    condition     = var.operations_agent_package == "" || fileexists("${var.operations_agent_package}/agent_runtime/engine.json")
+    error_message = "operations_agent_package must be operations_agent's package folder (../operations_agent), holding agent_runtime/engine.json."
+  }
+}
+
 # user_agent_mcp, event_agent_mcp ------------------------------------------------------------------------------------
 
 variable "user_agent_mcp_ingress" {
@@ -192,4 +202,24 @@ variable "model_location" {
   description = "Vertex AI location of the models (NFR-HOST-005)."
   type        = string
   default     = "eu"
+}
+
+# Operations (DEC-0030) ----------------------------------------------------------------------------------------------
+
+variable "ops_alerts_enabled" {
+  description = "Cloud Monitoring's webhook channel to the event gateway and the operations alert policies. Turn on only once the webhook-google-cloud secret has a version and the event gateway is deployed."
+  type        = bool
+  default     = false
+}
+
+variable "ops_latency_threshold_ms" {
+  description = "p95 request latency of a Cloud Run service above which the operations alert opens."
+  type        = number
+  default     = 5000
+}
+
+variable "ops_error_ratio_threshold" {
+  description = "Share of 5xx responses of a Cloud Run service above which the operations alert opens."
+  type        = number
+  default     = 0.05
 }

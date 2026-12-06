@@ -34,7 +34,7 @@ build and deploy the platform's components. Each component becomes one folder th
   `NPM_CONFIG_REGISTRY` names the npm registry.
 - Add the component's README to each subfolder, and the repository's README to `agentic-sdlc-<commit>/`, for
   reference only.
-- Agents with a `deploy.py` (user_agent, ci_workflow_agent): add `agent_runtime/` to the package, left out of its
+- Agents with a `deploy.py` (user_agent, ci_workflow_agent, operations_agent): add `agent_runtime/` to the package, left out of its
   image, with `source.tar.gz`, the source archive the agent's `deploy.py` sends, made deterministic (the same source
   gives the same bytes), and `engine.json` (entry point, Python version, class methods, commit)
   ([DEC-0028](../decisions/DEC-0028.md)).
@@ -95,7 +95,9 @@ build and deploy the platform's components. Each component becomes one folder th
   package of the eleven deployable components builds with `docker build` from its folder alone; each image starts
   its component, which then stops on its own missing configuration as the original image does.
 - `infra/standalone/` ([DEC-0028](../decisions/DEC-0028.md)): `terraform validate` passes, and a plan
-  from a staged package against a new project creates every component, both engines from their `agent_runtime/`.
+  from a staged package against a new project creates every component, the engines from their `agent_runtime/`.
+  operations_agent's engine, event_agent_mcp's read roles and team artifacts, and the Cloud Monitoring channel and
+  alert policies (behind `ops_alerts_enabled`) follow `infra/gcp/` ([DEC-0030](../decisions/DEC-0030.md)).
 - ci_workflow_agent and operations_agent gained a Dockerfile, in the same form as the other components, so they are
   packaged like the rest.
 

@@ -219,10 +219,10 @@ Then sign in to sdlc_ui, open a chat and ask `whoami`; it should list your teams
 | Change | What to do |
 |---|---|
 | Code of a Cloud Run service or job | Commit, build and push its image, update the tag in `dev.tfvars`, plan, apply |
-| user_agent or ci_workflow_agent code, or `skills/` | Commit, run its `deploy.py` from a clean checkout |
+| user_agent, ci_workflow_agent or operations_agent code, or `skills/` | Commit, run its `deploy.py` from a clean checkout |
 | `config/` | `validate`, `diff`, `publish`, `activate` (no deploy) |
 | Knowledge (a source changed, or a new source) | Wait for the nightly run, or `gcloud run jobs execute sdlc-dev-knowledge-ingest` (no deploy) |
-| A secret | `gcloud secrets versions add`; then a new revision (`terraform apply` with a new image, or `gcloud run services update --update-labels`) for services, nothing for jobs |
+| A secret | `gcloud secrets versions add`; then a new revision for services (`terraform apply` with a new image, or `gcloud run services update <service> --revision-suffix <name>`, which leaves Terraform no drift), nothing for jobs; services name `version = "latest"` |
 | Terraform (`infra/gcp`) | `fmt`, `validate`, plan, review, apply the saved plan |
 
 ## Known issues
@@ -250,6 +250,32 @@ Seen on 2026-12-01 deploying user-agent-mcp `d96d9e30e611`.
 - **Fixed on 2026-12-02:** user_agent_mcp and event_agent_mcp, the two services with Cloud Storage mounts, now allow
   their startup probe 12 failures 10 s apart with a 3 s timeout, about 2 minutes instead of 30 s
   (`infra/gcp/user_agent_mcp.tf`, `infra/gcp/events.tf`). The workaround stays for a mount slower than that.
+
+### Agent Runtime refuses an engine its own session store now and then
+
+Seen in development from 2026-12-05, on every engine (user_agent, ci_workflow_agent, operations_agent), most often in
+the first minutes after a deployment.
+
+- **Symptom:** a call to the engine (`async_list_sessions`, `async_create_session`, `async_stream_query`) fails with
+  `Reasoning Engine Execution failed ... 403 PERMISSION_DENIED ... Permission 'aiplatform.sessions.list'` (or
+  `sessions.get`, `sessionEvents.list`) `denied on resource ... reasoningEngines/<id>`. An event run's stream ends
+  without the workflow's result.
+- **Cause:** on Agent Runtime's side. The engines' service accounts hold `roles/aiplatform.user`, and the same call
+  succeeds again a few seconds to a minute later.
+- **Mitigation:** the event runner lets a new session settle (5 s), then tries a refused session or a stream that ends
+  without a result again on the same session, after 10, 30 and 60 s. Only then does it record the run as failed
+  (`no_result`) and fail the execution, so the job retries it and the resumable workflow continues
+  ([event_gateway](../event_gateway/README.md)). sdlc_ui shows the error; trying again works.
+
+### Cloud Run reports a revision's image by digest, and the commit tag is on its image index
+
+- **Symptom:** a deployment check could not name the revision's commit, so `commit_comment` was refused
+  (`constraint_denied`).
+- **Cause:** Cloud Run's API gives every revision's image as `...@sha256:<digest>`. Docker's default build pushes an
+  OCI image index (the amd64 image and an attestation manifest), and the commit tag points at the index, not at the
+  image Cloud Run runs.
+- **Handled:** event_agent_mcp looks for a tag on the digest, then reads the commit-tagged indexes of the package's
+  last 20 versions for one that holds it (`roles/artifactregistry.reader`).
 
 ## Rolling back
 

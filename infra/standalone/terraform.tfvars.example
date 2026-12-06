@@ -17,6 +17,9 @@ a2a_router_image       = "" # needs user_agent_package
 # Agent Runtime: the agent's package folder, holding agent_runtime/source.tar.gz and engine.json.
 user_agent_package        = "" # ../user_agent
 ci_workflow_agent_package = "" # ../ci_workflow_agent
+operations_agent_package  = "" # ../operations_agent (DEC-0030)
+
+ops_alerts_enabled = false # Cloud Monitoring alerts to the event gateway, once webhook-google-cloud has a version
 
 sdlc_ui_users        = [] # ["user:you@example.test"] or ["domain:example.test"]
 iap_oauth_client_id  = "" # IAP's own OAuth client, for users outside the project's organisation

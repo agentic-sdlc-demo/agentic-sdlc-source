@@ -1,11 +1,12 @@
 # event_agent_mcp on Cloud Run (component event-agent-mcp; DEC-0007, DEC-0015): the system identity's tools, called
-# only by the event agents' engine. It starts the Code Workspace job for a run and follows it. Created once
-# event_agent_mcp_image is set.
+# only by the event agents' engines. It starts the Code Workspace job for a run and follows it, and writes the teams'
+# incident and bug records under artifacts/teams/ (DEC-0030). Created once event_agent_mcp_image is set.
 
 locals {
   event_agent_mcp_on  = var.event_agent_mcp_image != ""
   event_agent_mcp_url = local.run_url["event-agent-mcp"]
   event_agent_store   = "artifacts/system/"
+  event_agent_teams   = "artifacts/teams/" # team artifacts, written only by the system identity (DEC-0030)
 }
 
 resource "google_storage_bucket_iam_member" "event_agent_mcp_config" {
@@ -14,19 +15,21 @@ resource "google_storage_bucket_iam_member" "event_agent_mcp_config" {
   member = "serviceAccount:${local.sa["event_agent_mcp"]}"
 }
 
-# Only the system's artifacts.
+# Only the system's artifacts and the teams' artifacts.
 resource "google_storage_bucket_iam_member" "event_agent_mcp_store" {
   bucket = google_storage_bucket.artifacts.name
   role   = "roles/storage.objectUser"
   member = "serviceAccount:${local.sa["event_agent_mcp"]}"
   condition {
     title       = "event-agent-mcp-prefixes"
-    description = "Only the objects under ${local.event_agent_store}"
-    expression = join(" || ", [
-      "resource.type == \"storage.googleapis.com/Bucket\"",
-      "resource.name.startsWith(\"${local.artifact_objects}/${local.event_agent_store}\")",
-      "resource.name.startsWith(\"${local.artifact_folders}/${local.event_agent_store}\")",
-    ])
+    description = "Only the objects under ${local.event_agent_store} and ${local.event_agent_teams}"
+    expression = join(" || ", concat(
+      ["resource.type == \"storage.googleapis.com/Bucket\""],
+      flatten([for prefix in [local.event_agent_store, local.event_agent_teams] : [
+        "resource.name.startsWith(\"${local.artifact_objects}/${prefix}\")",
+        "resource.name.startsWith(\"${local.artifact_folders}/${prefix}\")",
+      ]]),
+    ))
   }
 }
 
@@ -114,6 +117,10 @@ resource "google_cloud_run_v2_service" "event_agent_mcp" {
         name       = "artifacts-system"
         mount_path = "/data/store/${trimsuffix(local.event_agent_store, "/")}"
       }
+      volume_mounts {
+        name       = "artifacts-teams" # incident and bug records (DEC-0030)
+        mount_path = "/data/store/${trimsuffix(local.event_agent_teams, "/")}"
+      }
       startup_probe {
         period_seconds    = 10
         timeout_seconds   = 3
@@ -135,6 +142,14 @@ resource "google_cloud_run_v2_service" "event_agent_mcp" {
         bucket        = google_storage_bucket.artifacts.name
         read_only     = false
         mount_options = ["only-dir=${trimsuffix(local.event_agent_store, "/")}"]
+      }
+    }
+    volumes {
+      name = "artifacts-teams"
+      gcs {
+        bucket        = google_storage_bucket.artifacts.name
+        read_only     = false
+        mount_options = ["implicit-dirs", "only-dir=${trimsuffix(local.event_agent_teams, "/")}"]
       }
     }
   }

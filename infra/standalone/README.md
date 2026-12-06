@@ -13,15 +13,16 @@ own variable and applies.
 |---|---|
 | `shared.tf` | APIs, one service account per component, telemetry roles, Artifact Registry, VPC with Cloud NAT, the configuration, artifact and knowledge buckets, Secret Manager secrets and their readers |
 | `user_agent_mcp.tf` | user_agent_mcp (Cloud Run) and its bucket access and invokers |
-| `event_agent_mcp.tf` | event_agent_mcp (Cloud Run) |
+| `event_agent_mcp.tf` | event_agent_mcp (Cloud Run), with the system's and the teams' artifacts |
 | `knowledge_search.tf` | Knowledge Search (Cloud Run, internal) |
 | `knowledge_ingest.tf` | The knowledge ingest job (Cloud Run job) and its schedule |
 | `code_workspace.tf` | The Code Workspace job (Cloud Run job) |
-| `event_gateway.tf` | The event gateway (Cloud Run) and the event runner job |
+| `event_gateway.tf` | The event gateway (Cloud Run) and the event runner job, with each event agent's engine in `AGENT_URLS` |
 | `sdlc_ui.tf` | sdlc_ui (Cloud Run behind IAP) |
 | `a2a_router.tf` | The A2A router (Cloud Run) |
 | `user_agent.tf` | user_agent (Agent Runtime) |
 | `ci_workflow_agent.tf` | ci_workflow_agent (Agent Runtime) |
+| `operations_agent.tf` | operations_agent (Agent Runtime), event_agent_mcp's read roles, Cloud Monitoring's webhook channel and alert policies (DEC-0030) |
 | `build_images.sh` | Builds and pushes the Cloud Run components' images from the package folders |
 | `variables.tf`, `outputs.tf`, `versions.tf` | Inputs, outputs, provider (local state; `backend.tf.example` for a bucket) |
 
@@ -82,7 +83,7 @@ project owner. Announce each apply with its plan, and apply only the reviewed pl
    | user_agent_mcp | `data-encryption-key` |
    | event_agent_mcp | `system-pat-github`, `system-pat-jira` |
    | code_workspace | `system-pat-github` |
-   | event_gateway | `webhook-github`, `system-pat-github` |
+   | event_gateway | `webhook-github`, `system-pat-github`; `webhook-google-cloud` (a random value) before `ops_alerts_enabled` |
    | sdlc_ui | `sdlc-ui-oauth-client`, `sdlc-ui-cookie-key` |
 
 6. **Images.** Build each Cloud Run component from its package folder and push it to
@@ -110,6 +111,13 @@ project owner. Announce each apply with its plan, and apply only the reviewed pl
    4. `a2a_router_image`.
    5. `event_agent_mcp_image` and `code_workspace_image`, then `ci_workflow_agent_package = "../ci_workflow_agent"`,
       then `event_gateway_image`.
+   6. Operations (DEC-0030): `operations_agent_package = "../operations_agent"`, which also gives event_agent_mcp
+      read access to the project's logs, metrics, Cloud Run resources and images, and names the engine in the
+      gateway's `AGENT_URLS`. Then add a random version to `webhook-google-cloud` and set `ops_alerts_enabled = true`:
+      one webhook channel to the gateway's `/webhooks/google_cloud` and five alert policies (5xx ratio, p95 latency,
+      revision ready, revision failed, job execution failed; the event runner left out). The gateway keeps only the
+      services and jobs a team declares in `systems.google_cloud` of the configuration, and the system identity
+      needs the `ops_read` and `ops_write` tool groups there.
 
 ## Local files
 
