@@ -192,7 +192,15 @@ class Runner:
                     output = item["output"]  # the workflow's last output is its result
                 if time.monotonic() > deadline:
                     break
-        status = "timed_out" if time.monotonic() > deadline else ("failed" if errors else "done")
+        timed_out = time.monotonic() > deadline
+        if output is None and not timed_out:
+            # The engine broke off the run (for example Agent Runtime refusing its own session store): recorded as
+            # failed, then raised, so the job retries the execution and the resumable workflow continues the session.
+            failed = {"status": "failed", "code": "no_result", "reason": "the run ended without the workflow's result"}
+            record = {"session_id": session_id, "run_id": job["run_id"], "status": "failed", "result": failed}
+            await self.store.write(record_of(job["run_id"]), record)
+            raise RuntimeError(f"{job['run_id']}: the stream ended without the workflow's result ({errors} errors)")
+        status = "timed_out" if timed_out else ("failed" if errors else "done")
         result = result_of(output)
         record = {"session_id": session_id, "run_id": job["run_id"], "status": status, "result": result}
         await self.store.write(record_of(job["run_id"]), record)

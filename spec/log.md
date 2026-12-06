@@ -1,5 +1,13 @@
 ## 2026-12-06
 
+* **Changed**: phase 6 milestone 7 ([DEC-0030](decisions/DEC-0030.md)): Cloud Run reports every revision's image by
+  digest, so [event_agent_mcp](components/event-agent-mcp.md) finds a revision's commit among the image's tags in
+  Artifact Registry, and the [GCP Foundation](components/gcp-foundation.md) gives it `roles/artifactregistry.reader`
+  beside the other operations read roles. Without it no deployment outcome could reach its commit.
+* **Changed**: [Event Gateway](components/event-gateway.md): a run whose engine stream ends without the workflow's
+  result (Agent Runtime intermittently refusing an engine its own session store, seen in development) is recorded as
+  `failed` (`no_result`) and fails the event runner's execution, so the job retries it and the resumable workflow
+  continues the same session; before, it was recorded as `done` with no result.
 * **Changed**: phase 6 milestone 6 ([DEC-0030](decisions/DEC-0030.md)), development:
   [GCP Foundation](components/gcp-foundation.md) gives event_agent_mcp the log, metric and Cloud Run read roles and
   the `artifacts/teams/` mount, the event gateway `AGENT_URLS` with operations_agent's engine, and a Cloud Monitoring

@@ -3,7 +3,8 @@
 Logs, metrics, revisions and job executions of the Cloud Run services and jobs the run's team declares in
 `systems.google_cloud`, and nothing else: each tool names one declared service or job, and every query is built here
 from the declaration, never from text the agent passes. The service account reads with roles/logging.viewer,
-roles/monitoring.viewer and roles/run.viewer; nothing here changes a service, a revision or traffic.
+roles/monitoring.viewer, roles/run.viewer and roles/artifactregistry.reader (the commit of a revision's image);
+nothing here changes a service, a revision or traffic.
 
 Bounds: a window of at most 6 hours ending at most 30 days ago, at most 200 log entries of at most 2,000 characters
 each, at most 20 revisions or executions. Log entries keep their message and the request's method, status, path and
@@ -27,6 +28,7 @@ if TYPE_CHECKING:
 LOGGING = "https://logging.googleapis.com/v2"
 MONITORING = "https://monitoring.googleapis.com/v3"
 RUN = "https://run.googleapis.com/v2"
+REGISTRY = "https://artifactregistry.googleapis.com/v1"
 SCOPE = "https://www.googleapis.com/auth/cloud-platform"
 
 MAX_MINUTES, MAX_ENTRIES, MAX_MESSAGE, MAX_ITEMS, MAX_POINTS = 360, 200, 2_000, 20, 60
@@ -35,6 +37,12 @@ SEVERITIES = ("DEFAULT", "DEBUG", "INFO", "NOTICE", "WARNING", "ERROR", "CRITICA
 NAME = re.compile(r"^[a-z][a-z0-9-]{0,62}$")
 INSTANCE = re.compile(r"^[a-z0-9][a-z0-9-]{0,99}$")  # a revision or an execution
 COMMIT = re.compile(r"^[0-9a-f]{7,40}$")
+# An Artifact Registry image by digest, as Cloud Run reports a revision's image: <location>-docker.pkg.dev/<project>/
+# <repository>/<package>@sha256:<hex>.
+DIGEST = re.compile(
+    r"^(?P<location>[a-z0-9-]+)-docker\.pkg\.dev/(?P<project>[a-z0-9-]+)/(?P<repository>[a-z0-9-]+)/"
+    r"(?P<package>[a-z0-9._/-]+)@(?P<digest>sha256:[0-9a-f]{64})$"
+)
 MESSAGE_KEYS = ("message", "msg", "error", "event")
 
 
@@ -385,6 +393,27 @@ def _base(target: dict[str, str]) -> str:
     return f"{RUN}/projects/{target['project']}/locations/{target['region']}/{target['kind']}s/{target['name']}"
 
 
+async def commit_of_digest(cloud: GoogleCloud, image: str) -> str | None:
+    """The commit an Artifact Registry image given by digest is tagged with, or None. Cloud Run reports every
+    revision's image by digest, so the tag the platform deployed is found in the registry
+    (roles/artifactregistry.reader). A registry that cannot be read leaves the commit unknown."""
+    match = DIGEST.match(image)
+    if not match:
+        return None
+    package = (
+        f"projects/{match['project']}/locations/{match['location']}/repositories/{match['repository']}/packages/"
+        + match["package"].replace("/", "%2F")
+    )
+    try:
+        found = await cloud.request(
+            "GET", f"{REGISTRY}/{package}/tags", params={"filter": f'version="{package}/versions/{match["digest"]}"'}
+        )
+    except ToolError:
+        return None
+    tags = [str(t.get("name") or "").rsplit("/", 1)[-1] for t in found.get("tags") or ()]
+    return next((t for t in tags if COMMIT.match(t)), None)
+
+
 async def revisions(platform: "Platform", target: dict[str, str], limit: int = 10) -> list[dict[str, Any]]:
     cloud = _cloud(platform)
     base = _base(target)
@@ -397,16 +426,19 @@ async def revisions(platform: "Platform", target: dict[str, str], limit: int = 1
     found = await cloud.request("GET", f"{base}/revisions", params={"pageSize": MAX_ITEMS})
     items = sorted(found.get("revisions") or [], key=lambda r: str(r.get("createTime") or ""), reverse=True)
     out = []
+    commits: dict[str, str | None] = {}
     for item in items[:limit]:
         name = str(item.get("name") or "").rsplit("/", 1)[-1]
         image = str(((item.get("containers") or [{}])[0]).get("image") or "")
+        if image not in commits:
+            commits[image] = commit_of(image) or await commit_of_digest(cloud, image)
         ready = _condition(item, "Ready")
         out.append(
             {
                 "name": name,
                 "created": item.get("createTime"),
                 "image": image,
-                "commit": commit_of(image),
+                "commit": commits[image],
                 "ready": ready.get("state") == "CONDITION_SUCCEEDED",
                 "ready_condition": ready,
                 "traffic_percent": traffic.get(name, 0),

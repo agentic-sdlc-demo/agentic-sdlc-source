@@ -289,6 +289,7 @@ class FakeJira:
 
 
 DEPLOYED = "abcdef123456"  # the commit the newest revision's image is tagged with
+DIGEST = "sha256:" + "d" * 64  # that image, by digest
 DEPLOYED_FULL = DEPLOYED + "7" * 28
 
 
@@ -367,13 +368,18 @@ class FakeCloud:
                 {
                     "name": f"{self.RUN[4:]}/services/payments-api/revisions/payments-api-00002-bad",
                     "createTime": "2026-12-06T10:00:00Z",
-                    "containers": [{"image": f"{image}:{DEPLOYED}"}],
+                    "containers": [{"image": f"{image}@{DIGEST}"}],  # as Cloud Run reports it
                     "conditions": [
                         {"type": "Ready", "state": "CONDITION_FAILED", "reason": "HealthCheckContainerError"}
                     ],
                 },
             ]
             return httpx.Response(200, json={"revisions": revisions})
+        registry = "/v1/projects/proj-dev/locations/europe-west3/repositories/r/packages/payments-api/tags"
+        if host == "artifactregistry.googleapis.com" and path == registry:
+            assert request.url.params["filter"].endswith(f'/packages/payments-api/versions/{DIGEST}"')
+            tags = [{"name": f"x/tags/{t}"} for t in ("latest", DEPLOYED)]
+            return httpx.Response(200, json={"tags": tags})
         if host == "run.googleapis.com" and path == f"{self.RUN}/jobs/payments-settle/executions":
             execution = {
                 "name": "x/executions/payments-settle-abc12",

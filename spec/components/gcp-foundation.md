@@ -63,7 +63,8 @@ identity of services and data location are decided once.
 
 - Terraform with remote state in Cloud Storage; projects per environment.
 - Operations ([DEC-0030](../decisions/DEC-0030.md), `infra/gcp/operations.tf`): event_agent_mcp holds
-  `roles/logging.viewer`, `roles/monitoring.viewer` and `roles/run.viewer` on the development project, and writes
+  `roles/logging.viewer`, `roles/monitoring.viewer`, `roles/run.viewer` and `roles/artifactregistry.reader` (Cloud
+  Run reports a revision's image by digest; its commit is the image's tag in the registry) on the development project, and writes
   `artifacts/teams/` through its own mount. One Cloud Monitoring `webhook_basicauth` channel delivers five alert
   policies to the event gateway: a Cloud Run service's 5xx ratio and p95 latency (metric alerts, opened and closed),
   and log-based alerts on Cloud Run's system events for a revision that became ready or failed to and a failed job
