@@ -193,6 +193,37 @@ def cloud_event(payload: Mapping[str, Any]) -> Event | None:
     )
 
 
+def cloud_ignored(payload: Mapping[str, Any]) -> dict[str, str]:
+    """Why cloud_event found no event in a notification, as metadata only for the audit record: the failed check, the
+    policy's sdlc_event and sdlc_action, the incident's state, its resource type, and the names (not the values) of the
+    labels it carries."""
+    incident = payload.get("incident")
+    if not isinstance(incident, Mapping):
+        return {"why": "no_incident"}
+    policy = _labels(incident.get("policy_user_labels"))
+    resource = incident.get("resource") if isinstance(incident.get("resource"), Mapping) else {}
+    metadata = incident.get("metadata") if isinstance(incident.get("metadata"), Mapping) else {}
+    metric = incident.get("metric") if isinstance(incident.get("metric"), Mapping) else {}
+    names = sorted(
+        {f"resource.{k}" for k in (resource.get("labels") or {}) if isinstance(k, str)}
+        | {f"metric.{k}" for k in (metric.get("labels") or {}) if isinstance(k, str)}
+        | {f"user.{k}" for k in (metadata.get("user_labels") or {}) if isinstance(k, str)}
+        | {f"system.{k}" for k in (metadata.get("system_labels") or {}) if isinstance(k, str)}
+    )
+    kind, state = policy.get("sdlc_event", ""), str(incident.get("state") or "").lower()
+    if kind not in CLOUD_TYPES:
+        why = "not_platform_event"
+    elif state not in ("open", "closed"):
+        why = "state"
+    elif state == "open" and kind != "alert" and policy.get("sdlc_action", "") not in CLOUD_ACTIONS:
+        why = "action"
+    else:
+        why = "no_target"
+    out = {"why": why, "sdlc_event": kind, "sdlc_action": policy.get("sdlc_action", ""), "state": state[:20],
+           "resource_type": str(resource.get("type") or "")[:60], "labels": ",".join(names)[:500]}  # fmt: skip
+    return {k: v for k, v in out.items() if v}
+
+
 def run_name(event: Event, subscription_id: str, inputs: Mapping[str, str]) -> str:
     """The run's ID, from the event's facts and what a request added: the same facts, the same run."""
     parts = [event.facts(), subscription_id, inputs.get("repo", ""), inputs.get("feedback", "")]

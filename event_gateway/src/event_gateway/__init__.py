@@ -61,6 +61,7 @@ from event_gateway.triage import (
     Event,
     Match,
     cloud_event,
+    cloud_ignored,
     github_event,
     matches,
     run_name,
@@ -150,7 +151,12 @@ class Gateway:
             return JSONResponse({"error": "bad_request"}, 400)
         event = cloud_event(payload if isinstance(payload, dict) else {})
         if event is None:
-            audit("event.ignored", reason="not_declared", **fields)
+            audit(
+                "event.ignored",
+                reason="not_declared",
+                **fields,
+                **cloud_ignored(payload if isinstance(payload, dict) else {}),
+            )
             return JSONResponse({"matched": 0}, 202)
         fields |= event.metadata()
         try:

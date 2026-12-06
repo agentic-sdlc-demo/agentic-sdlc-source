@@ -926,3 +926,20 @@ def test_a_merged_record_is_confirmed_by_its_webhook_or_a_request_once(env):
         refused = task_of(ask(client, skill="confirm", repository=CONTROL, number=number))
         assert refused["status"]["state"] == "TASK_STATE_REJECTED"
         assert refused["status"]["message"]["parts"][0]["text"].startswith(f"{code}:")
+
+
+def test_an_ignored_notification_says_why_with_label_names_only():
+    from event_gateway.triage import cloud_ignored
+
+    payload = {
+        "incident": {
+            "state": "open",
+            "policy_user_labels": {"sdlc_event": "deployment", "sdlc_action": "ready"},
+            "resource": {"type": "cloud_run_revision", "labels": {"location": "europe-west3", "secret": "s3cr3t"}},
+        }
+    }
+    why = cloud_ignored(payload)
+    assert why == {"why": "no_target", "sdlc_event": "deployment", "sdlc_action": "ready", "state": "open",
+                   "resource_type": "cloud_run_revision", "labels": "resource.location,resource.secret"}  # fmt: skip
+    assert "s3cr3t" not in str(why) and cloud_ignored({}) == {"why": "no_incident"}
+    assert cloud_ignored({"incident": {"policy_user_labels": {}}})["why"] == "not_platform_event"
