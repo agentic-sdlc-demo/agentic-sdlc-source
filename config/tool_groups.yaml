@@ -68,3 +68,14 @@ tool_groups:
     description: >-
       Build and test a change in the Code Workspace job and push its agentic-sdlc/feature/ branch (FR-SDLC-006).
     tools: [workspace_run]
+  ops_read:
+    description: >-
+      Logs, metrics, revisions and job executions of the run's team's declared Cloud Run services and jobs, read-only
+      and bounded (FR-SDLC-008, FR-SDLC-009, DEC-0030).
+    tools: [ops_logs, ops_metrics, ops_revisions, ops_executions]
+  ops_write:
+    description: >-
+      The run's team's incident and bug records as team artifacts; their one Jira issue only once a record is merged on
+      the team's control repository, then comments on it; and a deployment's outcome as a comment on its commit
+      (FR-SDLC-008, FR-SDLC-010, DEC-0030).
+    tools: [incident_record, incident_jira, commit_comment]

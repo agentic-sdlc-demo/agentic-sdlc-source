@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "Events that start unattended runs (FR-TRIG-001, FR-TRIG-003, DEC-0015), and the runs a declared surface may request over A2A (DEC-0018).",
+  "title": "Events that start unattended runs (FR-TRIG-001, FR-TRIG-003, DEC-0015, DEC-0030), and the runs a declared surface may request over A2A (DEC-0018).",
   "type": "object",
   "properties": {
     "subscriptions": {
@@ -35,13 +35,14 @@
                   "bitbucket_cloud",
                   "bitbucket_dc",
                   "jira_cloud",
-                  "jira_dc"
+                  "jira_dc",
+                  "google_cloud"
                 ]
               },
               "type": {
                 "type": "string",
                 "pattern": "^[a-z_:]+$",
-                "description": "The provider's event name, for example pull_request."
+                "description": "The provider's event name, for example pull_request; for google_cloud one of alert, deployment, job_execution (DEC-0030)."
               },
               "action": {
                 "description": "Optional: the event's action, for example closed, or a list of them.",
@@ -77,7 +78,7 @@
                   "repository",
                   "any"
                 ],
-                "description": "Which of a team's repositories the event must come from: its control repository, one of its product repositories, or either."
+                "description": "Which of a team's repositories the event must come from: its control repository, one of its product repositories, or either. Required for a repository provider's events; not given for google_cloud."
               },
               "merged": {
                 "type": "boolean"
@@ -95,9 +96,6 @@
                 "description": "A regular expression the source branch must match; named groups become run inputs."
               }
             },
-            "required": [
-              "repository"
-            ],
             "additionalProperties": false
           },
           "writes": {
@@ -155,6 +153,12 @@
               ]
             },
             "description": "What a request may add to the event's facts: one target repository (repo), the user's feedback on an open pull request (feedback), or a revision's own token (revision); either makes the run a revision (DEC-0021)."
+          },
+          "delay_minutes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 20,
+            "description": "Only for google_cloud events: the event runner waits this long before calling the agent, so a health check sees traffic after a rollout (DEC-0030)."
           }
         },
         "required": [
@@ -162,7 +166,6 @@
           "agent",
           "workflow",
           "event",
-          "filters",
           "writes"
         ],
         "additionalProperties": false

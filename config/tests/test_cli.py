@@ -243,6 +243,65 @@ def test_missing_environment_warns_but_validates(config_dir, capsys):
             lambda d: d["systems"]["repositories"][0]["workspace"].pop("test"),
             "'test' is a required property",
         ),
+        # DEC-0030: operations events from Google Cloud
+        (
+            "env/example/teams/platform.yaml",
+            lambda d: d.update(
+                {
+                    "systems": {
+                        "google_cloud": [
+                            {"project": "example-payments-prod", "region": "europe-west3", "services": ["payments-api"]}
+                        ]
+                    }
+                }
+            ),
+            "service 'payments-api' in example-payments-prod is also team 'payments''s",
+        ),
+        (
+            "env/example/teams/payments.yaml",
+            lambda d: d["systems"]["google_cloud"][0].update({"source_repo": "example-org/elsewhere"}),
+            "source_repo 'example-org/elsewhere' is not one of the team's repositories",
+        ),
+        (
+            "env/example/teams/payments.yaml",
+            lambda d: d["systems"]["google_cloud"][0].update({"services": []}),
+            "should be non-empty",
+        ),
+        (
+            "env/example/teams/payments.yaml",
+            lambda d: [d["systems"]["google_cloud"][0].pop(k) for k in ("services", "jobs")],
+            "is not valid under any of the given schemas",
+        ),
+        (
+            "subscriptions.yaml",
+            lambda d: d["subscriptions"]["ops_alert_triage"].update({"filters": {"repository": "any"}}),
+            "ops_alert_triage: filters: a google_cloud event names its team by its service or job",
+        ),
+        (
+            "subscriptions.yaml",
+            lambda d: d["subscriptions"]["ops_alert_triage"].update({"requesters": ["user_agent"]}),
+            "ops_alert_triage: requesters: a google_cloud event cannot be requested",
+        ),
+        (
+            "subscriptions.yaml",
+            lambda d: d["subscriptions"]["ci_implement"].update({"delay_minutes": 5}),
+            "ci_implement: delay_minutes: only for google_cloud events",
+        ),
+        (
+            "subscriptions.yaml",
+            lambda d: d["subscriptions"]["ops_deployment_check"].update({"delay_minutes": 30}),
+            "30 is greater than the maximum of 20",
+        ),
+        (
+            "subscriptions.yaml",
+            lambda d: d["subscriptions"]["ci_implement"].pop("filters"),
+            "ci_implement: filters.repository: which of the team's repositories the event comes from",
+        ),
+        (
+            "subscriptions.yaml",
+            lambda d: d["subscriptions"]["ops_confirm"].update({"enabled": True}),
+            "ops_confirm: writes ['incident_jira', 'incident_record'] are not tools the system identity is given",
+        ),
     ],
 )
 def test_invalid_configuration_fails(config_dir, file, change, message, capsys):
@@ -447,6 +506,42 @@ def test_the_system_identity_and_subscriptions_compile(config_dir, capsys):
     assert main(["validate", "--env", "example", "--dir", str(config_dir)]) == 0
     err = capsys.readouterr().err
     assert "no event starts an unattended run" in err and "ci_write" not in err
+
+
+def test_operations_declarations_compile(config_dir):
+    """DEC-0030: a team's Google Cloud services and jobs, its Jira issue types, and operations_agent's subscriptions,
+    which stay off until its tools are deployed."""
+    edit(
+        config_dir / "env/example/teams/payments.yaml",
+        lambda d: d["systems"]["jira"][1].update({"issue_types": {"bug": "Defect"}}),
+    )
+    config = compile_config(config_dir, "example").config
+    systems = config["team_systems"]["payments"]
+    assert systems["google_cloud"] == [
+        {
+            "project": "example-payments-prod",
+            "region": "europe-west3",
+            "services": ["payments-api", "payments-worker"],
+            "jobs": ["payments-settlement"],
+            "source_repo": "example-org/payments-service",
+        }
+    ]
+    assert systems["jira"][0]["issue_types"] == {"incident": "Task", "bug": "Bug"}
+    assert systems["jira"][1]["issue_types"] == {"incident": "Task", "bug": "Defect"}
+    assert config["team_systems"]["payments"]["repositories"]  # unchanged
+    ops = {k: v for k, v in config["subscriptions"].items() if v["agent"] == "operations_agent"}
+    assert sorted(ops) == [
+        "ops_alert_closed",
+        "ops_alert_triage",
+        "ops_confirm",
+        "ops_deployment_check",
+        "ops_deployment_failed",
+        "ops_job_failure",
+    ]
+    assert not any(v["enabled"] for v in ops.values())
+    assert ops["ops_deployment_check"]["delay_minutes"] == 15
+    assert ops["ops_confirm"]["requesters"] == ["user_agent"]
+    assert "filters" not in ops["ops_alert_triage"]
 
 
 # Knowledge tags (DEC-0022)

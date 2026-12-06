@@ -11,7 +11,8 @@
 #
 # systems: the team's Jira projects, Confluence spaces and product repositories (lists; when one has more than
 # one entry, mark exactly one `default: true`), and control_repo, its sdlc-control repository (DEC-0012): approved
-# artifacts and the record of every agent write; no two teams share one. Tools act with the
+# artifacts and the record of every agent write; no two teams share one; and google_cloud, the Cloud Run services
+# and jobs whose alerts start operations_agent for the team, each declared by one team only (DEC-0030). Tools act with the
 # user's own connection and only on the systems of the run's team (FR-AUTHZ-003).
 name: Payments
 description: Payment services.
@@ -28,6 +29,7 @@ systems:
       base_url: https://example.atlassian.net
       project: PAY
       default: true
+      issue_types: {incident: Task, bug: Bug}   # optional (DEC-0030); these are the defaults
     - provider: jira_cloud
       base_url: https://example.atlassian.net
       project: CARD
@@ -49,3 +51,9 @@ systems:
   control_repo:
     provider: github
     repo: example-org/payments-sdlc-control
+  google_cloud:                      # optional (DEC-0030): the Cloud Run services and jobs the team runs
+    - project: example-payments-prod
+      region: europe-west3
+      services: [payments-api, payments-worker]
+      jobs: [payments-settlement]
+      source_repo: example-org/payments-service   # optional: images built from it, tagged with its commits

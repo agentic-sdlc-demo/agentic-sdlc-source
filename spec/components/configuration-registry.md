@@ -132,3 +132,11 @@ validates it, turns it into an immutable bundle and publishes it where every ser
   an event `action` may be a list, and `filters.repository` may be `any`. A team may declare `reviews`
   (`security.jira_min_severity`, `quality.jira_min_severity`, `quality.max_minor_comments`), compiled with their
   defaults (`major`, `major`, 5). The system Jira account is the `jira_cloud` machine user.
+- [DEC-0030](../decisions/DEC-0030.md): a team's `systems.google_cloud` lists, per project and region, the Cloud Run
+  `services` and `jobs` it runs (each declared by one team only in an environment) and an optional `source_repo`,
+  one of its repositories, whose commits tag the images. A Jira entry may set `issue_types` (`incident`, `bug`;
+  default `Task`, `Bug`). A subscription's event may come from `google_cloud` (`alert`, `deployment`,
+  `job_execution`): it takes no `filters` and no `requesters`, since the team is the one declaring the service or
+  job, and it may set `delay_minutes` (1 to 20). Branch filters may also capture `kind` and `fingerprint`. The
+  tool groups `ops_read` and `ops_write` are declared; operations_agent's six subscriptions are `enabled: false`
+  until its tools and engine are deployed.

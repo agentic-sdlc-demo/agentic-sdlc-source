@@ -7,6 +7,10 @@
 # the team; the gateway reads the same facts from the provider and runs it like the webhook (DEC-0018). `inputs`
 # are what such a request may add: one target repository, the user's feedback for a revision, or `revision`, the
 # request's own token, which makes it a revision of the open implementation pull request (DEC-0021).
+# `google_cloud` events are Cloud Monitoring alert notifications (DEC-0030): the team is the one whose
+# `systems.google_cloud` declares the service or job, so they take no filters, and `delay_minutes` makes the event
+# runner wait before calling the agent. operations_agent's subscriptions stay `enabled: false` until its tools and
+# engine are deployed (phase 6).
 subscriptions:
   ci_implement:
     description: >-
@@ -52,3 +56,72 @@ subscriptions:
     requesters: [user_agent]
     writes: [pull_request_review, finding_task]
     limits: {minutes: 15, file_reads: 40}
+  ops_alert_triage:
+    description: >-
+      A Cloud Monitoring alert opened on one of a team's services (5xx ratio, p95 latency): diagnose it with evidence
+      and create or update the incident's record, a team artifact; nothing goes to Jira (FR-SDLC-009, DEC-0030).
+    agent: operations_agent
+    workflow: alert_triage
+    event: {provider: google_cloud, type: alert, action: opened}
+    writes: [incident_record]
+    limits: {minutes: 10}
+    enabled: false
+  ops_alert_closed:
+    description: >-
+      The alert closed: add the post-incident summary to the open record, and as a comment on its Jira issue once it
+      is confirmed (FR-SDLC-010, DEC-0030).
+    agent: operations_agent
+    workflow: alert_closed
+    event: {provider: google_cloud, type: alert, action: closed}
+    writes: [incident_record, incident_jira]
+    limits: {minutes: 10}
+    enabled: false
+  ops_deployment_check:
+    description: >-
+      A new revision of a team's service is ready: after the wait, compare its error rate and latency with the period
+      before, post the outcome on the commit it was built from (and its pull request), and record a bug when it got
+      worse (FR-SDLC-008, DEC-0030).
+    agent: operations_agent
+    workflow: deployment_check
+    event: {provider: google_cloud, type: deployment, action: ready}
+    delay_minutes: 15
+    writes: [incident_record, commit_comment]
+    limits: {minutes: 10}
+    enabled: false
+  ops_deployment_failed:
+    description: >-
+      A revision of a team's service failed to become ready: find the likely cause in its logs and record a bug
+      (FR-SDLC-008, DEC-0030).
+    agent: operations_agent
+    workflow: deployment_failed
+    event: {provider: google_cloud, type: deployment, action: failed}
+    writes: [incident_record, commit_comment]
+    limits: {minutes: 10}
+    enabled: false
+  ops_job_failure:
+    description: >-
+      An execution of a team's Cloud Run job failed: find the likely cause in its logs and record a bug
+      (FR-SDLC-009, DEC-0030).
+    agent: operations_agent
+    workflow: job_failure
+    event: {provider: google_cloud, type: job_execution, action: failed}
+    writes: [incident_record]
+    limits: {minutes: 10}
+    enabled: false
+  ops_confirm:
+    description: >-
+      An incident or bug record's pull request merged into main on a team's control repository, after a member
+      confirmed it in chat: create its one Jira issue and comment the key on the pull request (FR-SDLC-010, DEC-0012,
+      DEC-0030). A member may also request it from chat once merged.
+    agent: operations_agent
+    workflow: incident_confirm
+    event: {provider: github, type: pull_request, action: closed}
+    filters:
+      repository: control_repo
+      merged: true
+      base_branch: ^main$
+      head_branch: ^agentic-sdlc/(?P<kind>incident|bug)/(?P<fingerprint>[a-z0-9-]{1,80})$
+    requesters: [user_agent]
+    writes: [incident_jira, incident_record, pull_request_comment]
+    limits: {minutes: 10}
+    enabled: false

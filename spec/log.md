@@ -1,5 +1,9 @@
 ## 2026-12-06
 
+* **Changed**: [Configuration Registry](components/configuration-registry.md), phase 6 milestone 1
+  ([DEC-0030](decisions/DEC-0030.md)): `systems.google_cloud` and Jira `issue_types` on teams, `google_cloud` events
+  and `delay_minutes` in subscriptions, the `ops_read` and `ops_write` tool groups, and operations_agent's six
+  subscriptions, declared and off.
 * **Accepted**: [DEC-0030](decisions/DEC-0030.md), decided by the user, phase 6: Google Cloud alerts (metric and log-based) as Cloud
   Monitoring webhooks to the event gateway, no Pub/Sub; the team from a new `systems.google_cloud`;
   [operations_agent](components/operations-agent.md) on its own engine with six workflows; `ops_read` tools on

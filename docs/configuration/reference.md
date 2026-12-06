@@ -83,14 +83,14 @@ File: `config/subscriptions.yaml`. Schema: [`config/schemas/subscriptions.schema
 | `subscriptions.<id>.agent` | `"ci_workflow_agent"` \| `"operations_agent"` | yes |  |
 | `subscriptions.<id>.workflow` | string (pattern `^[a-z][a-z0-9_-]*$`) | yes |  |
 | `subscriptions.<id>.event` | object | yes |  |
-| `subscriptions.<id>.event.provider` | `"github"` \| `"bitbucket_cloud"` \| `"bitbucket_dc"` \| `"jira_cloud"` \| `"jira_dc"` | yes |  |
-| `subscriptions.<id>.event.type` | string (pattern `^[a-z_:]+$`) | yes | The provider's event name, for example pull_request. |
+| `subscriptions.<id>.event.provider` | `"github"` \| `"bitbucket_cloud"` \| `"bitbucket_dc"` \| `"jira_cloud"` \| `"jira_dc"` \| `"google_cloud"` | yes |  |
+| `subscriptions.<id>.event.type` | string (pattern `^[a-z_:]+$`) | yes | The provider's event name, for example pull_request; for google_cloud one of alert, deployment, job_execution (DEC-0030). |
 | `subscriptions.<id>.event.action` | string (pattern `^[a-z_]+$`) or list of string (pattern `^[a-z_]+$`) |  | Optional: the event's action, for example closed, or a list of them. |
-| `subscriptions.<id>.filters` | object | yes |  |
-| `subscriptions.<id>.filters.repository` | `"control_repo"` \| `"repository"` \| `"any"` | yes | Which of a team's repositories the event must come from: its control repository, one of its product repositories, or either. |
+| `subscriptions.<id>.filters` | object |  | Required for a repository provider's events; none for google_cloud, whose team is the one declaring the service or job. |
+| `subscriptions.<id>.filters.repository` | `"control_repo"` \| `"repository"` \| `"any"` |  | Which of a team's repositories the event must come from: its control repository, one of its product repositories, or either. Required for a repository provider's events; not given for google_cloud. |
 | `subscriptions.<id>.filters.merged` | boolean |  |  |
 | `subscriptions.<id>.filters.base_branch` | string |  | A regular expression the target branch must match. |
-| `subscriptions.<id>.filters.head_branch` | string |  | A regular expression the source branch must match; named groups become run inputs. |
+| `subscriptions.<id>.filters.head_branch` | string |  | A regular expression the source branch must match; named groups become run inputs (control_id, repo, kind, fingerprint). |
 | `subscriptions.<id>.writes` | list of string (pattern `^[a-z][a-z0-9_]*$`) | yes | The tools this workflow may call without approval; it may call no other write tool, and a workflow with none cannot be triggered. |
 | `subscriptions.<id>.limits` | object |  |  |
 | `subscriptions.<id>.limits.minutes` | integer (1..25) |  |  |
@@ -98,6 +98,7 @@ File: `config/subscriptions.yaml`. Schema: [`config/schemas/subscriptions.schema
 | `subscriptions.<id>.limits.file_reads` | integer (1..200) |  |  |
 | `subscriptions.<id>.enabled` | boolean |  | Default true; false keeps the subscription declared but matches nothing. |
 | `subscriptions.<id>.requesters` | list of string (pattern `^[a-z][a-z0-9_-]*$`) |  | The surfaces whose declared callers may request this run over A2A for a member of the team (DEC-0018); none: only events start it. |
+| `subscriptions.<id>.delay_minutes` | integer (1..20) |  | Only for google_cloud events: the event runner waits this long before calling the agent, so a health check sees traffic after a rollout (DEC-0030). |
 | `subscriptions.<id>.inputs` | list of `"repo"` \| `"feedback"` \| `"revision"` |  | What a request may add to the event's facts: one target repository (repo), the user's feedback on an open pull request (feedback), or a revision's own token (revision); either makes the run a revision (DEC-0021). |
 
 ## identity
@@ -142,7 +143,7 @@ File: `config/env/<env>/teams.yaml or teams/<id>.yaml`. Schema: [`config/schemas
 | `teams.<id>.name` | string | yes |  |
 | `teams.<id>.description` | string | yes |  |
 | `teams.<id>.roles` | list of string (pattern `^[a-z][a-z0-9_-]*$`) | yes |  |
-| `teams.<id>.systems` | object |  | The team's systems: Jira projects, Confluence spaces and product repositories, each list with one default, and its control repository (DEC-0012). Usually set per environment in env/<env>/teams.yaml. |
+| `teams.<id>.systems` | object |  | The team's systems: Jira projects, Confluence spaces and product repositories, each list with one default, its control repository (DEC-0012), and the Google Cloud services and jobs it runs (DEC-0030). Usually set per environment in env/<env>/teams.yaml. |
 | `teams.<id>.systems.jira` | list of object |  | The team's Jira projects; tools reach only these. |
 | `teams.<id>.systems.jira[].provider` | string (pattern `^[a-z][a-z0-9_-]*$`) | yes |  |
 | `teams.<id>.systems.jira[].base_url` | string (pattern `^https://[^\s/]+(/[^\s]*)?$`) | yes |  |
@@ -153,6 +154,9 @@ File: `config/env/<env>/teams.yaml or teams/<id>.yaml`. Schema: [`config/schemas
 | `teams.<id>.systems.jira[].default` | boolean |  | The team's default of this kind. Exactly one when the list has more than one entry. |
 | `teams.<id>.systems.jira[].story_points_field` | string (pattern `^customfield_[0-9]{1,8}$`) |  | The story points field, such as customfield_10016. Found by name when left out. |
 | `teams.<id>.systems.jira[].epic_type` | string |  | Default Epic. |
+| `teams.<id>.systems.jira[].issue_types` | object |  | The Jira issue type of a confirmed operations record, by its kind (DEC-0030). Default incident: Task, bug: Bug. |
+| `teams.<id>.systems.jira[].issue_types.incident` | string |  |  |
+| `teams.<id>.systems.jira[].issue_types.bug` | string |  |  |
 | `teams.<id>.systems.confluence` | list of object |  | The team's Confluence spaces, each optionally narrowed to a parent page that new pages go under. |
 | `teams.<id>.systems.confluence[].provider` | string (pattern `^[a-z][a-z0-9_-]*$`) | yes |  |
 | `teams.<id>.systems.confluence[].base_url` | string (pattern `^https://[^\s/]+(/[^\s]*)?$`) | yes | The site: https://<site>.atlassian.net/wiki, or the Data Center server. |
@@ -180,6 +184,12 @@ File: `config/env/<env>/teams.yaml or teams/<id>.yaml`. Schema: [`config/schemas
 | `teams.<id>.systems.control_repo.base_url` | string (pattern `^https://[^\s/]+(/[^\s]*)?$`) |  | Data Center: the server. |
 | `teams.<id>.systems.control_repo.branch` | string |  | Default main. |
 | `teams.<id>.systems.control_repo.system_accounts` | list of string |  | Accounts of system identities on the provider; a merge by one of them does not approve. Optional: without any, every merge approves and the repository's branch rules decide who may merge (DEC-0029). |
+| `teams.<id>.systems.google_cloud` | list of object |  | The Cloud Run services and jobs the team runs, per project and region; their alerts, revisions and job executions start operations_agent's runs for this team (DEC-0030). A service or job is declared by one team only. Each entry lists services, jobs or both. |
+| `teams.<id>.systems.google_cloud[].project` | string (pattern `^[a-z][a-z0-9-]{4,28}[a-z0-9]$`) | yes | The Google Cloud project ID. |
+| `teams.<id>.systems.google_cloud[].region` | string (pattern `^[a-z]+-[a-z]+[0-9]+$`) | yes | The region, such as europe-west3. |
+| `teams.<id>.systems.google_cloud[].services` | list of string (pattern `^[a-z]([a-z0-9-]{0,61}[a-z0-9])?$`) |  | Cloud Run service names. |
+| `teams.<id>.systems.google_cloud[].jobs` | list of string (pattern `^[a-z]([a-z0-9-]{0,61}[a-z0-9])?$`) |  | Cloud Run job names. |
+| `teams.<id>.systems.google_cloud[].source_repo` | string (pattern `^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`) |  | Optional: one of the team's repositories that the images are built from, tagged with its commits; a deployment's outcome is posted on the commit there. |
 | `teams.<id>.tool_groups` | list of string (pattern `^[a-z][a-z0-9_-]*$`) |  | Tool groups given to the members (FR-AUTHZ-007). |
 | `teams.<id>.sources` | list of string (pattern `^[a-z][a-z0-9_-]*$`) |  | Deprecated (DEC-0022): use knowledge_tags. Each listed source is read through its implicit tag source:<id>. |
 | `teams.<id>.knowledge_tags` | list of string (pattern `^[a-z0-9]+(-[a-z0-9]+)*$`) |  | Knowledge tags given to the members (DEC-0022): they read every source carrying one of these tags. `everyone` here puts sources tagged everyone in this team's context. |

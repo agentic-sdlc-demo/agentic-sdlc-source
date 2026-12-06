@@ -31,7 +31,10 @@ ITEM_FOLDERS = ("teams", "sources")
 LOCAL_ONLY_MODES = ("trusted_header",)
 UNCONFIGURED = {"mode": "", "allowed_domains": [], "callers": {}, "clients": {}}
 NO_SYSTEM = {"tool_groups": [], "sources": [], "teams": [], "machine_users": {}, "simulation": {"teams": []}}
-RUN_INPUTS = {"control_id", "repo"}  # named groups a subscription's branch filters may capture
+RUN_INPUTS = {"control_id", "repo", "kind", "fingerprint"}  # named groups a subscription's branch filters may capture
+REPOSITORY_PROVIDERS = ("github", "bitbucket_cloud", "bitbucket_dc")
+GOOGLE_CLOUD = "google_cloud"  # operations events from Cloud Monitoring (DEC-0030)
+ISSUE_TYPES = {"incident": "Task", "bug": "Bug"}  # Jira issue type of a confirmed operations record (DEC-0030)
 REVIEW_DEFAULTS = {  # DEC-0018: the team's review settings, where it declares none
     "security": {"jira_min_severity": "major"},
     "quality": {"jira_min_severity": "major", "max_minor_comments": 5},
@@ -308,12 +311,21 @@ def _team_systems(teams: dict, machine_users: dict | None = None) -> dict:
     for team, systems in teams.items():
         entry: dict = {
             "jira": _with_default(
-                [{**JIRA_DEFAULTS, **j, "base_url": j["base_url"].rstrip("/")} for j in systems.get("jira") or ()]
+                [
+                    {
+                        **JIRA_DEFAULTS,
+                        **j,
+                        "base_url": j["base_url"].rstrip("/"),
+                        "issue_types": {**ISSUE_TYPES, **(j.get("issue_types") or {})},
+                    }
+                    for j in systems.get("jira") or ()
+                ]
             ),
             "confluence": _with_default(
                 [{**c, "base_url": c["base_url"].rstrip("/")} for c in systems.get("confluence") or ()]
             ),
             "repositories": _with_default([{"default_branch": "main", **r} for r in systems.get("repositories") or ()]),
+            "google_cloud": [{"services": [], "jobs": [], **g} for g in systems.get("google_cloud") or ()],  # DEC-0030
         }
         if systems.get("control_repo"):
             control = {"branch": "main", **systems["control_repo"]}
@@ -457,6 +469,7 @@ def _cross_check(config: dict, users: dict, problems: list[str], warnings: list[
         warnings.append(f"env/{env}: no OAuth clients declared; every user will be refused")
     providers = config["providers"]
     control_owners: dict[str, str] = {}
+    cloud_owners: dict[tuple[str, str, str, str], str] = {}  # a service or job is one team's (DEC-0030)
     for team, systems in config["team_systems"].items():
         where = f"env/{env}/teams.yaml: {team}: systems"
         for kind, name_key in (("jira", "project"), ("confluence", "space"), ("repositories", "repo")):
@@ -513,6 +526,19 @@ def _cross_check(config: dict, users: dict, problems: list[str], warnings: list[
             if name.lower() in control_owners:
                 problems.append(f"{where}: control_repo: {name!r} is also team {control_owners[name.lower()]!r}'s")
             control_owners[name.lower()] = team
+        for entry in systems["google_cloud"]:
+            for kind in ("services", "jobs"):
+                for name in entry[kind]:
+                    key = (entry["project"], entry["region"], kind, name)
+                    if key in cloud_owners:
+                        problems.append(
+                            f"{where}: google_cloud: {kind[:-1]} {name!r} in {entry['project']} is also team "
+                            f"{cloud_owners[key]!r}'s"
+                        )
+                    cloud_owners[key] = team
+            source = entry.get("source_repo")
+            if source and source.lower() not in seen_repos:
+                problems.append(f"{where}: google_cloud: source_repo {source!r} is not one of the team's repositories")
     for group, entry in user_groups.items():
         check_selector(f"env/{env}/user_groups.yaml: {group}: teams", {"teams": entry.get("teams") or []})
     for email, entry in config["members"].items():
@@ -549,8 +575,21 @@ def _check_system(config: dict, problems: list[str], warnings: list[str], env: s
     enabled = [k for k, v in config["subscriptions"].items() if v["enabled"]]
     for sub_id, sub in config["subscriptions"].items():
         at = f"subscriptions.yaml: {sub_id}"
+        filters = sub.get("filters") or {}
+        if sub["event"]["provider"] == GOOGLE_CLOUD:
+            if filters:
+                problems.append(
+                    f"{at}: filters: a google_cloud event names its team by its service or job, not by filters"
+                )
+            if sub.get("requesters"):
+                problems.append(f"{at}: requesters: a google_cloud event cannot be requested")
+        else:
+            if "repository" not in filters:
+                problems.append(f"{at}: filters.repository: which of the team's repositories the event comes from")
+            if "delay_minutes" in sub:
+                problems.append(f"{at}: delay_minutes: only for google_cloud events")
         for key in ("base_branch", "head_branch"):
-            pattern = sub["filters"].get(key)
+            pattern = filters.get(key)
             if pattern is None:
                 continue
             try:
