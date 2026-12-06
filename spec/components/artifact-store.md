@@ -1,7 +1,7 @@
 ---
 type: Component
 title: "Artifact Store"
-description: "A dedicated Cloud Storage bucket, mounted by the MCP servers, for the files runs produce (deleted 7 days after creation) and, for now, connection secrets; everything in it belongs to one user or to the system identity."
+description: "A dedicated Cloud Storage bucket, mounted by the MCP servers, for the files runs produce (deleted 7 days after creation), team artifacts (kept 30 days) and, for now, connection secrets; everything in it belongs to one user, to the system identity or to one team."
 tags: [component, records, data]
 status: draft
 x-layer: records
@@ -17,11 +17,15 @@ The output of a workflow (a design review, a test plan, generated stories) lives
 
 - Store artifacts with type, owner (a user, or the system identity), producing run and node, and classification
   as object metadata, under `artifacts/users/<user ID>/` or `artifacts/system/`.
+- Store team artifacts ([DEC-0030](../decisions/DEC-0030.md)) under `artifacts/teams/<team>/`: written only by the
+  system identity through event_agent_mcp, listed and read by the team's members through user_agent_mcp, never
+  changed or deleted by a user; each version is kept 30 days.
 - Keep earlier versions readable while a revision is saved within the 7 days.
-- Delete every artifact 7 days after creation through a lifecycle rule on the `artifacts/` prefix; `secrets/` is
-  not affected.
-- Allow reading by the owner only ([FR-AUTHZ-008](../requirements/functional/FR-AUTHZ-008.md)); no team or
-  explicit sharing for now.
+- Delete every user's and system artifact 7 days after creation through a lifecycle rule on `artifacts/users/` and
+  `artifacts/system/`, and every version of a team artifact 30 days after it was written through a rule on
+  `artifacts/teams/`; `secrets/` is not affected.
+- Allow reading by the owner only ([FR-AUTHZ-008](../requirements/functional/FR-AUTHZ-008.md)), and a team
+  artifact by the team's members; no explicit sharing.
 - Enforce size and type limits.
 - Audit creation, denied reads and deletion.
 
@@ -42,7 +46,7 @@ The output of a workflow (a design review, a test plan, generated stories) lives
 
 # Owns
 
-- Artifact content, metadata and versions, for 7 days.
+- Artifact content, metadata and versions, for 7 days; team artifacts for 30.
 
 # Requirements
 
@@ -63,8 +67,11 @@ The output of a workflow (a design review, a test plan, generated stories) lives
 
 # Realisation
 
-- One Cloud Storage bucket per environment in europe-west3: uniform bucket-level access, lifecycle rule deleting
-  objects under `artifacts/` 7 days after creation, IAM conditions on object-name prefixes per service account.
+- One Cloud Storage bucket per environment in europe-west3: uniform bucket-level access, lifecycle rules deleting
+  objects under `artifacts/users/` and `artifacts/system/` 7 days after creation and under `artifacts/teams/` after
+  30 (`team_artifact_retention_days`), IAM conditions on object-name prefixes per service account (user_agent_mcp
+  reads `artifacts/teams/` only, through a read-only mount with `implicit-dirs`). The layout of team artifacts is the
+  library `libs/sdlc_artifacts`, shared by the server that writes them and the one that reads them.
   No database ([DEC-0003](../decisions/DEC-0003.md)). Prefix layout: [DEC-0006](../decisions/DEC-0006.md).
 - Each version of an artifact is two objects, `<name>/<NNNN>.json` (metadata and lineage) and
   `<name>/<NNNN>.content`, so each version expires on its own and earlier versions stay readable meanwhile.

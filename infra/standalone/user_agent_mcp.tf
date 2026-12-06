@@ -7,6 +7,7 @@ locals {
   user_agent_mcp_url     = local.run_url["user-agent-mcp"]
   user_agent_mcp_callers = ["sdlc_ui", "interactive_agents"] # sdlc_ui's BFF, user_agent on Agent Runtime
   user_agent_mcp_store   = ["artifacts/users/", "secrets/users/"]
+  team_artifacts_prefix  = "artifacts/teams/" # written by the system identity, read by the teams' members (DEC-0030)
 }
 
 resource "google_storage_bucket_iam_member" "user_agent_mcp_config" {
@@ -31,6 +32,22 @@ resource "google_storage_bucket_iam_member" "user_agent_mcp_store" {
   }
 }
 
+# Team artifacts, read only (DEC-0030).
+resource "google_storage_bucket_iam_member" "user_agent_mcp_team_artifacts" {
+  bucket = google_storage_bucket.artifacts.name
+  role   = "roles/storage.objectViewer"
+  member = "serviceAccount:${local.sa["user_agent_mcp"]}"
+  condition {
+    title       = "user-agent-mcp-team-artifacts"
+    description = "Only the objects under ${local.team_artifacts_prefix}, read only"
+    expression = join(" || ", [
+      "resource.type == \"storage.googleapis.com/Bucket\"",
+      "resource.name.startsWith(\"${local.artifact_objects}/${local.team_artifacts_prefix}\")",
+      "resource.name.startsWith(\"${local.artifact_folders}/${local.team_artifacts_prefix}\")",
+    ])
+  }
+}
+
 resource "google_cloud_run_v2_service" "user_agent_mcp" {
   count               = local.user_agent_mcp_on ? 1 : 0
   name                = "user-agent-mcp"
@@ -44,7 +61,10 @@ resource "google_cloud_run_v2_service" "user_agent_mcp" {
     timeout               = "1300s"                      # workspace_build waits for the Code Workspace job
     # A new revision whenever its bucket access changes, so the mounts are retried under the new conditions.
     labels = {
-      store-access = substr(sha1(google_storage_bucket_iam_member.user_agent_mcp_store.condition[0].expression), 0, 12)
+      store-access = substr(sha1(join(" ", [
+        google_storage_bucket_iam_member.user_agent_mcp_store.condition[0].expression,
+        google_storage_bucket_iam_member.user_agent_mcp_team_artifacts.condition[0].expression,
+      ])), 0, 12)
     }
 
     scaling {
@@ -113,6 +133,11 @@ resource "google_cloud_run_v2_service" "user_agent_mcp" {
         }
       }
 
+      volume_mounts {
+        name       = "artifacts-teams"
+        mount_path = "/data/store/${trimsuffix(local.team_artifacts_prefix, "/")}"
+      }
+
       # Cloud Storage FUSE mounts can take 15-20 s before the application starts.
       startup_probe {
         period_seconds    = 10
@@ -140,11 +165,21 @@ resource "google_cloud_run_v2_service" "user_agent_mcp" {
         }
       }
     }
+    # Team artifacts, read only; implicit-dirs lists objects written without folder placeholders.
+    volumes {
+      name = "artifacts-teams"
+      gcs {
+        bucket        = google_storage_bucket.artifacts.name
+        read_only     = true
+        mount_options = ["implicit-dirs", "only-dir=${trimsuffix(local.team_artifacts_prefix, "/")}"]
+      }
+    }
   }
 
   depends_on = [
     google_secret_manager_secret_iam_member.readers,
     google_storage_bucket_iam_member.user_agent_mcp_store,
+    google_storage_bucket_iam_member.user_agent_mcp_team_artifacts,
     google_storage_bucket_iam_member.user_agent_mcp_config,
   ]
 }

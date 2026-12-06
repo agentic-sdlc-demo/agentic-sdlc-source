@@ -11,7 +11,7 @@ import { clockFor, timedMessageView } from "@/components/TimedMessages";
 import { ToolCards } from "@/components/ToolCards";
 import { WorkflowQuestions } from "@/components/WorkflowQuestions";
 import { useWorkspace } from "@/components/WorkspaceContext";
-import { buildPromptMessage, commentsForArtifact } from "@/lib/artifactComments";
+import { artifactKey, buildPromptMessage, commentsForArtifact } from "@/lib/artifactComments";
 import { latestTurn } from "@/lib/client";
 import { formatConnectionsSummary } from "@/lib/connections";
 import { startersFor } from "@/lib/starters";
@@ -44,7 +44,7 @@ export default function ChatPage() {
     [starters, selectedStarterId],
   );
   const attachedCommentCount = useMemo(
-    () => (attachedArtifact ? commentsForArtifact(artifactComments, attachedArtifact.name).length : 0),
+    () => (attachedArtifact ? commentsForArtifact(artifactComments, artifactKey(attachedArtifact)).length : 0),
     [artifactComments, attachedArtifact],
   );
 
@@ -56,7 +56,7 @@ export default function ChatPage() {
   const handleHomeSend = (text: string) => {
     const message = buildPromptMessage(selectedStarter, attachedArtifact, artifactComments, text);
     if (!message) return;
-    const artifactName = attachedArtifact?.name ?? null;
+    const artifactName = attachedArtifact ? artifactKey(attachedArtifact) : null;
     setSelectedStarterId(null);
     clearAttachedArtifact();
     // The chat is named after what the user typed, not the composed prompt.

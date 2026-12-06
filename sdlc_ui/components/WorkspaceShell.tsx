@@ -26,6 +26,7 @@ import {
   UsersIcon,
 } from "@/components/Icons";
 import { formatTeamLabel, useWorkspace } from "@/components/WorkspaceContext";
+import { type AttachedArtifact, artifactKey } from "@/lib/artifactComments";
 import { type Chat, describeExternalSurface, type ExternalSurfaceInfo, formatWhen } from "@/lib/client";
 
 const SIGN_OUT = "/_gcp_iap/clear_login_cookie";
@@ -373,13 +374,13 @@ function ArtifactPickerModal() {
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return artifacts;
-    return artifacts.filter((a) => a.name.toLowerCase().includes(q));
+    return artifacts.filter((a) => artifactKey(a).toLowerCase().includes(q));
   }, [artifacts, query]);
 
   // Artifacts are attached only before a session starts.
   if (!artifactModalOpen || activeChatId) return null;
 
-  const choose = (artifact: { name: string } | null) => {
+  const choose = (artifact: AttachedArtifact | null) => {
     setAttachedArtifact(artifact);
     setArtifactModalOpen(false);
   };
@@ -460,20 +461,24 @@ function ArtifactPickerModal() {
                 <p className="modal-empty">No matching artifacts.</p>
               ) : (
                 filtered.map((artifact) => {
-                  const active = attachedArtifact?.name === artifact.name;
-                  const cCount = commentCounts.get(artifact.name) ?? 0;
+                  const key = artifactKey(artifact);
+                  const active = attachedArtifact !== null && artifactKey(attachedArtifact) === key;
+                  const cCount = commentCounts.get(key) ?? 0;
                   return (
-                    <div key={artifact.name} className={`artifact-picker-row ${active ? "selected" : ""}`}>
+                    <div key={key} className={`artifact-picker-row ${active ? "selected" : ""}`}>
                       <button
                         type="button"
                         className="artifact-picker-select"
-                        onClick={() => choose({ name: artifact.name })}
+                        onClick={() => choose(artifact.team ? { name: artifact.name, team: artifact.team } : { name: artifact.name })}
                       >
                         <span className="team-option-icon">
                           <DocumentIcon size={16} />
                         </span>
                         <span className="team-option-body">
-                          <strong>{artifact.name}</strong>
+                          <strong>
+                            {artifact.name}
+                            {artifact.team && <span className="team-badge">{artifact.team}</span>}
+                          </strong>
                           <span>
                             {cCount > 0
                               ? `${cCount} ${cCount === 1 ? "comment" : "comments"} · included automatically`
@@ -483,7 +488,7 @@ function ArtifactPickerModal() {
                         </span>
                       </button>
                       <Link
-                        href={`/artifacts?artifact=${encodeURIComponent(artifact.name)}&comments=1`}
+                        href={`/artifacts?artifact=${encodeURIComponent(key)}&comments=1`}
                         className="artifact-picker-comments-btn"
                         onClick={() => setArtifactModalOpen(false)}
                         title={`Open ${artifact.name} comments`}

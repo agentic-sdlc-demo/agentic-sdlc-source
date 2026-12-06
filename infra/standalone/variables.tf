@@ -32,8 +32,14 @@ variable "subnet_cidr" {
   default     = "10.10.0.0/24"
 }
 
+variable "team_artifact_retention_days" {
+  description = "Days after which each version of a team artifact (artifacts/teams/) is deleted (DEC-0030)."
+  type        = number
+  default     = 30
+}
+
 variable "artifact_retention_days" {
-  description = "Days after which objects under artifacts/, events/ and a2a/ are deleted (FR-ART-003)."
+  description = "Days after which objects under artifacts/users/, artifacts/system/, events/ and a2a/ are deleted (FR-ART-003)."
   type        = number
   default     = 7
 }

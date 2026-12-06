@@ -6,6 +6,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from sdlc_artifacts import TeamArtifacts
 from sdlc_config_store import Bundle, ConfigStore
 from sdlc_directory import Memberships, memberships
 from sdlc_identity import GoogleTokens, Identity, IdentitySettings, identify
@@ -71,6 +72,7 @@ class Platform:
         artifacts: ArtifactStore,
         connections: ConnectionStore,
         knowledge: KnowledgeClient | None = None,
+        team_artifacts: TeamArtifacts | None = None,
     ) -> None:
         self.settings = settings
         self.store = store
@@ -79,6 +81,7 @@ class Platform:
         self.audiences = frozenset({settings.public_url, f"{settings.public_url}/mcp"})
         self.limiter = limiter
         self.artifacts = artifacts
+        self.team_artifacts = team_artifacts or TeamArtifacts(settings.store_root)  # read only here (DEC-0030)
         self.connections = connections
         self.knowledge = knowledge
 

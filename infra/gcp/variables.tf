@@ -15,8 +15,14 @@ variable "region" {
   default     = "europe-west3"
 }
 
+variable "team_artifact_retention_days" {
+  description = "Days after which each version of a team artifact (artifacts/teams/) is deleted (DEC-0030)."
+  type        = number
+  default     = 30
+}
+
 variable "artifact_retention_days" {
-  description = "Days after which objects under artifacts/ are deleted (FR-ART-003)."
+  description = "Days after which a user's and the system's artifacts (artifacts/users/, artifacts/system/) are deleted (FR-ART-003)."
   type        = number
   default     = 7
 }

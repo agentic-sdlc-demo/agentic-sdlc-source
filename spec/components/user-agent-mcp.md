@@ -26,6 +26,10 @@ The MCP server for user calls ([DEC-0002](../decisions/DEC-0002.md), accepted; [
   [Access Policy](access-policy.md) decides, including argument constraints and rate limits.
 - Artifact tools: save, read, list and delete the user's own artifacts under `artifacts/users/<user ID>/` of the
   mounted [Artifact Store](artifact-store.md) bucket ([DEC-0006](../decisions/DEC-0006.md)). Paths are built from the verified user ID only.
+  The list also returns the team artifacts of every team the user is in, each marked with its team, and
+  `artifact_read` with `team` reads one ([DEC-0030](../decisions/DEC-0030.md)): a user outside the team is answered
+  as not found, every read is audited (`artifact.team_read`, with the user and the team, never the name), and
+  `artifact_delete` refuses a team artifact.
 - Connection tools: list connections and their status; start a new or replacement connection for GitHub,
   Bitbucket, Jira, Confluence and other declared providers; test and revoke a connection. Secrets are entered
   on a secure page outside the conversation, encrypted with a key from Secret Manager and written to
@@ -127,7 +131,8 @@ The MCP server for user calls ([DEC-0002](../decisions/DEC-0002.md), accepted; [
 - Folder `mcp_servers/user_agent_mcp/`, self-contained; shares identity, policy, directory and configuration
   code with event_agent_mcp through libraries under `libs/`.
 - One Cloud Run service `user-agent-mcp` in europe-west3 (Cloud Run service names allow no underscores). The
-  artifact bucket's `artifacts/users/` and `secrets/users/` are mounted as two Cloud Storage volumes
+  artifact bucket's `artifacts/users/` and `secrets/users/` are mounted as two Cloud Storage volumes, and
+  `artifacts/teams/` as a third, read only with `roles/storage.objectViewer` on that prefix,
   (`only-dir`), since Cloud Storage FUSE writes a folder object for each directory it creates; IAM conditions
   limit its service account to those prefixes, as objects and as folders. The invoker role only for sdlc_ui's
   and the agent runtime's service accounts ([DEC-0010](../decisions/DEC-0010.md)); ingress `all` in development

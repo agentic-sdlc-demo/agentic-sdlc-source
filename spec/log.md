@@ -1,5 +1,10 @@
 ## 2026-12-06
 
+* **Changed**: phase 6 milestone 2 ([DEC-0030](decisions/DEC-0030.md)), team artifacts: the
+  [Artifact Store](components/artifact-store.md) keeps them under `artifacts/teams/<team>/` for 30 days (the
+  library `libs/sdlc_artifacts`); [user_agent_mcp](components/user-agent-mcp.md) lists them for the team's members
+  and reads them with `team`, audited, never deleted; [sdlc_ui](components/sdlc-ui.md) shows a team badge and a filter.
+  DEC-0030 and [FR-ART-002](requirements/functional/FR-ART-002.md) name the prefix `artifacts/teams/<team>/`.
 * **Changed**: [Configuration Registry](components/configuration-registry.md), phase 6 milestone 1
   ([DEC-0030](decisions/DEC-0030.md)): `systems.google_cloud` and Jira `issue_types` on teams, `google_cloud` events
   and `delay_minutes` in subscriptions, the `ops_read` and `ops_write` tool groups, and operations_agent's six

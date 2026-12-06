@@ -27,10 +27,13 @@ import {
 import { useWorkspace } from "@/components/WorkspaceContext";
 import {
   type ArtifactComment,
+  artifactKey,
+  artifactPath,
   findCommentForLine,
   findLineRange,
   formatLineRange,
   type LineRange,
+  parseArtifactKey,
   truncateExcerpt,
 } from "@/lib/artifactComments";
 import { api, formatWhen } from "@/lib/client";
@@ -43,8 +46,14 @@ type Artifact = {
   content_type?: string;
   size?: number;
   versions?: number[];
+  team?: string; // a team artifact (DEC-0030)
+  kind?: string;
+  state?: string;
 };
-type Read = { name: string; version: number; content: string; content_type: string };
+type Read = { name: string; version: number; content: string; content_type: string; team?: string };
+
+const ALL = "";
+const MINE = "/mine"; // not a team ID (those never start with "/")
 
 type FloatingSelection = {
   quote: string;
@@ -58,8 +67,9 @@ type CommentDraft = {
   lineRange?: LineRange;
 };
 
-// The user's own artifacts (FR-ART-001, FR-ART-002), read through user_agent_mcp as the signed-in user.
-// `?artifact=<name>` opens that artifact; `&comments=1` also opens its comments drawer.
+// The user's own artifacts (FR-ART-001, FR-ART-002) and the team artifacts of the user's teams (DEC-0030), read
+// through user_agent_mcp as the signed-in user. `?artifact=<key>` opens one (its name, or `<team>/<name>`);
+// `&comments=1` also opens its comments drawer. A team artifact cannot be deleted here.
 export default function ArtifactsPage() {
   // useSearchParams needs a Suspense boundary for the static build.
   return (
@@ -85,7 +95,9 @@ function ArtifactsPageContent() {
   } = useWorkspace();
 
   const [items, setItems] = useState<Artifact[] | null>(null);
+  const [scope, setScope] = useState<string>(ALL);
   const [open, setOpen] = useState<Read | null>(null);
+  const openKey = open ? artifactKey(open) : null;
   const [error, setError] = useState("");
   const [viewMode, setViewMode] = useState<"preview" | "lines">("preview");
   const [commentsOpen, setCommentsOpen] = useState(false);
@@ -117,6 +129,15 @@ function ArtifactsPageContent() {
   }, []);
   useEffect(refresh, [refresh]);
 
+  const teams = useMemo(
+    () => [...new Set((items ?? []).flatMap((a) => (a.team ? [a.team] : [])))].sort(),
+    [items],
+  );
+  const shown = useMemo(() => {
+    if (!items || scope === ALL) return items;
+    return items.filter((a) => (scope === MINE ? !a.team : a.team === scope));
+  }, [items, scope]);
+
   const commentsByArtifact = useMemo(() => {
     const map = new Map<string, ArtifactComment[]>();
     for (const c of artifactComments) {
@@ -130,8 +151,8 @@ function ArtifactsPageContent() {
   commentsByArtifactRef.current = commentsByArtifact;
 
   const openComments = useMemo(
-    () => (open ? commentsByArtifact.get(open.name) ?? [] : []),
-    [commentsByArtifact, open],
+    () => (openKey ? commentsByArtifact.get(openKey) ?? [] : []),
+    [commentsByArtifact, openKey],
   );
 
   const commentedLines = useMemo(() => {
@@ -155,12 +176,12 @@ function ArtifactsPageContent() {
   const isMarkdown = open?.content_type === "text/markdown";
   const effectiveMode: "preview" | "lines" = isMarkdown ? viewMode : "lines";
 
-  const view = useCallback(async (name: string, options?: { openCommentsDrawer?: boolean; fromUrl?: boolean }) => {
+  const view = useCallback(async (key: string, options?: { openCommentsDrawer?: boolean; fromUrl?: boolean }) => {
     const reqId = ++viewReqRef.current;
-    activeArtifactRef.current = name;
-    setLoadingArtifact(name);
+    activeArtifactRef.current = key;
+    setLoadingArtifact(key);
     try {
-      const doc = await api<Read>(`/api/artifacts/${encodeURIComponent(name)}`);
+      const doc = await api<Read>(artifactPath(parseArtifactKey(key)));
       if (reqId !== viewReqRef.current) return;
       setOpen(doc);
       setLoadingArtifact(null);
@@ -173,10 +194,10 @@ function ArtifactsPageContent() {
       setAnchorLine(null);
       setFocusedCommentId(null);
       setCommentsOpen(
-        options?.openCommentsDrawer ?? (commentsByArtifactRef.current.get(doc.name)?.length ?? 0) > 0,
+        options?.openCommentsDrawer ?? (commentsByArtifactRef.current.get(artifactKey(doc))?.length ?? 0) > 0,
       );
       if (!options?.fromUrl) {
-        window.history.replaceState(null, "", `/artifacts?artifact=${encodeURIComponent(doc.name)}`);
+        window.history.replaceState(null, "", `/artifacts?artifact=${encodeURIComponent(artifactKey(doc))}`);
       }
     } catch (e) {
       if (reqId !== viewReqRef.current) return;
@@ -196,13 +217,14 @@ function ArtifactsPageContent() {
     void view(requestedArtifact, { openCommentsDrawer: requestedComments ? true : undefined, fromUrl: true });
   }, [requestedArtifact, requestedComments, view]);
 
+  // The user's own artifacts only: a team artifact has no delete.
   const remove = async (name: string) => {
     if (!window.confirm(`Delete ${name}?`)) return;
     await api(`/api/artifacts/${encodeURIComponent(name)}`, { method: "DELETE" }).catch((e: Error) =>
       setError(e.message),
     );
     clearArtifactCommentsFor(name);
-    if (open?.name === name || activeArtifactRef.current === name) {
+    if (openKey === name || activeArtifactRef.current === name) {
       activeArtifactRef.current = null;
       setLoadingArtifact(null);
       window.history.replaceState(null, "", "/artifacts");
@@ -336,7 +358,7 @@ function ArtifactsPageContent() {
     const note = noteText.trim();
     if (!note) return;
     const created = addArtifactComment({
-      artifactName: open.name,
+      artifactName: artifactKey(open),
       artifactVersion: open.version,
       quote: draft.quote,
       ...(draft.lineRange ? { lineRange: draft.lineRange } : {}),
@@ -408,9 +430,9 @@ function ArtifactsPageContent() {
     }
   };
 
-  const isArtifactAttached = Boolean(open && attachedArtifact?.name === open.name);
+  const isArtifactAttached = Boolean(openKey && attachedArtifact && artifactKey(attachedArtifact) === openKey);
 
-  const count = items?.length ?? 0;
+  const count = shown?.length ?? 0;
 
   return (
     <main className="content-page">
@@ -427,12 +449,28 @@ function ArtifactsPageContent() {
             <span>Saved artifacts</span>
             <span className="count-badge">{count}</span>
           </div>
+          {teams.length > 0 && (
+            <select
+              className="artifacts-scope"
+              value={scope}
+              onChange={(e) => setScope(e.target.value)}
+              aria-label="Show artifacts of"
+            >
+              <option value={ALL}>All artifacts</option>
+              <option value={MINE}>Mine</option>
+              {teams.map((t) => (
+                <option key={t} value={t}>
+                  Team {t}
+                </option>
+              ))}
+            </select>
+          )}
 
-          {items === null ? (
+          {shown === null ? (
             <div className="artifacts-empty-list">
               <p className="muted-copy">Loading…</p>
             </div>
-          ) : items.length === 0 ? (
+          ) : shown.length === 0 ? (
             <div className="artifacts-empty-list">
               <DocumentIcon size={24} className="empty-icon" />
               <strong>Nothing saved yet</strong>
@@ -440,29 +478,36 @@ function ArtifactsPageContent() {
             </div>
           ) : (
             <ul className="artifacts-list">
-              {items.map((a) => {
-                const cCount = commentsByArtifact.get(a.name)?.length ?? 0;
-                const active = open?.name === a.name || loadingArtifact === a.name;
+              {shown.map((a) => {
+                const key = artifactKey(a);
+                const cCount = commentsByArtifact.get(key)?.length ?? 0;
+                const active = openKey === key || loadingArtifact === key;
                 const metaParts: string[] = [];
+                if (a.state) metaParts.push(a.state);
                 if (a.created_at) metaParts.push(formatWhen(a.created_at));
                 if (cCount > 0) metaParts.push(`${cCount} comment${cCount === 1 ? "" : "s"}`);
                 return (
-                  <li key={a.name} className={active ? "active" : ""}>
-                    <button type="button" className="artifact-item-btn" onClick={() => view(a.name)}>
-                      <span className="artifact-item-name">{a.name}</span>
+                  <li key={key} className={active ? "active" : ""}>
+                    <button type="button" className="artifact-item-btn" onClick={() => view(key)}>
+                      <span className="artifact-item-name">
+                        {a.name}
+                        {a.team && <span className="team-badge">{a.team}</span>}
+                      </span>
                       {metaParts.length > 0 && (
                         <span className="artifact-item-meta">{metaParts.join(" · ")}</span>
                       )}
                     </button>
-                    <button
-                      type="button"
-                      className="session-icon-btn danger-hover"
-                      aria-label={`Delete ${a.name}`}
-                      title={`Delete ${a.name}`}
-                      onClick={() => remove(a.name)}
-                    >
-                      <TrashIcon size={14} />
-                    </button>
+                    {!a.team && (
+                      <button
+                        type="button"
+                        className="session-icon-btn danger-hover"
+                        aria-label={`Delete ${a.name}`}
+                        title={`Delete ${a.name}`}
+                        onClick={() => remove(a.name)}
+                      >
+                        <TrashIcon size={14} />
+                      </button>
+                    )}
                   </li>
                 );
               })}
@@ -475,8 +520,15 @@ function ArtifactsPageContent() {
             <div className="artifact-reader">
               <div className="artifact-reader-head">
                 <div>
-                  <h2>{open.name}</h2>
-                  <span className="artifact-meta-note">Deleted 7 days after writing</span>
+                  <h2>
+                    {open.name}
+                    {open.team && <span className="team-badge">{open.team}</span>}
+                  </h2>
+                  <span className="artifact-meta-note">
+                    {open.team
+                      ? `Team ${open.team}'s artifact, written by the platform · kept 30 days after its last update`
+                      : "Deleted 7 days after writing"}
+                  </span>
                 </div>
 
                 <div className="artifact-head-actions">
@@ -526,7 +578,7 @@ function ArtifactsPageContent() {
                     className={`btn-sm ${isArtifactAttached ? "btn-tinted artifact-used-btn" : "btn-ghost artifact-use-btn"}`}
                     onClick={() => {
                       if (isArtifactAttached) clearAttachedArtifact();
-                      else useArtifactInChat({ name: open.name });
+                      else useArtifactInChat(open.team ? { name: open.name, team: open.team } : { name: open.name });
                     }}
                     title={
                       isArtifactAttached
@@ -547,14 +599,16 @@ function ArtifactsPageContent() {
                     )}
                   </button>
 
-                  <button
-                    type="button"
-                    className="btn-ghost btn-sm danger"
-                    onClick={() => remove(open.name)}
-                  >
-                    <TrashIcon size={14} />
-                    <span>Delete</span>
-                  </button>
+                  {!open.team && (
+                    <button
+                      type="button"
+                      className="btn-ghost btn-sm danger"
+                      onClick={() => remove(open.name)}
+                    >
+                      <TrashIcon size={14} />
+                      <span>Delete</span>
+                    </button>
+                  )}
                 </div>
               </div>
 

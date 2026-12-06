@@ -12,11 +12,36 @@ export type ArtifactSummary = {
   content_type?: string;
   size?: number;
   versions?: number[];
+  /** A team artifact's team (DEC-0030): written by the platform, readable by the team's members, never deleted here. */
+  team?: string;
+  kind?: string;
+  state?: string;
+  title?: string;
 };
 
 export type AttachedArtifact = {
   name: string;
+  team?: string;
 };
+
+/**
+ * One artifact's key in this browser (comments, attachment, the `?artifact=` link): its name for the user's own,
+ * `<team>/<name>` for a team artifact. Neither a name nor a team holds a "/".
+ */
+export function artifactKey(artifact: { name: string; team?: string | null }): string {
+  return artifact.team ? `${artifact.team}/${artifact.name}` : artifact.name;
+}
+
+export function parseArtifactKey(key: string): AttachedArtifact {
+  const slash = key.indexOf("/");
+  return slash < 0 ? { name: key } : { team: key.slice(0, slash), name: key.slice(slash + 1) };
+}
+
+/** The BFF path that reads (or, for the user's own, deletes) one artifact. */
+export function artifactPath(artifact: AttachedArtifact): string {
+  const path = `/api/artifacts/${encodeURIComponent(artifact.name)}`;
+  return artifact.team ? `${path}?team=${encodeURIComponent(artifact.team)}` : path;
+}
 
 export type ArtifactComment = {
   id: string;
@@ -172,8 +197,10 @@ export function formatArtifactReference(
   artifact: AttachedArtifact,
   allComments: ArtifactComment[],
 ): string {
-  const header = `Attached artifact: **${artifact.name}**`;
-  const docComments = commentsForArtifact(allComments, artifact.name);
+  const header = artifact.team
+    ? `Attached team artifact: **${artifact.name}** of team **${artifact.team}** (read it with artifact_read and team "${artifact.team}")`
+    : `Attached artifact: **${artifact.name}**`;
+  const docComments = commentsForArtifact(allComments, artifactKey(artifact));
   if (!docComments.length) return header;
 
   const blocks = docComments.map((c) => {

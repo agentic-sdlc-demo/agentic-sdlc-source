@@ -11,6 +11,7 @@ members = [
     "agentic-sdlc-v2",
     "sdlc-a2a-router",
     "sdlc-adk",
+    "sdlc-artifacts",
     "sdlc-ci-workflow-agent",
     "sdlc-code-workspace",
     "sdlc-config",
@@ -1977,6 +1978,11 @@ dependencies = [
 requires-dist = [{ name = "httpx", specifier = ">=0.28" }]
 
 [[package]]
+name = "sdlc-artifacts"
+version = "0.0.0"
+source = { editable = "libs/sdlc_artifacts" }
+
+[[package]]
 name = "sdlc-ci-workflow-agent"
 version = "0.1.0"
 source = { editable = "event_based_agents/ci_workflow_agent" }
@@ -2292,6 +2298,7 @@ dependencies = [
     { name = "httpx" },
     { name = "mcp" },
     { name = "pyyaml" },
+    { name = "sdlc-artifacts" },
     { name = "sdlc-config-store" },
     { name = "sdlc-connectors" },
     { name = "sdlc-control" },
@@ -2309,6 +2316,7 @@ requires-dist = [
     { name = "httpx", specifier = ">=0.28" },
     { name = "mcp", specifier = ">=2.2,<3" },
     { name = "pyyaml", specifier = ">=6" },
+    { name = "sdlc-artifacts", editable = "libs/sdlc_artifacts" },
     { name = "sdlc-config-store", editable = "libs/sdlc_config_store" },
     { name = "sdlc-connectors", editable = "libs/sdlc_connectors" },
     { name = "sdlc-control", editable = "libs/sdlc_control" },

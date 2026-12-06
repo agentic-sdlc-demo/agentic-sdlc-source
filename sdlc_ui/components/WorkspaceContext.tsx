@@ -7,6 +7,7 @@ import {
   type ArtifactComment,
   type ArtifactSummary,
   type AttachedArtifact,
+  artifactKey,
   commentsStorageKey,
   parseStoredComments,
   updateCommentNote,
@@ -270,7 +271,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         persistComments(next);
         return next;
       });
-      setAttachedArtifact((prev) => (prev?.name === artifactName ? null : prev));
+      setAttachedArtifact((prev) => (prev && artifactKey(prev) === artifactName ? null : prev));
       refreshArtifacts();
     },
     [persistComments, refreshArtifacts],

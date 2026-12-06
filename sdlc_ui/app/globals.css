@@ -2321,6 +2321,29 @@ div.tool-card {
   color: var(--text-muted);
 }
 
+/* A team artifact's team (DEC-0030) */
+.team-badge {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: var(--bg-row);
+  color: var(--text-secondary);
+  font-size: 10px;
+  font-weight: 600;
+  vertical-align: middle;
+}
+
+.artifacts-scope {
+  margin: 0 12px 8px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border-input);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
 .artifacts-preview {
   display: flex;
   flex-direction: column;

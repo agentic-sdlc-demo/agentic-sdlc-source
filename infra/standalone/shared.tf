@@ -159,7 +159,16 @@ resource "google_storage_bucket" "artifacts" {
   lifecycle_rule {
     condition {
       age            = var.artifact_retention_days
-      matches_prefix = ["artifacts/", "events/", "a2a/"]
+      matches_prefix = ["artifacts/users/", "artifacts/system/", "events/", "a2a/"]
+    }
+    action {
+      type = "Delete"
+    }
+  }
+  lifecycle_rule {
+    condition {
+      age            = var.team_artifact_retention_days
+      matches_prefix = ["artifacts/teams/"] # team artifacts, each version (DEC-0030)
     }
     action {
       type = "Delete"

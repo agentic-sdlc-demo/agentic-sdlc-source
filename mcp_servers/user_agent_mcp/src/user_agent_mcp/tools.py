@@ -5,6 +5,9 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
+import sdlc_artifacts
+from sdlc_logging import audit
+
 from user_agent_mcp import control, systems
 from user_agent_mcp.errors import ToolError
 
@@ -179,14 +182,41 @@ async def knowledge_sources(platform: "Platform", caller: "Caller", args: dict[s
 
 
 async def artifact_list(platform: "Platform", caller: "Caller", args: dict[str, Any]) -> dict[str, Any]:
-    return {"artifacts": platform.artifacts.list(caller.identity.user_id)}
+    """The user's own artifacts, then the team artifacts of every team the user is in, each marked with its team
+    (FR-ART-002, DEC-0030)."""
+    found = list(platform.artifacts.list(caller.identity.user_id))
+    for team in sorted(caller.memberships.teams):
+        found.extend(platform.team_artifacts.list(team))
+    return {"artifacts": found}
 
 
 async def artifact_read(platform: "Platform", caller: "Caller", args: dict[str, Any]) -> dict[str, Any]:
     version = args.get("version")
     if version is not None and (not isinstance(version, int) or isinstance(version, bool) or version < 1):
         raise ToolError("invalid_argument", "version must be a positive integer")
-    return platform.artifacts.read(caller.identity.user_id, _str(args, "name"), version)
+    name = _str(args, "name")
+    team = _str(args, "team", required=False)
+    if team is None:
+        return platform.artifacts.read(caller.identity.user_id, name, version)
+    return _read_team_artifact(platform, caller, team, name, version)
+
+
+def _read_team_artifact(platform: "Platform", caller: "Caller", team: str, name: str, version: int | None) -> dict:
+    """A team artifact, for a member of the team only; anyone else is answered as not found (FR-AUTHZ-008). Every
+    read is audited with the user and the team, never the artifact's name or content."""
+    fields = {"artifact_team": team if sdlc_artifacts.TEAM.match(team) else "invalid", **caller.audit_fields()}
+    if team not in caller.memberships.teams:
+        audit("artifact.team_read", decision="deny", reason="not_a_team_member", **fields)
+        raise ToolError("not_found", "no such artifact")
+    try:
+        found = platform.team_artifacts.read(team, name, version)
+    except sdlc_artifacts.Invalid as exc:
+        raise ToolError("invalid_name", str(exc)) from None
+    except sdlc_artifacts.NotFound:
+        audit("artifact.team_read", decision="allow", outcome="not_found", **fields)
+        raise ToolError("not_found", "no such artifact") from None
+    audit("artifact.team_read", decision="allow", outcome="ok", **fields)
+    return found
 
 
 async def artifact_save(platform: "Platform", caller: "Caller", args: dict[str, Any]) -> dict[str, Any]:
@@ -211,6 +241,8 @@ async def artifact_save(platform: "Platform", caller: "Caller", args: dict[str, 
 
 
 async def artifact_delete(platform: "Platform", caller: "Caller", args: dict[str, Any]) -> dict[str, Any]:
+    if args.get("team") is not None:  # a team artifact is never deleted by a user (DEC-0030)
+        raise ToolError("not_allowed", "a team artifact cannot be deleted; it expires 30 days after its last update")
     return platform.artifacts.delete(caller.identity.user_id, _str(args, "name"))
 
 
@@ -288,11 +320,28 @@ TOOLS: dict[str, Tool] = {
             ),
             skill_get,
         ),
-        Tool("artifact_list", "List your own artifacts with their versions.", _schema(), artifact_list),
+        Tool(
+            "artifact_list",
+            "List your own artifacts with their versions, and the team artifacts of your teams (such as incident and "
+            "bug records), each marked with its team.",
+            _schema(),
+            artifact_list,
+        ),
         Tool(
             "artifact_read",
-            "Read one of your artifacts; the latest version unless a version is given.",
-            _schema({"name": NAME, "version": {"type": "integer", "minimum": 1}}, ("name",)),
+            "Read one of your artifacts, or with team one of that team's artifacts; the latest version unless a "
+            "version is given.",
+            _schema(
+                {
+                    "name": NAME,
+                    "version": {"type": "integer", "minimum": 1},
+                    "team": {
+                        "type": "string",
+                        "description": "The team of a team artifact, as artifact_list marks it.",
+                    },
+                },
+                ("name",),
+            ),
             artifact_read,
         ),
         Tool(

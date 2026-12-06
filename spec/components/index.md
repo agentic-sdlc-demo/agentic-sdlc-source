@@ -40,7 +40,7 @@
 
 # Records
 
-* [Artifact Store](artifact-store.md) - A dedicated Cloud Storage bucket, mounted by the MCP servers, for the files runs produce (deleted 7 days after creation) and, for now, connection secrets; everything in it belongs to one user or to the system identity.
+* [Artifact Store](artifact-store.md) - A dedicated Cloud Storage bucket, mounted by the MCP servers, for the files runs produce (deleted 7 days after creation), team artifacts (kept 30 days) and, for now, connection secrets; everything in it belongs to one user, to the system identity or to one team.
 * [Audit Log](audit-log.md) - Append-only record of every authentication, authorization decision, run, human decision and configuration activation, without secrets or argument values.
 
 # Platform

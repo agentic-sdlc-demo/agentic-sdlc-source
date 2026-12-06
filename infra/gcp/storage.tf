@@ -17,8 +17,9 @@ resource "google_storage_bucket_iam_member" "config_readers" {
   member   = "serviceAccount:${google_service_account.component[each.value].email}"
 }
 
-# Artifact bucket (FR-ART-003, DEC-0006): artifacts/ deleted after 7 days; users' encrypted connection secrets
-# under secrets/users/. Each MCP server reaches only its own prefixes through IAM conditions.
+# Artifact bucket (FR-ART-003, DEC-0006): a user's and the system's artifacts deleted after 7 days, team artifacts
+# (artifacts/teams/, DEC-0030) 30 days after they are written; users' encrypted connection secrets under secrets/users/.
+# Each MCP server reaches only its own prefixes through IAM conditions.
 resource "google_storage_bucket" "artifacts" {
   name                        = "${var.project_id}-${local.prefix}-artifacts"
   location                    = var.region
@@ -27,8 +28,18 @@ resource "google_storage_bucket" "artifacts" {
 
   lifecycle_rule {
     condition {
-      age            = var.artifact_retention_days
-      matches_prefix = ["artifacts/", "events/", "a2a/"] # events/: the event gateway (DEC-0015); a2a/: the A2A router (DEC-0017)
+      age = var.artifact_retention_days
+      # events/: the event gateway (DEC-0015); a2a/: the A2A router (DEC-0017)
+      matches_prefix = ["artifacts/users/", "artifacts/system/", "events/", "a2a/"]
+    }
+    action {
+      type = "Delete"
+    }
+  }
+  lifecycle_rule {
+    condition {
+      age            = var.team_artifact_retention_days
+      matches_prefix = ["artifacts/teams/"] # each version: the latest, the last update, is kept longest (DEC-0030)
     }
     action {
       type = "Delete"
@@ -44,6 +55,23 @@ locals {
   store_prefixes = {
     user_agent_mcp  = ["artifacts/users/", "secrets/users/"]
     event_agent_mcp = ["artifacts/system/"]
+  }
+  team_artifacts_prefix = "artifacts/teams/" # written by the system identity, read by the teams' members (DEC-0030)
+}
+
+# Team artifacts (DEC-0030): user_agent_mcp reads them for the teams' members and never writes one.
+resource "google_storage_bucket_iam_member" "team_artifact_readers" {
+  bucket = google_storage_bucket.artifacts.name
+  role   = "roles/storage.objectViewer"
+  member = "serviceAccount:${google_service_account.component["user_agent_mcp"].email}"
+  condition {
+    title       = "user_agent_mcp-team-artifacts"
+    description = "Only the objects under ${local.team_artifacts_prefix}, read only"
+    expression = join(" || ", [
+      "resource.type == \"storage.googleapis.com/Bucket\"",
+      "resource.name.startsWith(\"${local.artifact_objects}/${local.team_artifacts_prefix}\")",
+      "resource.name.startsWith(\"${local.artifact_folders}/${local.team_artifacts_prefix}\")",
+    ])
   }
 }
 

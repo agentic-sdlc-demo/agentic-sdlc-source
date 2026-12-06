@@ -2,6 +2,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
+  artifactKey,
+  artifactPath,
+  parseArtifactKey,
   type ArtifactComment,
   buildPromptMessage,
   commentsForArtifact,
@@ -179,4 +182,22 @@ test("findCommentForLine matches exact single-line comment first, then any cover
   assert.equal(findCommentForLine(comments, 6)?.id, "range-4-7");
   // Line 2 has no comment -> undefined
   assert.equal(findCommentForLine(comments, 2), undefined);
+});
+
+test("a team artifact is keyed, read and attached with its team (DEC-0030)", () => {
+  const team = { name: "incident-5xx", team: "sdlc-platform" };
+  assert.equal(artifactKey(team), "sdlc-platform/incident-5xx");
+  assert.equal(artifactKey({ name: "design-notes" }), "design-notes");
+  assert.deepEqual(parseArtifactKey("sdlc-platform/incident-5xx"), team);
+  assert.deepEqual(parseArtifactKey("design-notes"), { name: "design-notes" });
+  assert.equal(artifactPath(team), "/api/artifacts/incident-5xx?team=sdlc-platform");
+  assert.equal(artifactPath({ name: "design-notes" }), "/api/artifacts/design-notes");
+
+  const comments = [
+    { id: "1", artifactName: "sdlc-platform/incident-5xx", quote: "5xx", note: "check the rollout", createdAt: "2026-12-06" },
+    { id: "2", artifactName: "incident-5xx", quote: "x", note: "my own artifact of the same name", createdAt: "2026-12-06" },
+  ];
+  const text = formatArtifactReference(team, comments);
+  assert.ok(text.startsWith('Attached team artifact: **incident-5xx** of team **sdlc-platform** (read it with artifact_read and team "sdlc-platform")'));
+  assert.ok(text.includes("check the rollout") && !text.includes("my own artifact"));
 });

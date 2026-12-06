@@ -8,7 +8,7 @@ tool_groups:
     tools: [whoami, team_context, skill_get]
   artifacts:
     everyone: true
-    description: The user's own artifacts (FR-ART-001, FR-ART-002).
+    description: The user's own artifacts, and reading the team artifacts of the user's teams (FR-ART-001, FR-ART-002, DEC-0030).
     tools: [artifact_list, artifact_read, artifact_save, artifact_delete]
   connections:
     everyone: true

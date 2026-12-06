@@ -17,8 +17,8 @@ The system shall give each artifact one owner, the user whose run produced it, a
 
 - A read by anyone else is answered as not found and audited ([FR-AUTHZ-008](FR-AUTHZ-008.md)).
 - A user cannot share an artifact with a team or another user.
-- Team artifacts are written only by the system identity through event_agent_mcp, under `teams/<team>/` in the artifact
-  bucket; user_agent_mcp lists them, marked with their team, beside the user's own for every team the user is in, and
+- Team artifacts are written only by the system identity through event_agent_mcp, under `artifacts/teams/<team>/` in the
+  artifact bucket; user_agent_mcp lists them, marked with their team, beside the user's own for every team the user is in, and
   audits each read with the user and the team. No user changes or deletes one; they are kept 30 days after the last
   update ([DEC-0030](../../decisions/DEC-0030.md) (accepted)).
 - Artifacts of scheduled and event-triggered runs belong to the system identity and are reached only through event_agent_mcp ([FR-AGT-004](FR-AGT-004.md)).

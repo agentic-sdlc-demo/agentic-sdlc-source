@@ -111,6 +111,7 @@ Shared Python libraries in [libs/](../libs/) are used by the services above and 
 | [sdlc_connectors](../libs/sdlc_connectors/README.md) | MCP servers, event_gateway, code_workspace | GitHub, Bitbucket, Jira and Confluence clients |
 | [sdlc_control](../libs/sdlc_control/README.md) | MCP servers | The team control repository: branches, approvals, records |
 | [sdlc_workspace](../libs/sdlc_workspace/README.md) | event_agent_mcp | Starting the Code Workspace job and reading its result |
+| [sdlc_artifacts](../libs/sdlc_artifacts/README.md) | user_agent_mcp (reads); event_agent_mcp (writes, phase 6) | Team artifacts under `artifacts/teams/<team>/` (DEC-0030) |
 | [sdlc_knowledge](../libs/sdlc_knowledge/README.md) | knowledge_ingest, knowledge_search | The JSONL store format and embedders |
 | [sdlc_adk](../libs/sdlc_adk/README.md) | user_agent, ci_workflow_agent, a2a_router | Shared ADK pieces: MCP calls, workflow steps, the A2A client |
 

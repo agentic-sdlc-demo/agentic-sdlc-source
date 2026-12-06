@@ -21,7 +21,7 @@ flowchart LR
     T --> AU[[Audit]]
   end
   CFG[(Active bundle<br/>CONFIG_SOURCE)] -.-> H & D & P
-  T --> ST[(Artifact bucket<br/>artifacts/users/ID<br/>secrets/users/ID)]
+  T --> ST[(Artifact bucket<br/>artifacts/users/ID<br/>secrets/users/ID<br/>artifacts/teams/TEAM, read only)]
   T --> KS[knowledge_search]
   T -- "user's connection" --> GH[GitHub / Bitbucket]
   T -- "user's connection" --> JI[Jira]
@@ -45,7 +45,7 @@ flowchart LR
 | Tools | What they do |
 |---|---|
 | `whoami` | The caller's identity, teams, user groups and effective access |
-| `artifact_list`, `artifact_read`, `artifact_save`, `artifact_delete` | The user's own versioned artifacts under `artifacts/users/<user ID>/` |
+| `artifact_list`, `artifact_read`, `artifact_save`, `artifact_delete` | The user's own versioned artifacts under `artifacts/users/<user ID>/`; the list and `artifact_read` (with `team`, `GET /api/artifacts/<name>?team=<team>`) also reach the team artifacts of the user's teams under `artifacts/teams/<team>/`, read only, each read audited as `artifact.team_read` (DEC-0030) |
 | `connection_list`, `connection_start`, `connection_revoke`, `connection_test` | The user's connections; `connection_start` links to sdlc_ui's secure entry page |
 | `connection_save` | HTTP API only (`PUT /api/connections/{provider}`): AES-256-GCM encrypted under `secrets/users/<user ID>/` |
 | `team_context`, `skill_get` | The run's team's instructions addendum, skill extensions, templates and skill catalog, and a team skill's package; only the call's own team, in its context (DEC-0020, DEC-0023) |
@@ -103,7 +103,7 @@ Or without Docker: `CONFIG_SOURCE=.data/config STORE_MOUNT_PATH=.data/store uv r
 ## Deploy to Google Cloud
 
 Terraform: [infra/gcp/user_agent_mcp.tf](../../infra/gcp/user_agent_mcp.tf). Runs as `sdlc-dev-user-agent-mcp`,
-mounts only `artifacts/users/` and `secrets/users/` of the artifact bucket, reads `DATA_ENCRYPTION_KEY` from
+mounts only `artifacts/users/` and `secrets/users/` of the artifact bucket, and `artifacts/teams/` read only, reads `DATA_ENCRYPTION_KEY` from
 Secret Manager. Only sdlc_ui's and the interactive agents' service accounts may invoke it.
 
 ```sh

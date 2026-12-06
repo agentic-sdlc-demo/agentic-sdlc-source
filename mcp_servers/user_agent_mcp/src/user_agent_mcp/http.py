@@ -124,6 +124,8 @@ def api_routes(platform: Platform) -> list[Route]:
 
     async def name(request: Request) -> dict:
         args: dict[str, Any] = {"name": request.path_params["name"]}
+        if "team" in request.query_params:  # a team artifact (DEC-0030)
+            args["team"] = request.query_params["team"]
         if "version" in request.query_params:
             try:
                 args["version"] = int(request.query_params["version"])

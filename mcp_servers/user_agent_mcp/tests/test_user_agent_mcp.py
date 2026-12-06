@@ -13,6 +13,7 @@ import jwt
 import pytest
 import yaml
 from cryptography.hazmat.primitives.asymmetric import rsa
+from sdlc_artifacts import TeamArtifacts
 from sdlc_config_store import ConfigStore, DirSource, make_bundle, make_pointer
 from sdlc_connectors.testing import FakeGitHub
 from sdlc_identity import GoogleTokens
@@ -262,6 +263,53 @@ def test_artifact_names_cannot_leave_the_users_prefix(env, name):
     client, *_ = env
     result, error = call(client, "ada-ui", "artifact_save", name=name, content="x")
     assert error and result["error"] in {"invalid_name", "invalid_argument"}
+
+
+def test_team_artifacts_are_listed_and_read_by_the_teams_members_only(env, caplog):
+    """DEC-0030: written by the system identity under artifacts/teams/<team>/; ada is in payments, grace in none."""
+    client, _, _, store_root = env
+    team = TeamArtifacts(store_root)
+    team.save("payments", "incident-5xx-sdlc-ui", "# 5xx on sdlc-ui", labels={"kind": "incident", "state": "open"})
+    team.save("ledger", "bug-elsewhere", "# not ada's team")
+    call(client, "ada-ui", "artifact_save", name="design-notes", content="# mine")
+
+    listed, _ = call(client, "ada-ui", "artifact_list")
+    assert [(a["name"], a.get("team")) for a in listed["artifacts"]] == [
+        ("design-notes", None),
+        ("incident-5xx-sdlc-ui", "payments"),
+    ]
+    assert listed["artifacts"][1]["state"] == "open"
+    assert call(client, "grace-ui", "artifact_list")[0] == {"artifacts": []}
+
+    with caplog.at_level(logging.INFO, logger=AUDIT_LOGGER):
+        read, error = call(client, "ada-agent", "artifact_read", name="incident-5xx-sdlc-ui", team="payments")
+        assert not error and read["content"] == "# 5xx on sdlc-ui" and read["team"] == "payments"
+        response = api(client, "ada-ui", "GET", "/api/artifacts/incident-5xx-sdlc-ui?team=payments")
+        assert response.status_code == 200 and response.json()["version"] == 1
+        for who, name, wanted in (
+            ("grace-ui", "incident-5xx-sdlc-ui", "payments"),
+            ("ada-ui", "bug-elsewhere", "ledger"),
+        ):
+            result, error = call(client, who, "artifact_read", name=name, team=wanted)
+            assert error and result["error"] == "not_found"
+        missing, _ = call(client, "ada-ui", "artifact_read", name="design-notes", team="payments")
+        assert missing["error"] == "not_found"  # a team read never falls back to the user's own
+    reads = [r for r in caplog.records if getattr(r, "event", "") == "artifact.team_read"]
+    assert [(r.artifact_team, r.decision, getattr(r, "outcome", None)) for r in reads] == [
+        ("payments", "allow", "ok"),
+        ("payments", "allow", "ok"),
+        ("payments", "deny", None),
+        ("ledger", "deny", None),
+        ("payments", "allow", "not_found"),
+    ]
+    assert reads[0].user_id == "1001" and "incident-5xx" not in json.dumps([vars(r) for r in reads], default=str)
+
+    # No one changes or deletes a team artifact.
+    assert api(client, "ada-ui", "DELETE", "/api/artifacts/incident-5xx-sdlc-ui?team=payments").status_code == 403
+    assert api(client, "ada-ui", "GET", "/api/artifacts/design-notes").status_code == 200  # the user's own is kept
+    result, error = call(client, "ada-ui", "artifact_delete", name="incident-5xx-sdlc-ui", team="payments")
+    assert error
+    assert team.read("payments", "incident-5xx-sdlc-ui")["version"] == 1
 
 
 def test_artifact_limits(env):
