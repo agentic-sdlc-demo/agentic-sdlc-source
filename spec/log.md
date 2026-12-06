@@ -1,5 +1,8 @@
 ## 2026-12-06
 
+* **Changed**: [event_agent_mcp](components/event-agent-mcp.md): when no tag points at a revision's image digest, its
+  commit is the tag of the newest image index (of the package's last 20 versions) that holds it, since Docker's
+  default build tags the index and Cloud Run runs the image in it.
 * **Changed**: [Event Gateway](components/event-gateway.md): the event runner lets a new session settle (5 s) and
   tries a refused session creation, or a stream that fails or ends without the workflow's result, up to three more
   times within the run (after 10, 30 and 60 s) on the same session, since Agent Runtime intermittently refuses an

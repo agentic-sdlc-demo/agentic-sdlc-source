@@ -289,7 +289,8 @@ class FakeJira:
 
 
 DEPLOYED = "abcdef123456"  # the commit the newest revision's image is tagged with
-DIGEST = "sha256:" + "d" * 64  # that image, by digest
+DIGEST = "sha256:" + "d" * 64  # that image, by digest, as Cloud Run reports it
+INDEX = "sha256:" + "c" * 64  # the image index the commit tag points at
 DEPLOYED_FULL = DEPLOYED + "7" * 28
 
 
@@ -375,11 +376,28 @@ class FakeCloud:
                 },
             ]
             return httpx.Response(200, json={"revisions": revisions})
-        registry = "/v1/projects/proj-dev/locations/europe-west3/repositories/r/packages/payments-api/tags"
-        if host == "artifactregistry.googleapis.com" and path == registry:
+        # Docker's default build: the commit tag is on the image index, Cloud Run runs the amd64 image in it.
+        package = "/v1/projects/proj-dev/locations/europe-west3/repositories/r/packages/payments-api"
+        if host == "artifactregistry.googleapis.com" and path == f"{package}/tags":
             assert request.url.params["filter"].endswith(f'/packages/payments-api/versions/{DIGEST}"')
-            tags = [{"name": f"x/tags/{t}"} for t in ("latest", DEPLOYED)]
-            return httpx.Response(200, json={"tags": tags})
+            return httpx.Response(200, json={})  # no tag on the image itself
+        if host == "artifactregistry.googleapis.com" and path == f"{package}/versions":
+            assert request.url.params["orderBy"] == "update_time desc" and request.url.params["view"] == "FULL"
+            versions = [
+                {"name": "x/versions/sha256:" + "a" * 64, "relatedTags": [{"name": "x/tags/latest"}]},
+                {"name": f"x/versions/{INDEX}", "relatedTags": [{"name": f"x/tags/{DEPLOYED}"}]},
+                {"name": f"x/versions/{DIGEST}"},
+            ]
+            return httpx.Response(200, json={"versions": versions})
+        if host == "europe-west3-docker.pkg.dev" and path == f"/v2/proj-dev/r/payments-api/manifests/{INDEX}":
+            assert "image.index" in request.headers["accept"]
+            index = {
+                "manifests": [
+                    {"digest": DIGEST, "platform": {"architecture": "amd64"}},
+                    {"digest": "sha256:" + "e" * 64},
+                ]
+            }
+            return httpx.Response(200, json=index)
         if host == "run.googleapis.com" and path == f"{self.RUN}/jobs/payments-settle/executions":
             execution = {
                 "name": "x/executions/payments-settle-abc12",

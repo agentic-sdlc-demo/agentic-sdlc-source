@@ -37,6 +37,8 @@ SEVERITIES = ("DEFAULT", "DEBUG", "INFO", "NOTICE", "WARNING", "ERROR", "CRITICA
 NAME = re.compile(r"^[a-z][a-z0-9-]{0,62}$")
 INSTANCE = re.compile(r"^[a-z0-9][a-z0-9-]{0,99}$")  # a revision or an execution
 COMMIT = re.compile(r"^[0-9a-f]{7,40}$")
+INDEX_TYPES = "application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json"
+RECENT_VERSIONS = 20  # the package's newest versions searched for an index holding a revision's image
 # An Artifact Registry image by digest, as Cloud Run reports a revision's image: <location>-docker.pkg.dev/<project>/
 # <repository>/<package>@sha256:<hex>.
 DIGEST = re.compile(
@@ -70,8 +72,10 @@ class GoogleCloud:
 
         return await asyncio.to_thread(refresh)
 
-    async def request(self, method: str, url: str, *, params: Any = None, json: Any = None) -> dict[str, Any]:
-        headers = {"Authorization": f"Bearer {await self._bearer()}", "Accept": "application/json"}
+    async def request(
+        self, method: str, url: str, *, params: Any = None, json: Any = None, accept: str = "application/json"
+    ) -> dict[str, Any]:
+        headers = {"Authorization": f"Bearer {await self._bearer()}", "Accept": accept}
         try:
             async with httpx.AsyncClient(timeout=30, transport=self._transport) as client:
                 response = await client.request(method, url, params=params, json=json, headers=headers)
@@ -394,24 +398,44 @@ def _base(target: dict[str, str]) -> str:
 
 
 async def commit_of_digest(cloud: GoogleCloud, image: str) -> str | None:
-    """The commit an Artifact Registry image given by digest is tagged with, or None. Cloud Run reports every
-    revision's image by digest, so the tag the platform deployed is found in the registry
-    (roles/artifactregistry.reader). A registry that cannot be read leaves the commit unknown."""
+    """The commit an Artifact Registry image given by digest is tagged with, or None (roles/artifactregistry.reader).
+    Cloud Run reports every revision's image by digest. A plain image's tag points at that digest; a multi-platform
+    build (Docker's default, with its provenance attestation) tags the image index, and Cloud Run runs one image in
+    it, so the package's newest commit-tagged indexes are searched for it. A registry that cannot be read leaves the
+    commit unknown."""
     match = DIGEST.match(image)
     if not match:
         return None
+    digest = match["digest"]
     package = (
         f"projects/{match['project']}/locations/{match['location']}/repositories/{match['repository']}/packages/"
         + match["package"].replace("/", "%2F")
     )
     try:
         found = await cloud.request(
-            "GET", f"{REGISTRY}/{package}/tags", params={"filter": f'version="{package}/versions/{match["digest"]}"'}
+            "GET", f"{REGISTRY}/{package}/tags", params={"filter": f'version="{package}/versions/{digest}"'}
         )
+        tags = [str(t.get("name") or "").rsplit("/", 1)[-1] for t in found.get("tags") or ()]
+        if commit := next((t for t in tags if COMMIT.match(t)), None):
+            return commit
+        params = {"orderBy": "update_time desc", "pageSize": RECENT_VERSIONS, "view": "FULL"}
+        versions = (await cloud.request("GET", f"{REGISTRY}/{package}/versions", params=params)).get("versions") or ()
     except ToolError:
         return None
-    tags = [str(t.get("name") or "").rsplit("/", 1)[-1] for t in found.get("tags") or ()]
-    return next((t for t in tags if COMMIT.match(t)), None)
+    manifests = f"https://{match['location']}-docker.pkg.dev/v2/{match['project']}/{match['repository']}/{match['package']}/manifests"
+    for version in versions:
+        tagged = [str(t.get("name") or "").rsplit("/", 1)[-1] for t in version.get("relatedTags") or ()]
+        commit = next((t for t in tagged if COMMIT.match(t)), None)
+        index = str(version.get("name") or "").rsplit("/", 1)[-1]
+        if not commit or not index.startswith("sha256:"):
+            continue
+        try:
+            found = await cloud.request("GET", f"{manifests}/{index}", accept=INDEX_TYPES)
+        except ToolError:
+            continue
+        if any(isinstance(m, dict) and m.get("digest") == digest for m in found.get("manifests") or ()):
+            return commit
+    return None
 
 
 async def revisions(platform: "Platform", target: dict[str, str], limit: int = 10) -> list[dict[str, Any]]:
