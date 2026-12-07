@@ -32,9 +32,23 @@ export function clockFor(chatId: string): RunClock {
   return clock;
 }
 
-// The prompt as a plain bubble, without CopilotKit's copy and edit toolbar.
-function EmptyUserToolbar() {
+// A slot that renders nothing: the prompt is a plain bubble without CopilotKit's copy and edit toolbar, and answers
+// have no copy button.
+function NoopSlot() {
   return null;
+}
+
+// Streamdown's block controls without the copy and download buttons; a Mermaid diagram keeps fullscreen and pan/zoom.
+const STREAMDOWN_CONTROLS = {
+  code: false,
+  table: false,
+  mermaid: { copy: false, download: false, fullscreen: true, panZoom: true },
+} as const;
+
+type MarkdownProps = ComponentProps<typeof CopilotChatAssistantMessage.MarkdownRenderer>;
+
+function AssistantMarkdownWithoutCopy(props: MarkdownProps) {
+  return <CopilotChatAssistantMessage.MarkdownRenderer {...props} controls={STREAMDOWN_CONTROLS} />;
 }
 
 function FigmaUserMessageBubble({ content }: { content: string }) {
@@ -48,7 +62,8 @@ function FigmaUserMessage(props: UserProps) {
         {...props}
         className="figma-user-bubble"
         messageRenderer={FigmaUserMessageBubble}
-        toolbar={EmptyUserToolbar}
+        copyButton={NoopSlot}
+        toolbar={NoopSlot}
       />
     </div>
   );
@@ -62,6 +77,18 @@ function TimedAssistant(props: AssistantProps) {
   const showHeader = !timings || !id || timings.firstOfTurn.has(id);
   const working = timings ? timings.running && id === timings.latestFirst : Boolean(props.isRunning);
   const statusText = working ? (selectedTeam ? `Working with ${formatTeamLabel(selectedTeam)}` : "Working…") : label;
+  // Without copy, the toolbar only shows when something else is on it.
+  const hasToolbarActions = Boolean(
+    props.onThumbsUp ||
+      props.onThumbsDown ||
+      props.onReadAloud ||
+      props.onRegenerate ||
+      props.thumbsUpButton ||
+      props.thumbsDownButton ||
+      props.readAloudButton ||
+      props.regenerateButton ||
+      props.additionalToolbarItems,
+  );
 
   return (
     <div className="timed figma-assistant-turn">
@@ -72,7 +99,12 @@ function TimedAssistant(props: AssistantProps) {
           </span>
         </div>
       )}
-      <CopilotChatAssistantMessage {...props} />
+      <CopilotChatAssistantMessage
+        {...props}
+        copyButton={NoopSlot}
+        toolbarVisible={(props.toolbarVisible ?? true) && hasToolbarActions}
+        markdownRenderer={props.markdownRenderer ?? AssistantMarkdownWithoutCopy}
+      />
     </div>
   );
 }

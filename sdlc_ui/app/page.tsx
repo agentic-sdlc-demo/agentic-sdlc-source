@@ -3,17 +3,15 @@
 import "@copilotkit/react-core/v2/styles.css";
 
 import { CopilotChat, CopilotKit } from "@copilotkit/react-core/v2";
-import Link from "next/link";
 import { useMemo, useState } from "react";
 
-import { ChatComposer, ChatHero, FigmaChatView } from "@/components/ChatView";
+import { ChatComposer, ChatHero, ConnectionsFooter, FigmaChatView } from "@/components/ChatView";
 import { clockFor, timedMessageView } from "@/components/TimedMessages";
 import { ToolCards } from "@/components/ToolCards";
 import { WorkflowQuestions } from "@/components/WorkflowQuestions";
 import { useWorkspace } from "@/components/WorkspaceContext";
 import { artifactKey, buildPromptMessage, commentsForArtifact } from "@/lib/artifactComments";
 import { latestTurn } from "@/lib/client";
-import { formatConnectionsSummary } from "@/lib/connections";
 import { startersFor } from "@/lib/starters";
 
 // A chat is a runtime session of the signed-in user (FR-AGT-005, FR-WFL-009).
@@ -28,8 +26,8 @@ export default function ChatPage() {
     artifactComments,
     attachedArtifact,
     clearAttachedArtifact,
-    chatsError,
     refreshChats,
+    notifyError,
     createAndSend,
     setTeamModalOpen,
     setArtifactModalOpen,
@@ -63,25 +61,6 @@ export default function ChatPage() {
     void createAndSend(message, undefined, artifactName, text);
   };
 
-  const connectionsFooter = connectionsSummary ? (
-    <Link
-      href="/connections"
-      className={`composer-connections ${connectionsSummary.connected > 0 ? "has-active" : ""}`}
-      title={
-        connectionsSummary.names.length > 0
-          ? `Connected: ${connectionsSummary.names.join(", ")} · Manage connections`
-          : "Manage connections"
-      }
-    >
-      {connectionsSummary.connected > 0 && (
-        <span className="composer-connections-dot" aria-hidden="true" />
-      )}
-      <span className="composer-connections-text">
-        {formatConnectionsSummary(connectionsSummary)}
-      </span>
-    </Link>
-  ) : null;
-
   return (
     <CopilotKit
       runtimeUrl="/api/copilotkit"
@@ -94,15 +73,20 @@ export default function ChatPage() {
       <ToolCards />
 
       <section className="chat-pane">
-        {chatsError && <div className="inline-banner error">{chatsError}</div>}
-
         {activeChatId ? (
           <CopilotChat
             key={activeChatId}
             threadId={activeChatId}
             chatView={FigmaChatView}
             messageView={messageView}
-            onError={() => refreshChats()}
+            onError={(event) => {
+              const cause = (event as { error?: unknown } | undefined)?.error;
+              notifyError(cause ?? new Error("Could not reach the assistant."), {
+                title: "Chat error",
+                dedupeKey: "chat-runtime-error",
+              });
+              refreshChats();
+            }}
             labels={{ chatInputPlaceholder: "Ask about requirements, designs, decisions, or code…" }}
           />
         ) : (
@@ -123,7 +107,8 @@ export default function ChatPage() {
                 attachedArtifact={attachedArtifact}
                 attachedArtifactCommentCount={attachedCommentCount}
                 onOpenArtifactPicker={() => setArtifactModalOpen(true)}
-                footerRight={connectionsFooter}
+                onClearArtifact={clearAttachedArtifact}
+                footerRight={<ConnectionsFooter summary={connectionsSummary} />}
               />
             }
           />

@@ -92,13 +92,16 @@ function ArtifactsPageContent() {
     attachedArtifact,
     clearAttachedArtifact,
     useArtifactInChat,
+    activeChatId,
+    notifyError,
+    dismissNotificationByKey,
   } = useWorkspace();
 
   const [items, setItems] = useState<Artifact[] | null>(null);
   const [scope, setScope] = useState<string>(ALL);
   const [open, setOpen] = useState<Read | null>(null);
   const openKey = open ? artifactKey(open) : null;
-  const [error, setError] = useState("");
+  const [loadFailed, setLoadFailed] = useState(false);
   const [viewMode, setViewMode] = useState<"preview" | "lines">("preview");
   const [commentsOpen, setCommentsOpen] = useState(false);
   const [floatingSel, setFloatingSel] = useState<FloatingSelection | null>(null);
@@ -122,12 +125,17 @@ function ArtifactsPageContent() {
     api<{ artifacts: Artifact[] }>("/api/artifacts").then(
       (r) => {
         setItems(r.artifacts);
-        setError("");
+        setLoadFailed(false);
+        dismissNotificationByKey("artifacts-load");
       },
-      (e: Error) => setError(e.message),
+      (e: unknown) => {
+        setLoadFailed(true);
+        notifyError(e, { title: "Unable to load artifacts", dedupeKey: "artifacts-load", durationMs: 0 });
+      },
     );
-  }, []);
+  }, [dismissNotificationByKey, notifyError]);
   useEffect(refresh, [refresh]);
+  useEffect(() => () => dismissNotificationByKey("artifacts-load"), [dismissNotificationByKey]);
 
   const teams = useMemo(
     () => [...new Set((items ?? []).flatMap((a) => (a.team ? [a.team] : [])))].sort(),
@@ -203,9 +211,9 @@ function ArtifactsPageContent() {
       if (reqId !== viewReqRef.current) return;
       activeArtifactRef.current = null;
       setLoadingArtifact(null);
-      setError((e as Error).message);
+      notifyError(e, { title: "Unable to open artifact" });
     }
-  }, []);
+  }, [notifyError]);
 
   // Open the artifact named in the URL (the artifact picker's Comments link, a shared link, back and forward).
   useEffect(() => {
@@ -220,9 +228,12 @@ function ArtifactsPageContent() {
   // The user's own artifacts only: a team artifact has no delete.
   const remove = async (name: string) => {
     if (!window.confirm(`Delete ${name}?`)) return;
-    await api(`/api/artifacts/${encodeURIComponent(name)}`, { method: "DELETE" }).catch((e: Error) =>
-      setError(e.message),
-    );
+    try {
+      await api(`/api/artifacts/${encodeURIComponent(name)}`, { method: "DELETE" });
+    } catch (e) {
+      notifyError(e, { title: "Unable to delete artifact" });
+      return;
+    }
     clearArtifactCommentsFor(name);
     if (openKey === name || activeArtifactRef.current === name) {
       activeArtifactRef.current = null;
@@ -441,8 +452,6 @@ function ArtifactsPageContent() {
         <p className="page-subtitle">Your thinking, turned into something you can build on.</p>
       </div>
 
-      {error && <p className="inline-banner error">{error}</p>}
-
       <div className="artifacts-frame">
         <aside className="artifacts-sidebar">
           <div className="artifacts-sidebar-head">
@@ -468,7 +477,7 @@ function ArtifactsPageContent() {
 
           {shown === null ? (
             <div className="artifacts-empty-list">
-              <p className="muted-copy">Loading…</p>
+              <p className="muted-copy">{loadFailed ? "Unable to load artifacts." : "Loading…"}</p>
             </div>
           ) : shown.length === 0 ? (
             <div className="artifacts-empty-list">
@@ -583,7 +592,9 @@ function ArtifactsPageContent() {
                     title={
                       isArtifactAttached
                         ? "Remove this artifact from chat"
-                        : "Attach this artifact (and all its comments) to a new chat session"
+                        : activeChatId
+                          ? "Attach this artifact (and all its comments) to your next message in the current chat session"
+                          : "Attach this artifact (and all its comments) to a new chat session"
                     }
                   >
                     {isArtifactAttached ? (

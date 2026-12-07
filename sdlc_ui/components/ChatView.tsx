@@ -4,6 +4,7 @@ import {
   type CopilotChatViewProps,
   CopilotChatMessageView,
 } from "@copilotkit/react-core/v2";
+import Link from "next/link";
 import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
 
 import {
@@ -25,7 +26,13 @@ import {
   UsersIcon,
 } from "@/components/Icons";
 import { formatTeamLabel, useWorkspace } from "@/components/WorkspaceContext";
-import { type AttachedArtifact, buildPromptMessage } from "@/lib/artifactComments";
+import {
+  type AttachedArtifact,
+  artifactKey,
+  buildPromptMessage,
+  commentsForArtifact,
+} from "@/lib/artifactComments";
+import { type ConnectionsSummary, formatConnectionsSummary } from "@/lib/connections";
 import {
   startersFor,
   type StarterIconName,
@@ -48,6 +55,21 @@ function StarterIcon({ name, size = 15, className }: { name: StarterIconName; si
   return <Icon size={size} className={className} />;
 }
 
+/** The composer footer's link to the connections page, with the user's active connections. */
+export function ConnectionsFooter({ summary }: { summary: ConnectionsSummary | null }) {
+  if (!summary) return null;
+  return (
+    <Link
+      href="/connections"
+      className={`composer-connections ${summary.connected > 0 ? "has-active" : ""}`}
+      title={summary.names.length > 0 ? `Connected: ${summary.names.join(", ")} · Manage connections` : "Manage connections"}
+    >
+      {summary.connected > 0 && <span className="composer-connections-dot" aria-hidden="true" />}
+      <span className="composer-connections-text">{formatConnectionsSummary(summary)}</span>
+    </Link>
+  );
+}
+
 export function ChatComposer({
   value,
   onChange,
@@ -61,6 +83,7 @@ export function ChatComposer({
   attachedArtifact = null,
   attachedArtifactCommentCount = 0,
   onOpenArtifactPicker,
+  onClearArtifact,
   footerRight,
 }: {
   value: string;
@@ -75,6 +98,7 @@ export function ChatComposer({
   attachedArtifact?: AttachedArtifact | null;
   attachedArtifactCommentCount?: number;
   onOpenArtifactPicker?: () => void;
+  onClearArtifact?: () => void;
   footerRight?: React.ReactNode;
 }) {
   const areaRef = useRef<HTMLTextAreaElement>(null);
@@ -96,6 +120,15 @@ export function ChatComposer({
       areaRef.current?.focus();
     }
   }, [selectedStarter?.id]);
+
+  // Likewise when an artifact is attached, so the user can say what to do with it.
+  const attachedKey = attachedArtifact ? artifactKey(attachedArtifact) : null;
+  useEffect(() => {
+    if (attachedKey && !isRunning) {
+      setContextNudge(false);
+      areaRef.current?.focus();
+    }
+  }, [attachedKey]);
 
   useEffect(() => {
     if (value.trim().length > 0) setContextNudge(false);
@@ -120,7 +153,7 @@ export function ChatComposer({
     const trimmed = value.trim();
     if (isRunning) return;
     if (!trimmed) {
-      if (selectedStarter) nudgeForContext();
+      if (selectedStarter || attachedArtifact) nudgeForContext();
       return;
     }
     onChange("");
@@ -131,16 +164,41 @@ export function ChatComposer({
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
       submit();
-    } else if (e.key === "Escape" && selectedStarter && !value) {
-      onClearStarter?.();
+    } else if (e.key === "Escape" && !value) {
+      if (selectedStarter) onClearStarter?.();
+      else if (attachedArtifact) onClearArtifact?.();
     }
   };
 
   const compact = !onOpenTeamPicker;
-  const hasAttachments = Boolean(selectedStarter);
+  const hasAttachments = Boolean(selectedStarter) || (compact && Boolean(attachedArtifact));
+  const commentLabel =
+    attachedArtifactCommentCount > 0
+      ? `${attachedArtifactCommentCount} ${attachedArtifactCommentCount === 1 ? "comment" : "comments"}`
+      : "";
 
   const actions = (
     <div className="composer-right">
+      {compact && onOpenArtifactPicker && (
+        <button
+          type="button"
+          className={`composer-attach-btn ${attachedArtifact ? "selected" : ""}`}
+          onClick={onOpenArtifactPicker}
+          aria-label={attachedArtifact ? `Change attached artifact (${attachedArtifact.name})` : "Attach artifact"}
+          title={
+            attachedArtifact
+              ? `${attachedArtifact.name}${commentLabel ? ` · ${commentLabel}` : ""} · sent with your next message`
+              : "Attach one artifact (with its comments) to your next message"
+          }
+        >
+          <PaperclipIcon size={15} />
+          {attachedArtifact && (
+            <span className="composer-attach-count" aria-hidden="true">
+              1
+            </span>
+          )}
+        </button>
+      )}
       {isRunning ? (
         <button
           type="button"
@@ -180,9 +238,17 @@ export function ChatComposer({
           ? "The agent is working on your request…"
           : selectedStarter
             ? selectedStarter.contextPlaceholder
-            : "Ask about requirements, designs, decisions, or code…"
+            : attachedArtifact
+              ? `Ask about ${attachedArtifact.name}…`
+              : "Ask about requirements, designs, decisions, or code…"
       }
-      aria-label={selectedStarter ? `Context for ${selectedStarter.title}` : "Message Agentic"}
+      aria-label={
+        selectedStarter
+          ? `Context for ${selectedStarter.title}`
+          : attachedArtifact
+            ? `Message about ${attachedArtifact.name}`
+            : "Message Agentic"
+      }
     />
   );
 
@@ -214,6 +280,35 @@ export function ChatComposer({
             >
               {selectedStarter.contextHint}
             </span>
+          </div>
+        )}
+
+        {compact && attachedArtifact && (
+          <div className="composer-selected-row">
+            <span className="composer-starter-chip composer-artifact-chip">
+              <DocumentIcon size={13} />
+              <span>{attachedArtifact.name}</span>
+              {attachedArtifact.team && (
+                <span className="composer-artifact-meta">· {formatTeamLabel(attachedArtifact.team)}</span>
+              )}
+              {commentLabel && <span className="composer-artifact-meta">· {commentLabel}</span>}
+              {onClearArtifact && (
+                <button
+                  type="button"
+                  className="composer-starter-clear"
+                  onClick={onClearArtifact}
+                  aria-label={`Remove ${attachedArtifact.name}`}
+                  title="Remove artifact"
+                >
+                  <CloseIcon size={12} />
+                </button>
+              )}
+            </span>
+            {!selectedStarter && (
+              <span className={`composer-context-prompt ${contextNudge ? "nudge" : ""}`} role="status">
+                {contextNudge ? "Add a message to send with this artifact" : "Included with your next message"}
+              </span>
+            )}
           </div>
         )}
 
@@ -380,6 +475,12 @@ export function FigmaChatView(props: CopilotChatViewProps) {
     pendingMessage,
     consumePendingMessage,
     refreshChats,
+    connectionsSummary,
+    artifactComments,
+    attachedArtifact,
+    clearAttachedArtifact,
+    clearSentArtifactComments,
+    setArtifactModalOpen,
   } = useWorkspace();
 
   const [draft, setDraft] = useState("");
@@ -396,6 +497,10 @@ export function FigmaChatView(props: CopilotChatViewProps) {
   const selectedStarter = useMemo(
     () => starters.find((s) => s.id === selectedStarterId) ?? null,
     [starters, selectedStarterId],
+  );
+  const attachedCommentCount = useMemo(
+    () => (attachedArtifact ? commentsForArtifact(artifactComments, artifactKey(attachedArtifact)).length : 0),
+    [artifactComments, attachedArtifact],
   );
 
   // Auto-submit the first prompt when a user starts typing from the hero screen
@@ -423,10 +528,15 @@ export function FigmaChatView(props: CopilotChatViewProps) {
   }, [messages.length, isRunning]);
 
   const handleSend = (text: string) => {
-    // Artifacts are attached only before a session starts (app/page.tsx), never in a running chat.
-    const full = buildPromptMessage(selectedStarter, null, [], text);
+    // An artifact attached during the session goes with this message, with its saved comments, which then belong to
+    // the chat and are cleared from this browser.
+    const full = buildPromptMessage(selectedStarter, attachedArtifact, artifactComments, text);
     if (!full) return;
     setSelectedStarterId(null);
+    if (attachedArtifact) {
+      clearSentArtifactComments(artifactKey(attachedArtifact));
+      clearAttachedArtifact();
+    }
     props.onSubmitMessage?.(full);
     setTimeout(refreshChats, 1500);
   };
@@ -442,6 +552,11 @@ export function FigmaChatView(props: CopilotChatViewProps) {
       team={selectedTeam}
       selectedStarter={selectedStarter}
       onClearStarter={() => setSelectedStarterId(null)}
+      attachedArtifact={attachedArtifact}
+      attachedArtifactCommentCount={attachedCommentCount}
+      onOpenArtifactPicker={() => setArtifactModalOpen(true)}
+      onClearArtifact={clearAttachedArtifact}
+      footerRight={<ConnectionsFooter summary={connectionsSummary} />}
     />
   );
 

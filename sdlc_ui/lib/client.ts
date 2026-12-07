@@ -7,16 +7,55 @@ export class ApiError extends Error {
 
   constructor(status: number, message: string) {
     super(message);
+    this.name = "ApiError";
     this.status = status;
   }
 }
 
+/** The BFF could not be reached at all (offline, DNS, connection refused): no HTTP response came back. */
+export class NetworkError extends Error {
+  constructor(message = "Check your connection and try again.") {
+    super(message);
+    this.name = "NetworkError";
+  }
+}
+
+const reachableListeners = new Set<() => void>();
+
+/** Called whenever a request gets any HTTP response back, so a network error shown earlier can be cleared. */
+export function onApiReachable(listener: () => void): () => void {
+  reachableListeners.add(listener);
+  return () => {
+    reachableListeners.delete(listener);
+  };
+}
+
+function isAbort(error: unknown): boolean {
+  return (
+    (typeof DOMException !== "undefined" && error instanceof DOMException && error.name === "AbortError") ||
+    (error instanceof Error && error.name === "AbortError")
+  );
+}
+
 export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const response = await fetch(path, {
-    ...init,
-    cache: "no-store",
-    headers: { "x-sdlc-request": "1", ...(init.body ? { "content-type": "application/json" } : {}), ...init.headers },
-  });
+  let response: Response;
+  try {
+    response = await fetch(path, {
+      ...init,
+      cache: "no-store",
+      headers: { "x-sdlc-request": "1", ...(init.body ? { "content-type": "application/json" } : {}), ...init.headers },
+    });
+  } catch (error) {
+    if (isAbort(error)) throw error;
+    throw new NetworkError();
+  }
+  for (const listener of [...reachableListeners]) {
+    try {
+      listener();
+    } catch {
+      /* a listener's failure is not the request's */
+    }
+  }
   if (response.status === 204) return undefined as T;
   const body = (await response.json().catch(() => ({}))) as { message?: string };
   if (!response.ok) throw new ApiError(response.status, body.message ?? `HTTP ${response.status}`);

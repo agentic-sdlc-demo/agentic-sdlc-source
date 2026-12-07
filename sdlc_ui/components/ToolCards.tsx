@@ -12,6 +12,7 @@ import {
   ArrowRightIcon,
   BookIcon,
   CheckIcon,
+  ChevronDownIcon,
   DocumentIcon,
   InfoIcon,
   SpinnerIcon,
@@ -31,73 +32,85 @@ function AccessOverviewCard({ raw }: { raw: Record<string, unknown> }) {
   const sources = Array.isArray(access.sources) ? access.sources : [];
 
   return (
-    <div className="access-overview">
-      <div className="access-list-card">
-        <div className="access-row">
-          <span className="access-row-icon">
-            <BookIcon size={16} />
-          </span>
-          <div className="access-row-copy">
-            <strong>Knowledge</strong>
-            <span>
-              {sources.length
-                ? `Search, explore, and read cited sources (${sources.join(", ")})`
-                : "Search, explore, and read cited sources"}
-            </span>
-          </div>
-          <span className="access-row-check">
-            <CheckIcon size={15} />
-          </span>
-        </div>
-
-        <div className="access-row">
-          <span className="access-row-icon">
-            <DocumentIcon size={16} />
-          </span>
-          <div className="access-row-copy">
-            <strong>Artifacts</strong>
-            <span>Find, create, and update saved work</span>
-          </div>
-          <span className="access-row-check">
-            <CheckIcon size={15} />
-          </span>
-        </div>
-
-        <div className="access-row">
-          <span className="access-row-icon">
-            <UsersIcon size={16} />
-          </span>
-          <div className="access-row-copy">
-            <strong>Identity &amp; teams</strong>
-            <span>
-              {teams.length
-                ? `Signed in as ${String(raw.email ?? "")} · Teams: ${teams.join(", ")}`
-                : "View your account and team membership"}
-            </span>
-          </div>
-          <span className="access-row-check">
-            <CheckIcon size={15} />
-          </span>
-        </div>
-      </div>
-
-      <div className="access-banner">
-        <span className="access-banner-icon">
-          <InfoIcon size={16} />
+    <details className="tool-card tool-access">
+      <summary>
+        <ToolMark status="done" />
+        <span className="tool-label">Workspace access</span>
+        <span className="tool-detail">
+          Knowledge, Artifacts, Identity &amp; teams{teams.length ? ` · Teams: ${teams.join(", ")}` : ""}
         </span>
-        <div>
-          <strong>External tools &amp; connections</strong>
-          <p>Connect Jira, repositories, or other tools to unlock team workflows.</p>
+        <ChevronDownIcon size={14} className="tool-chevron" aria-hidden="true" />
+      </summary>
+      <div className="tool-body tool-body-unbounded">
+        <div className="access-overview">
+          <div className="access-list-card">
+            <div className="access-row">
+              <span className="access-row-icon">
+                <BookIcon size={16} />
+              </span>
+              <div className="access-row-copy">
+                <strong>Knowledge</strong>
+                <span>
+                  {sources.length
+                    ? `Search, explore, and read cited sources (${sources.join(", ")})`
+                    : "Search, explore, and read cited sources"}
+                </span>
+              </div>
+              <span className="access-row-check">
+                <CheckIcon size={15} />
+              </span>
+            </div>
+
+            <div className="access-row">
+              <span className="access-row-icon">
+                <DocumentIcon size={16} />
+              </span>
+              <div className="access-row-copy">
+                <strong>Artifacts</strong>
+                <span>Find, create, and update saved work</span>
+              </div>
+              <span className="access-row-check">
+                <CheckIcon size={15} />
+              </span>
+            </div>
+
+            <div className="access-row">
+              <span className="access-row-icon">
+                <UsersIcon size={16} />
+              </span>
+              <div className="access-row-copy">
+                <strong>Identity &amp; teams</strong>
+                <span>
+                  {teams.length
+                    ? `Signed in as ${String(raw.email ?? "")} · Teams: ${teams.join(", ")}`
+                    : "View your account and team membership"}
+                </span>
+              </div>
+              <span className="access-row-check">
+                <CheckIcon size={15} />
+              </span>
+            </div>
+          </div>
+
+          <div className="access-banner">
+            <span className="access-banner-icon">
+              <InfoIcon size={16} />
+            </span>
+            <div>
+              <strong>External tools &amp; connections</strong>
+              <p>Connect Jira, repositories, or other tools to unlock team workflows.</p>
+            </div>
+          </div>
+
+          <div className="access-footer-link">
+            <Link href="/connections">
+              <span>View connections</span>
+              <ArrowRightIcon size={14} />
+            </Link>
+          </div>
         </div>
       </div>
-
-      <div className="access-footer-link">
-        <Link href="/connections">
-          <span>View connections</span>
-          <ArrowRightIcon size={14} />
-        </Link>
-      </div>
-    </div>
+    </details>
   );
 }
 
@@ -204,7 +217,10 @@ function ToolCard({ name, card, rawResult }: { name: string; card: Card; rawResu
   if (!hasBody) return <div className={`tool-card tool-${card.kind}`}>{head}</div>;
   return (
     <details className={`tool-card tool-${card.kind}`} open={card.kind === "workflow" && card.status !== "running"}>
-      <summary>{head}</summary>
+      <summary>
+        {head}
+        <ChevronDownIcon size={14} className="tool-chevron" aria-hidden="true" />
+      </summary>
       <div className="tool-body">
         <Facts card={card} />
         <Items card={card} />

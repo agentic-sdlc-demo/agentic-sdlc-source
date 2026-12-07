@@ -13,8 +13,19 @@ import {
   updateCommentNote,
   withoutCommentsFor,
 } from "@/lib/artifactComments";
-import { api, type Chat, chatTitle, starredStorageKey } from "@/lib/client";
+import { api, type Chat, chatTitle, onApiReachable, starredStorageKey } from "@/lib/client";
 import { type ConnectionListing, type ConnectionsSummary, summarizeConnections } from "@/lib/connections";
+import {
+  dismissNotificationById,
+  dismissNotificationsByKey,
+  type ErrorNotificationOptions,
+  type FloatingNotification,
+  formatErrorNotification,
+  isNetworkError,
+  NETWORK_ERROR_KEY,
+  type NotificationInput,
+  pushNotification,
+} from "@/lib/notifications";
 
 export type Me = {
   user_id?: string;
@@ -43,8 +54,13 @@ type WorkspaceContextValue = {
   setTheme: (next: Theme) => void;
   toggleTheme: () => void;
   chats: Chat[];
-  chatsError: string;
   refreshChats: () => void;
+  /** Floating notifications at the top right, newest first. */
+  notifications: FloatingNotification[];
+  notify: (input: NotificationInput) => string;
+  notifyError: (error: unknown, options?: ErrorNotificationOptions) => string;
+  dismissNotification: (id: string) => void;
+  dismissNotificationByKey: (dedupeKey: string) => void;
   starredIds: Set<string>;
   toggleStar: (id: string) => void;
   artifacts: ArtifactSummary[];
@@ -54,6 +70,8 @@ type WorkspaceContextValue = {
   updateArtifactComment: (id: string, note: string) => void;
   deleteArtifactComment: (id: string) => void;
   clearArtifactCommentsFor: (artifactName: string) => void;
+  /** Clears an artifact's comments once a message carrying them has been sent. */
+  clearSentArtifactComments: (artifactName: string) => void;
   attachedArtifact: AttachedArtifact | null;
   setAttachedArtifact: (artifact: AttachedArtifact | null) => void;
   clearAttachedArtifact: () => void;
@@ -102,7 +120,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const [connectionsSummary, setConnectionsSummary] = useState<ConnectionsSummary | null>(null);
   const [theme, setThemeState] = useState<Theme>("dark");
   const [chats, setChats] = useState<Chat[]>([]);
-  const [chatsError, setChatsError] = useState("");
+  const [notifications, setNotifications] = useState<FloatingNotification[]>([]);
   const [starredIds, setStarredIds] = useState<Set<string>>(() => new Set());
   const [artifacts, setArtifacts] = useState<ArtifactSummary[]>([]);
   const [artifactComments, setArtifactComments] = useState<ArtifactComment[]>([]);
@@ -124,6 +142,30 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     } catch {
       /* storage unavailable */
     }
+  }, []);
+
+  const notificationSeq = useRef(0);
+  const notify = useCallback((input: NotificationInput): string => {
+    notificationSeq.current += 1;
+    const id = `n${Date.now().toString(36)}-${notificationSeq.current}`;
+    setNotifications((prev) => pushNotification(prev, input, id));
+    return id;
+  }, []);
+
+  const notifyError = useCallback(
+    (error: unknown, options: ErrorNotificationOptions = {}): string => {
+      const offline = typeof navigator !== "undefined" && navigator.onLine === false;
+      return notify(formatErrorNotification(error, { ...options, offline: options.offline ?? offline }));
+    },
+    [notify],
+  );
+
+  const dismissNotification = useCallback((id: string) => {
+    setNotifications((prev) => dismissNotificationById(prev, id));
+  }, []);
+
+  const dismissNotificationByKey = useCallback((dedupeKey: string) => {
+    setNotifications((prev) => dismissNotificationsByKey(prev, dedupeKey));
   }, []);
 
   const toggleTheme = useCallback(() => {
@@ -291,21 +333,57 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   }, []);
 
   // Once the list has loaded, a failed refresh (they run every 15 s) keeps it and stays quiet; the next one retries.
-  // Only a list that never loaded shows the error.
+  // Only a list that never loaded shows a persistent error, once until it loads. A network failure shows the one
+  // network notification, once per outage.
   const chatsLoaded = useRef(false);
+  const chatsLoadErrorShown = useRef(false);
+  const chatsNetworkFailed = useRef(false);
   const refreshChats = useCallback(() => {
     api<{ chats: Chat[] }>("/api/chats").then(
       (r) => {
         chatsLoaded.current = true;
+        chatsLoadErrorShown.current = false;
+        chatsNetworkFailed.current = false;
         setChats(r.chats);
-        setChatsError("");
+        dismissNotificationByKey("chats-load");
       },
-      (e: Error) => {
-        if (chatsLoaded.current) console.warn("chat list refresh failed; keeping the last list:", e.message);
-        else setChatsError(e.message);
+      (e: unknown) => {
+        const offline = typeof navigator !== "undefined" && navigator.onLine === false;
+        if (isNetworkError(e, offline)) {
+          if (!chatsNetworkFailed.current) {
+            chatsNetworkFailed.current = true;
+            notifyError(e);
+          }
+          return;
+        }
+        if (chatsLoaded.current) {
+          console.warn("chat list refresh failed; keeping the last list:", e instanceof Error ? e.message : e);
+        } else if (!chatsLoadErrorShown.current) {
+          chatsLoadErrorShown.current = true;
+          notifyError(e, { title: "Unable to load sessions", dedupeKey: "chats-load", durationMs: 0 });
+        }
       },
     );
-  }, []);
+  }, [dismissNotificationByKey, notifyError]);
+
+  // Connectivity: offline shows the one persistent network notification; back online, or any HTTP answer from the
+  // BFF, clears it.
+  useEffect(() => {
+    const showOffline = () => notifyError(new Error("offline"), { offline: true });
+    const recovered = () => {
+      chatsNetworkFailed.current = false;
+      dismissNotificationByKey(NETWORK_ERROR_KEY);
+    };
+    if (typeof navigator !== "undefined" && navigator.onLine === false) showOffline();
+    window.addEventListener("offline", showOffline);
+    window.addEventListener("online", recovered);
+    const unsubscribe = onApiReachable(recovered);
+    return () => {
+      window.removeEventListener("offline", showOffline);
+      window.removeEventListener("online", recovered);
+      unsubscribe();
+    };
+  }, [dismissNotificationByKey, notifyError]);
 
   const refreshConnections = useCallback(() => {
     api<ConnectionListing>("/api/connections").then(
@@ -418,20 +496,19 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     [pathname, router],
   );
 
-  // Start a new chat draft with a single artifact attached (enforcing one artifact per session).
+  // Attach one artifact to the next message: of the open chat when there is one, else of a new chat.
   const useArtifactInChat = useCallback(
     (artifact: AttachedArtifact) => {
-      setActiveChatId(null);
-      setPendingMessage(null);
       setAttachedArtifact(artifact);
       setMobileSidebarOpen(false);
+      const target = activeChatId ? `/?chat=${encodeURIComponent(activeChatId)}` : "/";
       if (pathname === "/") {
-        window.history.replaceState(null, "", "/");
+        window.history.replaceState(null, "", target);
       } else {
-        router.push("/");
+        router.push(target);
       }
     },
-    [pathname, router],
+    [activeChatId, pathname, router],
   );
 
   const setSelectedTeam = useCallback(
@@ -479,10 +556,10 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         }
         refreshChats();
       } catch (e) {
-        setChatsError((e as Error).message);
+        notifyError(e, { title: "Unable to start chat" });
       }
     },
-    [clearSentArtifactComments, pathname, refreshChats, router, selectedTeam],
+    [clearSentArtifactComments, notifyError, pathname, refreshChats, router, selectedTeam],
   );
 
   const consumePendingMessage = useCallback(
@@ -499,7 +576,12 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
 
   const deleteChat = useCallback(
     async (id: string) => {
-      await api(`/api/chats/${encodeURIComponent(id)}`, { method: "DELETE" }).catch(() => undefined);
+      try {
+        await api(`/api/chats/${encodeURIComponent(id)}`, { method: "DELETE" });
+      } catch (e) {
+        notifyError(e, { title: "Unable to delete chat" });
+        return;
+      }
       setChats((cs) => cs.filter((c) => c.id !== id));
       setStarredIds((prev) => {
         if (!prev.has(id)) return prev;
@@ -519,7 +601,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         if (pathname === "/") window.history.replaceState(null, "", "/");
       }
     },
-    [activeChatId, pathname, starredKey],
+    [activeChatId, notifyError, pathname, starredKey],
   );
 
   const teams = useMemo(() => Object.keys(me?.teams ?? {}), [me]);
@@ -554,8 +636,12 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       setTheme: applyTheme,
       toggleTheme,
       chats,
-      chatsError,
       refreshChats,
+      notifications,
+      notify,
+      notifyError,
+      dismissNotification,
+      dismissNotificationByKey,
       starredIds,
       toggleStar,
       artifacts,
@@ -565,6 +651,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       updateArtifactComment,
       deleteArtifactComment,
       clearArtifactCommentsFor,
+      clearSentArtifactComments,
       attachedArtifact,
       setAttachedArtifact,
       clearAttachedArtifact,
@@ -599,8 +686,12 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       applyTheme,
       toggleTheme,
       chats,
-      chatsError,
       refreshChats,
+      notifications,
+      notify,
+      notifyError,
+      dismissNotification,
+      dismissNotificationByKey,
       starredIds,
       toggleStar,
       artifacts,
@@ -610,6 +701,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       updateArtifactComment,
       deleteArtifactComment,
       clearArtifactCommentsFor,
+      clearSentArtifactComments,
       attachedArtifact,
       clearAttachedArtifact,
       useArtifactInChat,

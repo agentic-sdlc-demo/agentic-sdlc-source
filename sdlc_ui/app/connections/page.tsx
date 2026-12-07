@@ -25,25 +25,35 @@ function providerCategory(system?: string): { label: string; icon: typeof GitBra
 // The user's own connections to downstream systems (FR-CONN-001). Tokens are entered on each provider's page,
 // never in a chat; "Test" signs in with the stored token and says as whom.
 export default function ConnectionsPage() {
-  const { refreshConnections } = useWorkspace();
+  const { refreshConnections, notifyError, dismissNotificationByKey } = useWorkspace();
   const [listing, setListing] = useState<ConnectionListing | null>(null);
   const [checks, setChecks] = useState<Record<string, Check | "testing">>({});
-  const [error, setError] = useState("");
+  const [loadFailed, setLoadFailed] = useState(false);
 
   const refresh = useCallback(() => {
     api<ConnectionListing>("/api/connections").then(
       (data) => {
         setListing(data);
-        setError("");
+        setLoadFailed(false);
+        dismissNotificationByKey("connections-load");
       },
-      (e: Error) => setError(e.message),
+      (e: unknown) => {
+        setLoadFailed(true);
+        notifyError(e, { title: "Unable to load connections", dedupeKey: "connections-load", durationMs: 0 });
+      },
     );
-  }, []);
+  }, [dismissNotificationByKey, notifyError]);
   useEffect(refresh, [refresh]);
+  useEffect(() => () => dismissNotificationByKey("connections-load"), [dismissNotificationByKey]);
 
   const revoke = async (provider: string) => {
     if (!window.confirm(`Remove your ${provider} connection? It stops being used at once.`)) return;
-    await api(`/api/connections/${provider}`, { method: "DELETE" }).catch((e: Error) => setError(e.message));
+    try {
+      await api(`/api/connections/${provider}`, { method: "DELETE" });
+    } catch (e) {
+      notifyError(e, { title: "Unable to remove connection" });
+      return;
+    }
     setChecks(({ [provider]: _, ...rest }) => rest);
     refresh();
     refreshConnections();
@@ -55,7 +65,8 @@ export default function ConnectionsPage() {
       const result = await api<Check>(`/api/connections/${provider}/test`, { method: "POST" });
       setChecks((c) => ({ ...c, [provider]: result }));
     } catch (e) {
-      setChecks((c) => ({ ...c, [provider]: { status: "refused", reason: (e as Error).message } }));
+      setChecks(({ [provider]: _, ...rest }) => rest);
+      notifyError(e, { title: "Connection test failed" });
     }
   };
 
@@ -73,19 +84,17 @@ export default function ConnectionsPage() {
         </p>
       </div>
 
-      {error && <p className="inline-banner error">{error}</p>}
-
       <div className="two-col-layout connections-layout">
         <section className="panel-card">
           <div className="panel-card-head">
             <h2>Available integrations</h2>
             <span className="panel-card-meta">
-              {listing ? `${totalCount} provider${totalCount === 1 ? "" : "s"}` : "Loading…"}
+              {listing ? `${totalCount} provider${totalCount === 1 ? "" : "s"}` : loadFailed ? "Unavailable" : "Loading…"}
             </span>
           </div>
 
           {listing === null ? (
-            <div className="panel-loading">Loading providers…</div>
+            <div className="panel-loading">{loadFailed ? "Unable to load providers." : "Loading providers…"}</div>
           ) : (
             <ul className="integrations-list">
               {providers.map(([id, provider]) => {

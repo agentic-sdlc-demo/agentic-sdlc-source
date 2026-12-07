@@ -25,6 +25,7 @@ import {
   UserIcon,
   UsersIcon,
 } from "@/components/Icons";
+import { FloatingNotifications } from "@/components/FloatingNotifications";
 import { formatTeamLabel, useWorkspace } from "@/components/WorkspaceContext";
 import { type AttachedArtifact, artifactKey } from "@/lib/artifactComments";
 import { type Chat, describeExternalSurface, type ExternalSurfaceInfo, formatWhen } from "@/lib/client";
@@ -351,7 +352,6 @@ function ArtifactPickerModal() {
     artifactComments,
     attachedArtifact,
     setAttachedArtifact,
-    activeChatId,
   } = useWorkspace();
   const [query, setQuery] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
@@ -377,8 +377,8 @@ function ArtifactPickerModal() {
     return artifacts.filter((a) => artifactKey(a).toLowerCase().includes(q));
   }, [artifacts, query]);
 
-  // Artifacts are attached only before a session starts.
-  if (!artifactModalOpen || activeChatId) return null;
+  // One artifact at a time, attached to the next message, before or during a session.
+  if (!artifactModalOpen) return null;
 
   const choose = (artifact: AttachedArtifact | null) => {
     setAttachedArtifact(artifact);
@@ -405,7 +405,7 @@ function ArtifactPickerModal() {
           </button>
         </div>
         <p className="modal-subtitle">
-          Select one document for this session. Any saved comments inside it will be included automatically.
+          Select one document to attach to your next message. Its saved comments are attached with it.
         </p>
 
         {artifacts.length === 0 ? (
@@ -510,7 +510,9 @@ function ArtifactPickerModal() {
           </>
         )}
 
-        <p className="modal-footnote">Only one artifact can be attached, before starting a session.</p>
+        <p className="modal-footnote">
+          One artifact at a time. It is sent with your next message, in a new or a running session.
+        </p>
       </div>
     </div>
   );
@@ -614,6 +616,8 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
     setSearchOpen,
     mobileSidebarOpen,
     setMobileSidebarOpen,
+    notifications,
+    dismissNotification,
   } = useWorkspace();
 
   const isChat = pathname === "/";
@@ -824,6 +828,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
       <SearchSessionsModal />
       <ChooseTeamModal />
       <ArtifactPickerModal />
+      <FloatingNotifications notifications={notifications} onDismiss={dismissNotification} />
     </div>
   );
 }

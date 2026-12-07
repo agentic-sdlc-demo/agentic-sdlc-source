@@ -10,7 +10,7 @@ import {
   UsersIcon,
 } from "@/components/Icons";
 import { SelectMenu } from "@/components/SelectMenu";
-import { formatTeamLabel } from "@/components/WorkspaceContext";
+import { formatTeamLabel, useWorkspace } from "@/components/WorkspaceContext";
 import { api } from "@/lib/client";
 
 type Subscription = {
@@ -35,17 +35,24 @@ export default function EventsPage() {
   const [subject, setSubject] = useState("");
   const [state, setState] = useState<"idle" | "sending">("idle");
   const [result, setResult] = useState("");
-  const [error, setError] = useState("");
+  const [loadFailed, setLoadFailed] = useState(false);
+  const { notifyError, dismissNotificationByKey } = useWorkspace();
 
   useEffect(() => {
     api<Options>("/api/events").then(
       (o) => {
         setOptions(o);
+        setLoadFailed(false);
+        dismissNotificationByKey("events-load");
         if (o.teams.length) setTeam(o.teams[0].team);
       },
-      (e: Error) => setError(e.message),
+      (e: unknown) => {
+        setLoadFailed(true);
+        notifyError(e, { title: "Unable to load events", dedupeKey: "events-load", durationMs: 0 });
+      },
     );
-  }, []);
+    return () => dismissNotificationByKey("events-load");
+  }, [dismissNotificationByKey, notifyError]);
 
   const subs = useMemo(() => options?.teams.find((t) => t.team === team)?.subscriptions ?? [], [options, team]);
   const sub = subs.find((s) => s.id === subId) ?? subs[0];
@@ -91,7 +98,6 @@ export default function EventsPage() {
     if (!sub) return;
     setState("sending");
     setResult("");
-    setError("");
     const form: Record<string, unknown> = { team, subscription: sub.id, repository };
     if (sub.subject === "pull_request") form.number = Number(number);
     else form.subject = subject;
@@ -103,7 +109,7 @@ export default function EventsPage() {
           : `Sent as ${sent.delivery_id}: ${sent.matched} run${sent.matched === 1 ? "" : "s"} queued for ${sub.agent}.`,
       );
     } catch (err) {
-      setError((err as Error).message);
+      notifyError(err, { title: "Unable to send event" });
     } finally {
       setState("idle");
     }
@@ -116,7 +122,7 @@ export default function EventsPage() {
           <h1>Put your agents to work.</h1>
           <p className="page-subtitle">Trigger the same workflows as a webhook, without waiting for an event.</p>
         </div>
-        {error ? <p className="inline-banner error">{error}</p> : <p className="muted-copy">Loading…</p>}
+        <p className="muted-copy">{loadFailed ? "Unable to load simulated events." : "Loading…"}</p>
       </main>
     );
   }
@@ -226,7 +232,6 @@ export default function EventsPage() {
               </div>
             )}
 
-            {error && <p className="inline-banner error">{error}</p>}
             {result && (
               <p className="inline-banner success" role="status">
                 {result}

@@ -14,27 +14,33 @@ import { type Check, describeCheck, fieldsFor, type Provider } from "@/lib/conne
 // the provider refuses is not saved.
 export default function ConnectProvider() {
   const { provider } = useParams<{ provider: string }>();
-  const { refreshConnections } = useWorkspace();
+  const { refreshConnections, notifyError, dismissNotificationByKey } = useWorkspace();
   const [info, setInfo] = useState<Provider | undefined>();
   const [secret, setSecret] = useState("");
   const [account, setAccount] = useState("");
   const [baseUrl, setBaseUrl] = useState("");
   const [state, setState] = useState<"idle" | "saving" | "saved">("idle");
   const [result, setResult] = useState<Check | null>(null);
-  const [error, setError] = useState("");
 
   useEffect(() => {
+    const key = `connection-provider-${provider}`;
     api<{ providers: Record<string, Provider> }>("/api/connections").then(
-      (listing) => setInfo(listing.providers[provider]),
-      () => setInfo(undefined),
+      (listing) => {
+        setInfo(listing.providers[provider]);
+        dismissNotificationByKey(key);
+      },
+      (e: unknown) => {
+        setInfo(undefined);
+        notifyError(e, { title: "Unable to load provider", dedupeKey: key, durationMs: 0 });
+      },
     );
-  }, [provider]);
+    return () => dismissNotificationByKey(key);
+  }, [provider, dismissNotificationByKey, notifyError]);
   const fields = fieldsFor(info);
 
   const save = async (event: FormEvent) => {
     event.preventDefault();
     setState("saving");
-    setError("");
     try {
       const saved = await api<Check>(`/api/connections/${encodeURIComponent(provider)}`, {
         method: "PUT",
@@ -50,7 +56,7 @@ export default function ConnectProvider() {
       refreshConnections();
     } catch (e) {
       setSecret("");
-      setError((e as Error).message);
+      notifyError(e, { title: "Unable to save connection" });
       setState("idle");
     }
   };
@@ -121,8 +127,6 @@ export default function ConnectProvider() {
                   />
                 </div>
               </div>
-
-              {error && <p className="inline-banner error">{error}</p>}
 
               <div className="form-divider" />
 
