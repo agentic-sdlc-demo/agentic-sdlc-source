@@ -1,8 +1,8 @@
 # Architecture
 
 The platform runs pre-defined SDLC workflows for users and teams. People work with an interactive agent
-(user_agent) to explore, write features and stories, design and plan; event-based agents (ci_workflow_agent, later
-operations_agent) implement and review unattended. Every stage ends with an artifact a person approves, and no agent
+(user_agent) to explore, write features and stories, design and plan; event-based agents run unattended:
+ci_workflow_agent implements and reviews, and operations_agent diagnoses alerts, deployments and failed jobs. Every stage ends with an artifact a person approves, and no agent
 approves or merges its own work.
 
 This page is the overview. Each component's README has its own detail; the specification's
@@ -35,6 +35,7 @@ flowchart LR
     GW[event_gateway<br/>Cloud Run, public]
     RUN[event-runner<br/>Cloud Run job]
     CI[ci_workflow_agent<br/>Agent Runtime]
+    OPS[operations_agent<br/>Agent Runtime]
     EMCP[event_agent_mcp<br/>Cloud Run]
     CW[code_workspace<br/>Cloud Run job]
   end
@@ -51,6 +52,11 @@ flowchart LR
     JI[Jira / Confluence]
   end
 
+  subgraph Ops["Google Cloud operations"]
+    CM[Cloud Monitoring<br/>alert policies]
+    OBS[Cloud Logging · Monitoring<br/>Cloud Run · Cloud Trace]
+  end
+
   U --> UI
   GE -- "A2A, user's Google token" --> RT
   UI -- "AG-UI stream" --> UA
@@ -63,9 +69,13 @@ flowchart LR
   UA -- "A2A: implement, review" --> GW
   UI -- "simulated events" --> GW
   GH -- "webhooks" --> GW
+  CM -- "webhook channel" --> GW
   GW -- "one execution per run" --> RUN
   RUN -- "session + stream" --> CI
+  RUN -- "session + stream" --> OPS
   CI -- "MCP as the system identity" --> EMCP
+  OPS -- "MCP as the system identity" --> EMCP
+  EMCP -- "ops_read, declared services only" --> OBS
   EMCP -- "workspace_run" --> CW
   EMCP -- "machine user" --> GH
   EMCP -- "system Jira account" --> JI
@@ -113,7 +123,7 @@ Shared Python libraries in [libs/](../libs/) are used by the services above and 
 | [sdlc_workspace](../libs/sdlc_workspace/README.md) | event_agent_mcp | Starting the Code Workspace job and reading its result |
 | [sdlc_artifacts](../libs/sdlc_artifacts/README.md) | user_agent_mcp (reads); event_agent_mcp (writes, phase 6) | Team artifacts under `artifacts/teams/<team>/` (DEC-0030) |
 | [sdlc_knowledge](../libs/sdlc_knowledge/README.md) | knowledge_ingest, knowledge_search | The JSONL store format and embedders |
-| [sdlc_adk](../libs/sdlc_adk/README.md) | user_agent, ci_workflow_agent, a2a_router | Shared ADK pieces: MCP calls, workflow steps, the A2A client |
+| [sdlc_adk](../libs/sdlc_adk/README.md) | user_agent, ci_workflow_agent, operations_agent, a2a_router | Shared ADK pieces: MCP calls, workflow steps, the A2A client |
 
 ## How work flows
 
@@ -183,7 +193,45 @@ sequenceDiagram
 ```
 
 At most `MAX_RUNS_PER_TEAM` runs of one team are in progress; a failed run exits non-zero and the job retries it
-([DEC-0019](../spec/decisions/DEC-0019.md)).
+([DEC-0019](../spec/decisions/DEC-0019.md)). The event runner starts each run on its agent's engine (`AGENT_URLS`):
+ci_workflow_agent for pull requests and requests, operations_agent for Google Cloud events.
+
+### An alert, from incident to Jira
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant CM as Cloud Monitoring
+  participant GW as event_gateway
+  participant OPS as operations_agent
+  participant EM as event_agent_mcp
+  participant TA as Team artifacts
+  actor P as Team member
+  participant UA as user_agent
+  participant CR as sdlc-control repo
+  participant J as Jira
+
+  CM->>GW: incident opened (policy labels sdlc_event, sdlc_action)
+  GW->>GW: team whose systems.google_cloud declares the service or job
+  GW->>OPS: run (event-runner job): alert_triage, deployment_check, deployment_failed or job_failure
+  OPS->>EM: ops_read: metrics, logs, revisions or executions, traces
+  OPS->>OPS: analyst (skill ops-*) diagnoses within a budget
+  OPS->>EM: incident_record, commit_comment on a deployed commit
+  EM->>TA: one record per fingerprint (artifacts/teams/TEAM/)
+  P->>UA: confirm the record in chat (confirm_record)
+  UA->>CR: pull request with incidents/FP.md or bugs/FP.md, as the user
+  P->>CR: a person merges it
+  CR->>GW: merged pull request (webhook) or request_record_issue
+  GW->>OPS: incident_confirm
+  OPS->>EM: incident_jira
+  EM->>J: the record's one issue (system account)
+  CM->>GW: incident closed
+  GW->>OPS: alert_closed: summary on the record and its issue
+```
+
+- operations_agent changes no service: it reads, diagnoses and reports
+  ([DEC-0030](../spec/decisions/DEC-0030.md)). A repeated alert adds an occurrence to its record.
+- No Jira issue is written until a person has confirmed the record and merged its pull request.
 
 ## Identity and access
 
@@ -199,7 +247,9 @@ flowchart TB
   E -- "ID token of interactive-agents SA + X-SDLC-User-*" --> M
   E -- "ID token + user" --> GW[event_gateway /a2a]
   GW -- "access token (gateway SA)" --> C[ci_workflow_agent engine]
+  GW -- "access token (gateway SA)" --> O[operations_agent engine]
   C -- "ID token of event-agents SA + X-SDLC-Team/Subscription/Run" --> EM[event_agent_mcp]
+  O -- "ID token of event-agents SA + X-SDLC-Team/Subscription/Run" --> EM
   M -- "policy from config/" --> P{{Access Policy}}
   EM -- "system_policy + subscription writes" --> P
 ```
@@ -221,14 +271,14 @@ flowchart TB
 | Store | Contents | Written by |
 |---|---|---|
 | Configuration bucket `<project>-<prefix>-config` | Published bundles `bundles/<version>.json` (immutable), `active.json` (the active version), `activations/<time>.json` (who activated what) | `sdlc-config publish`, `activate` |
-| Artifact bucket `<project>-<prefix>-artifacts` | `artifacts/users/<id>/` (users' artifacts), `secrets/users/<id>/` (encrypted connections), `artifacts/system/runs/` (Code Workspace requests and results), `events/` (deliveries, claims, jobs, runs, active, A2A tasks), `a2a/` (router tasks) | user_agent_mcp, event_agent_mcp, code_workspace, event_gateway, a2a_router |
+| Artifact bucket `<project>-<prefix>-artifacts` | `artifacts/users/<id>/` (users' artifacts), `secrets/users/<id>/` (encrypted connections), `artifacts/system/runs/` (Code Workspace requests and results), `artifacts/teams/<team>/` (incident and bug records, read by the team's members), `events/` (deliveries, claims, jobs, runs, active, A2A tasks), `a2a/` (router tasks) | user_agent_mcp, event_agent_mcp, code_workspace, event_gateway, a2a_router |
 | Knowledge bucket `<project>-<prefix>-knowledge` | Published knowledge stores `stores/<id>/` (the newest three), `current.json` (the one Knowledge Search serves) | knowledge_ingest (job) |
 | Secret Manager `<prefix>-*` | Encryption key, OAuth client, webhook secrets, machine users' tokens | People, by hand |
-| Agent Runtime sessions | Chats (user_agent) and runs (ci_workflow_agent) | The engines |
-| Team control repository | `features/<control-id>/` feature, design, plans, `links.yaml`; `records/` | user_agent_mcp (as the user), event_agent_mcp (machine user) |
+| Agent Runtime sessions | Chats (user_agent) and runs (ci_workflow_agent, operations_agent) | The engines |
+| Team control repository | `features/<control-id>/` feature, design, plans, `links.yaml`; `records/`; `incidents/` and `bugs/` (confirmed records) | user_agent_mcp (as the user), event_agent_mcp (machine user) |
 
-`artifacts/`, `events/` and `a2a/` are deleted after `artifact_retention_days` (7). Each MCP server reaches only its
-own prefixes through IAM conditions.
+`artifacts/`, `events/` and `a2a/` are deleted after `artifact_retention_days` (7), and team artifacts after
+`team_artifact_retention_days` (30). Each MCP server reaches only its own prefixes through IAM conditions.
 
 ## Observability
 

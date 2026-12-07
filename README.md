@@ -2,8 +2,9 @@
 
 A platform that runs pre-defined agentic workflows for the software development lifecycle (SDLC) on behalf of users
 and teams. People work with an interactive agent to explore ideas, write features and user stories, design changes
-and plan them. Event-based agents then implement and review those changes. Every stage ends with an artifact a
-person approves, and no agent approves or merges its own work.
+and plan them. Event-based agents then implement and review those changes, and diagnose alerts, deployments and
+failed jobs in operation. Every stage ends with an artifact a person approves, and no agent approves or merges its own
+work.
 
 **Status:** phases 0 to 5 are done; phase 5 put the event path, implementation and security and quality reviews on
 ci_workflow_agent live on the development project. Phase 6 (operations_agent) is deployed to the development
@@ -21,7 +22,7 @@ project, with its alerts on; its exit gate is in progress. Phase 7 (evaluation a
 | Implement | ci_workflow_agent | Code and tests built in the Code Workspace; `[agentic-sdlc]` pull request on each target repository | A person merges each |
 | Review | ci_workflow_agent | Security and quality reviews (comments only) on every pull request; Jira tasks for findings | Advisory |
 | Revise | ci_workflow_agent | A revision addressing the open findings and the user's feedback | A person asks for it |
-| Operate (later) | operations_agent | Deployment outcomes, alert diagnoses, incidents and bugs in Jira | Pre-approved actions only |
+| Operate | operations_agent | Alert diagnoses, deployment checks and failed-job causes; incident and bug records; their Jira issues | A team member confirms a record in chat and a person merges its pull request on the control repository; only then is the Jira issue created |
 
 The flow follows the
 [AI-native SDLC playbook](https://claude.com/resources/articles/the-ai-native-sdlc-playbook) (each stage ends with a
@@ -40,9 +41,13 @@ flowchart LR
   UM --> SYS[GitHub · Bitbucket · Jira<br/>as the user]
   UA -- A2A --> GW[event_gateway]
   WH[Webhooks] --> GW
+  CM[Cloud Monitoring<br/>alerts, deployments, jobs] --> GW
   GW --> RUN[event-runner job] --> CI[ci_workflow_agent<br/>Agent Runtime]
-  CI --> EM[event_agent_mcp] --> CW[code_workspace job]
+  RUN --> OPS[operations_agent<br/>Agent Runtime]
+  CI & OPS --> EM[event_agent_mcp]
+  EM --> CW[code_workspace job]
   EM --> SYS2[GitHub · Jira<br/>as machine users]
+  EM --> GCP[Cloud Logging · Monitoring<br/>Run · Trace, read only]
   CFG[(config/<br/>active bundle)] -.-> UM & EM & GW & RT
 ```
 
@@ -50,7 +55,10 @@ flowchart LR
   router.
 - **Identity:** Cloud Identity accounts, federated from Microsoft Entra ID. Surfaces forward the user and prove
   themselves with their service account's Google ID token. Unattended runs act as a system identity.
-- **Agents:** Python and Google ADK graph workflows on Agent Runtime, with Gemini on Vertex AI.
+- **Agents:** Python and Google ADK graph workflows on Agent Runtime, with Gemini on Vertex AI. user_agent is
+  interactive; ci_workflow_agent and operations_agent run unattended on their own engines as the system identity.
+  operations_agent reads logs, metrics, revisions, executions and traces of the services and jobs a team declares,
+  and changes none of them.
 - **MCP servers:** exactly two. `user_agent_mcp` serves calls made as a user, and `event_agent_mcp` serves
   unattended runs. Both enforce the access declared in `config/`, deny by default, and audit every call.
 - **Knowledge:** one ingest pipeline and an internal search service, filtered by what each user may read.
