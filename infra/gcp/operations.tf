@@ -22,11 +22,12 @@ locals {
   system_events  = "logName=\"projects/${var.project_id}/logs/cloudaudit.googleapis.com%2Fsystem_event\""
 }
 
-# event_agent_mcp's ops_read tools (development only for now). The tools limit every read to the run's team's declared
-# services and jobs. Artifact Registry: Cloud Run reports a revision's image by digest, and the commit is its tag.
+# event_agent_mcp's ops_read tools (development only for now): logs, metrics, traces, Cloud Run resources. The tools
+# limit every read to the run's team's declared services and jobs. Artifact Registry: Cloud Run reports a revision's image by digest, and the commit is its tag.
 resource "google_project_iam_member" "event_agent_mcp_ops_read" {
   for_each = toset(var.operations_agent_engine == "" ? [] : [
-    "roles/logging.viewer", "roles/monitoring.viewer", "roles/run.viewer", "roles/artifactregistry.reader",
+    "roles/logging.viewer", "roles/monitoring.viewer", "roles/cloudtrace.user", "roles/run.viewer",
+    "roles/artifactregistry.reader",
   ])
   project = var.project_id
   role    = each.value

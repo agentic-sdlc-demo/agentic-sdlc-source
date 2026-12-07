@@ -113,7 +113,10 @@ system identity here, with only the tools and system connections declared for it
   the run's team declares in `systems.google_cloud`, with every query built from that declaration and bounded (6
   hours, 200 entries, no request bodies). A revision's commit is its image's tag; Cloud Run reports the image by
   digest, so the tag is looked up in Artifact Registry: on the image itself, or on the newest commit-tagged image
-  index that holds it (Docker's default multi-platform build tags the index). `ops_write`: `incident_record` keeps one team artifact per fingerprint
+  index that holds it (Docker's default multi-platform build tags the index). Milestone 8: `ops_traces` reads Cloud
+  Trace (`roles/cloudtrace.user`) for a declared service's requests in a window, slowest first, optionally one
+  revision, a status class or a least latency: Cloud Run's request spans only (service, revision, method, path,
+  status, latency), without query strings, and the other Cloud Run services each request passed through. `ops_write`: `incident_record` keeps one team artifact per fingerprint
   under `artifacts/teams/<team>/` (computed from the service or job, the source and the alert policy);
   `incident_jira` writes the record's one Jira issue only once `incidents/<fp>.md` or `bugs/<fp>.md` is on the
   control repository's main from a pull request a person merged, finds an existing one by its label

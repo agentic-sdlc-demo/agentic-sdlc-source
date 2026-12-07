@@ -568,6 +568,31 @@ TOOLS: dict[str, Tool] = {
             ops.ops_metrics,
         ),
         Tool(
+            "ops_traces",
+            "A declared service's requests from Cloud Trace over a window of at most 6 hours, slowest first, at most "
+            "20: path, method, status, latency and revision, with the other Cloud Run services each request passed "
+            "through. Optionally one revision, a status class (5xx, 4xx) or a least latency.",
+            _schema(
+                {
+                    "service": records.SERVICE,
+                    "project": records.PROJECT,
+                    "revision": {"type": "string", "maxLength": 100},
+                    "status": {"enum": list(ops.STATUS_CLASSES)},
+                    "min_latency_ms": {"type": "integer", "minimum": 1, "maximum": ops.MAX_LATENCY_MS},
+                    "minutes": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": ops.MAX_MINUTES,
+                        "description": "Default 60.",
+                    },
+                    "end": {"type": "string", "description": "RFC 3339 end of the window; default now."},
+                    "limit": {"type": "integer", "minimum": 1, "maximum": ops.MAX_ITEMS, "description": "Default 10."},
+                },
+                ("service",),
+            ),
+            ops.ops_traces,
+        ),
+        Tool(
             "ops_revisions",
             "A declared service's recent revisions, newest first: image, the commit its tag names, created, ready "
             "(with the condition's reason) and traffic.",

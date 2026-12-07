@@ -1,14 +1,15 @@
 """Operations reads for operations_agent (DEC-0030, FR-SDLC-008, FR-SDLC-009): `ops_read`.
 
-Logs, metrics, revisions and job executions of the Cloud Run services and jobs the run's team declares in
+Logs, metrics, traces, revisions and job executions of the Cloud Run services and jobs the run's team declares in
 `systems.google_cloud`, and nothing else: each tool names one declared service or job, and every query is built here
 from the declaration, never from text the agent passes. The service account reads with roles/logging.viewer,
-roles/monitoring.viewer, roles/run.viewer and roles/artifactregistry.reader (the commit of a revision's image);
-nothing here changes a service, a revision or traffic.
+roles/monitoring.viewer, roles/cloudtrace.user, roles/run.viewer and roles/artifactregistry.reader (the commit of a
+revision's image); nothing here changes a service, a revision or traffic.
 
 Bounds: a window of at most 6 hours ending at most 30 days ago, at most 200 log entries of at most 2,000 characters
-each, at most 20 revisions or executions. Log entries keep their message and the request's method, status, path and
-latency; request bodies, query strings and other payload fields are left out.
+each, at most 20 revisions, executions or traces. Log entries keep their message and the request's method, status, path
+and latency; request bodies, query strings and other payload fields are left out. Traces keep only Cloud Run's request
+spans: service, revision, method, path, status and latency.
 """
 
 import asyncio
@@ -28,6 +29,7 @@ if TYPE_CHECKING:
 LOGGING = "https://logging.googleapis.com/v2"
 MONITORING = "https://monitoring.googleapis.com/v3"
 RUN = "https://run.googleapis.com/v2"
+TRACE = "https://cloudtrace.googleapis.com/v1"
 REGISTRY = "https://artifactregistry.googleapis.com/v1"
 SCOPE = "https://www.googleapis.com/auth/cloud-platform"
 
@@ -46,6 +48,9 @@ DIGEST = re.compile(
     r"(?P<package>[a-z0-9._/-]+)@(?P<digest>sha256:[0-9a-f]{64})$"
 )
 MESSAGE_KEYS = ("message", "msg", "error", "event")
+STATUS_CLASSES = ("5xx", "4xx")
+MAX_LATENCY_MS = 600_000
+MAX_CALLS = 10  # other services' spans kept per trace
 
 
 class GoogleCloud:
@@ -502,3 +507,97 @@ async def ops_executions(platform: "Platform", run: "Run", args: dict[str, Any])
             }
         )
     return {**{k: target[k] for k in ("name", "project", "region")}, "executions": out}
+
+
+# ops_traces -------------------------------------------------------------------------------------------------------
+
+
+def _span_ms(span: dict[str, Any]) -> int | None:
+    try:
+        start = datetime.fromisoformat(str(span["startTime"]).replace("Z", "+00:00"))
+        end = datetime.fromisoformat(str(span["endTime"]).replace("Z", "+00:00"))
+    except (KeyError, ValueError):
+        return None
+    return round((end - start).total_seconds() * 1000)
+
+
+def _span(span: dict[str, Any]) -> dict[str, Any]:
+    """A Cloud Run request span: Cloud Run labels it with its service (faas.name) and its revision and instance
+    (faas.version, <revision>-<instance>). Its name is the request's path; the URL label (with its query) is left
+    out."""
+    labels = span.get("labels") or {}
+    version = str(labels.get("faas.version") or "")
+    status = labels.get("/http/status_code")
+    item = {
+        "service": labels.get("faas.name"),
+        "revision": version.rsplit("-", 1)[0] if version.count("-") >= 3 else version or None,
+        "method": labels.get("/http/method"),
+        "path": str(span.get("name") or "").split("?", 1)[0][:300],
+        "status": int(status) if str(status or "").isdigit() else None,
+        "latency_ms": _span_ms(span),
+    }
+    return {k: v for k, v in item.items() if v not in (None, "")}
+
+
+async def ops_traces(platform: "Platform", run: "Run", args: dict[str, Any]) -> dict[str, Any]:
+    """A declared service's requests in a window from Cloud Trace, slowest first: Cloud Run traces every request, and a
+    trace holds one span per Cloud Run service it passed through. The filter matches a trace with any span of the
+    service; only traces in which the service's own span matches are returned."""
+    target = declared(run, args, ("service",))
+    start, end = window(args)
+    limit = _limit(args)
+    parts = [f"+faas.name:{target['name']}"]
+    if revision := _instance(args, "revision"):
+        parts.append(f"faas.version:{revision}-")
+    status = args.get("status")
+    if status not in (None, ""):
+        if status not in STATUS_CLASSES:
+            raise ToolError("invalid_argument", f"status is one of {', '.join(STATUS_CLASSES)}")
+        parts.append(f"/http/status_code:{status[0]}")
+    least = args.get("min_latency_ms")
+    if least not in (None, ""):
+        if not isinstance(least, int) or isinstance(least, bool) or not 1 <= least <= MAX_LATENCY_MS:
+            raise ToolError("invalid_argument", f"min_latency_ms is 1 to {MAX_LATENCY_MS}")
+        parts.append(f"latency:{least}ms")
+    params = {
+        "view": "COMPLETE",
+        "startTime": _time(start),
+        "endTime": _time(end),
+        "filter": " ".join(parts),
+        "orderBy": "duration desc",
+        "pageSize": limit,
+    }
+    found = await _cloud(platform).request("GET", f"{TRACE}/projects/{target['project']}/traces", params=params)
+    requests = []
+    for trace in found.get("traces") or ():
+        spans = [s for s in trace.get("spans") or () if (s.get("labels") or {}).get("faas.name")]
+        own = [s for s in spans if s["labels"]["faas.name"] == target["name"]]
+        if not own:
+            continue
+        span = max(own, key=lambda s: _span_ms(s) or 0)
+        item = _span(span)
+        if revision and not str(item.get("revision") or "").startswith(revision):
+            continue
+        if status and not str(item.get("status") or "").startswith(status[0]):
+            continue
+        others = sorted(
+            (_span(s) for s in spans if s["labels"]["faas.name"] != target["name"]),
+            key=lambda s: s.get("latency_ms") or 0,
+            reverse=True,
+        )
+        item.pop("service", None)
+        requests.append(
+            {
+                "trace_id": trace.get("traceId"),
+                "at": span.get("startTime"),
+                **item,
+                "other_services": others[:MAX_CALLS],
+            }
+        )
+    return {
+        **{k: target[k] for k in ("name", "project", "region")},
+        "from": _time(start),
+        "to": _time(end),
+        "requests": requests[:limit],
+        "truncated": bool(found.get("nextPageToken")),
+    }

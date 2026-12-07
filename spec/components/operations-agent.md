@@ -93,7 +93,7 @@ Handles deployment and platform events ([FR-TRIG-005](../requirements/functional
   - `incident_confirm`: the record's one Jira issue (`incident_jira`), with no model step; event_agent_mcp checks the
     merge again.
 - Deterministic steps call event_agent_mcp directly; each analyst is one single-turn model step with its skill and
-  the read-only `ops_read` tools under a reading budget. Its JSON answer is data: the steps keep only the declared
+  the read-only `ops_read` tools under a reading budget (traces from milestone 8: `ops_traces`, at most two calls). Its JSON answer is data: the steps keep only the declared
   fields, drop links that are not `https`, and fall back to a title of their own. A comment that cannot be posted
   does not fail the run.
 - A Dockerfile in the same form as the other components, so [Build Packaging](build-packaging.md) packages it

@@ -1,7 +1,7 @@
 # operations_agent on Agent Runtime and its operations (component operations-agent; DEC-0030), deployed from its
 # package as ci_workflow_agent is (agent_runtime/source.tar.gz and engine.json). It runs as the event agents' service
 # account, the system identity; the event gateway starts its runs through AGENT_URLS. Created once
-# operations_agent_package is set, which also gives event_agent_mcp its read roles (logs, metrics, Cloud Run, and
+# operations_agent_package is set, which also gives event_agent_mcp its read roles (logs, metrics, traces, Cloud Run, and
 # Artifact Registry: Cloud Run reports a revision's image by digest, and the commit is a tag of the image or its index).
 #
 # Cloud Monitoring alerts reach the event gateway's /webhooks/google_cloud through one webhook channel. The policies
@@ -83,7 +83,8 @@ resource "google_vertex_ai_reasoning_engine" "operations_agent" {
 # event_agent_mcp's ops_read tools; the tools limit every read to the run's team's declared services and jobs.
 resource "google_project_iam_member" "event_agent_mcp_ops_read" {
   for_each = toset(local.operations_agent_on ? [
-    "roles/logging.viewer", "roles/monitoring.viewer", "roles/run.viewer", "roles/artifactregistry.reader",
+    "roles/logging.viewer", "roles/monitoring.viewer", "roles/cloudtrace.user", "roles/run.viewer",
+    "roles/artifactregistry.reader",
   ] : [])
   project = var.project_id
   role    = each.value

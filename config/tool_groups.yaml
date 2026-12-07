@@ -70,9 +70,9 @@ tool_groups:
     tools: [workspace_run]
   ops_read:
     description: >-
-      Logs, metrics, revisions and job executions of the run's team's declared Cloud Run services and jobs, read-only
-      and bounded (FR-SDLC-008, FR-SDLC-009, DEC-0030).
-    tools: [ops_logs, ops_metrics, ops_revisions, ops_executions]
+      Logs, metrics, traces, revisions and job executions of the run's team's declared Cloud Run services and jobs,
+      read-only and bounded (FR-SDLC-008, FR-SDLC-009, DEC-0030).
+    tools: [ops_logs, ops_metrics, ops_traces, ops_revisions, ops_executions]
   ops_write:
     description: >-
       The run's team's incident and bug records as team artifacts; their one Jira issue only once a record is merged on

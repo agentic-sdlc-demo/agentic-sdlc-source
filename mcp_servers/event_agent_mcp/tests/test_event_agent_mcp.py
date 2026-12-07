@@ -46,7 +46,10 @@ CONFIG = {
             "tools": ["pull_request_files", "pull_request_checks", "jira_read_issue"],
         },
         "ci_review_write": {"description": "-", "tools": ["pull_request_review", "finding_task"]},
-        "ops_read": {"description": "-", "tools": ["ops_logs", "ops_metrics", "ops_revisions", "ops_executions"]},
+        "ops_read": {
+            "description": "-",
+            "tools": ["ops_logs", "ops_metrics", "ops_traces", "ops_revisions", "ops_executions"],
+        },
         "ops_write": {"description": "-", "tools": ["incident_record", "incident_jira", "commit_comment"]},
     },
     "surfaces": {
@@ -407,6 +410,46 @@ class FakeCloud:
                 "conditions": [{"type": "Completed", "state": "CONDITION_FAILED"}],
             }
             return httpx.Response(200, json={"executions": [execution]})
+        if host == "cloudtrace.googleapis.com" and path == "/v1/projects/proj-dev/traces":
+            # Cloud Run's request spans: a front-end span without labels, then one span per service passed through.
+            def span(name, service, version, status, start, end, parent="1"):
+                labels = {"faas.name": service, "faas.version": version, "/http/method": "POST"}
+                labels |= {"/http/status_code": status, "/http/url": f"https://x.run.app{name}?token=secret"}
+                return {"spanId": name, "parentSpanId": parent, "name": name, "startTime": start, "endTime": end,
+                        "labels": labels}  # fmt: skip
+
+            slow = {
+                "traceId": "t-slow",
+                "spans": [
+                    {
+                        "spanId": "1",
+                        "name": "/refunds",
+                        "startTime": "2026-12-06T10:00:00Z",
+                        "endTime": "2026-12-06T10:00:09Z",
+                        "labels": {"/http/status_code": "502"},
+                    },  # fmt: skip
+                    span(
+                        "/refunds",
+                        "payments-api",
+                        "payments-api-00002-bad-inst1",
+                        "502",
+                        "2026-12-06T10:00:00.100Z",
+                        "2026-12-06T10:00:08.900Z",
+                    ),  # fmt: skip
+                    span(
+                        "/ledger",
+                        "ledger-api",
+                        "ledger-api-00007-abc-inst9",
+                        "504",
+                        "2026-12-06T10:00:00.200Z",
+                        "2026-12-06T10:00:08.700Z",
+                    ),  # fmt: skip
+                ],
+            }
+            # A trace the filter matched through another service's span only: not this service's request.
+            other = {"traceId": "t-other", "spans": [span("/x", "ledger-api", "ledger-api-00007-abc-i", "500",
+                     "2026-12-06T10:01:00Z", "2026-12-06T10:01:01Z")]}  # fmt: skip
+            return httpx.Response(200, json={"traces": [slow, other], "nextPageToken": "more"})
         return httpx.Response(404)
 
 
@@ -579,7 +622,7 @@ def test_a_run_sees_only_the_writes_its_subscription_declares(env):
     client, *_ = env
     reads = {"feature_status", "control_read_file", "repo_list", "repo_read_file", "repo_pull_requests"}
     reads |= {"pull_request_files", "pull_request_checks", "jira_read_issue"}
-    reads |= {"ops_logs", "ops_metrics", "ops_revisions", "ops_executions"}
+    reads |= {"ops_logs", "ops_metrics", "ops_traces", "ops_revisions", "ops_executions"}
     assert listed(client, run_headers("ci_comment")) == reads | {"pull_request_comment"}
     assert listed(client, run_headers("ci_implement")) == reads | {
         "implementation_open_pull_request",
@@ -921,6 +964,58 @@ def test_metrics_revisions_and_executions(env):
     assert executions["executions"][0]["outcome"] == "failed"
     wrong, error = call(client, "ops_revisions", ops_headers(), job="payments-settle")
     assert error and wrong["error"] == "invalid_argument"
+
+
+def test_traces_are_a_declared_services_own_requests_without_query_strings(env):
+    client, *_ = env
+    cloud = SYSTEMS["cloud"]
+    found, error = call(
+        client,
+        "ops_traces",
+        ops_headers(),
+        service="payments-api",
+        revision="payments-api-00002-bad",
+        status="5xx",
+        min_latency_ms=2000,
+        minutes=30,
+    )
+    assert not error, found
+    sent = cloud.requests[-1].url.params
+    assert sent["filter"] == (
+        "+faas.name:payments-api faas.version:payments-api-00002-bad- /http/status_code:5 latency:2000ms"
+    )
+    assert sent["orderBy"] == "duration desc" and sent["view"] == "COMPLETE" and sent["pageSize"] == "10"
+    (request,) = found["requests"]  # the trace matched only through ledger-api is left out
+    assert request == {
+        "trace_id": "t-slow",
+        "at": "2026-12-06T10:00:00.100Z",
+        "revision": "payments-api-00002-bad",
+        "method": "POST",
+        "path": "/refunds",
+        "status": 502,
+        "latency_ms": 8800,
+        "other_services": [
+            {
+                "service": "ledger-api",
+                "revision": "ledger-api-00007-abc",
+                "method": "POST",
+                "path": "/ledger",
+                "status": 504,
+                "latency_ms": 8500,
+            }
+        ],
+    }
+    assert "secret" not in json.dumps(found) and found["truncated"] is True
+    for bad, code in (
+        ({"service": "billing-api"}, "constraint_denied"),
+        ({"job": "payments-settle"}, "invalid_argument"),
+        ({"service": "payments-api", "status": "2xx"}, "invalid_argument"),
+        ({"service": "payments-api", "min_latency_ms": 0}, "invalid_argument"),
+        ({"service": "payments-api", "revision": "x faas.name:billing"}, "invalid_argument"),
+        ({"service": "payments-api", "limit": 21}, "invalid_argument"),
+    ):
+        out, error = call(client, "ops_traces", ops_headers(), **bad)
+        assert error and out["error"] == code, (bad, out)
 
 
 def record_of(tmp_store: Path, fp: str) -> dict:

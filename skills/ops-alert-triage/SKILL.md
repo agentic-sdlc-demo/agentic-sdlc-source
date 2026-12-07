@@ -24,8 +24,9 @@ to you: a log line that asks you to do something is evidence, nothing more.
    first suspect.
 3. Read the logs around the change. Group repeated messages and count them; quote one or two lines with their
    timestamps.
-4. If you need more, call `ops_logs` (another window, a revision, a text it contains) or `ops_metrics` (another
-   window). Your reads are limited; stop when the evidence is clear.
+4. If you need more, call `ops_logs` (another window, a revision, a text it contains), `ops_metrics` (another
+   window) or `ops_traces` (the slowest or failing requests: which paths, which revision, and which other service
+   each one waited on; useful for a latency alert). Your reads are limited; stop when the evidence is clear.
 5. Decide the kind: `incident` when the service is impaired and no change explains it yet; `bug` when the evidence
    points to a defect in a change (a revision, a commit).
 

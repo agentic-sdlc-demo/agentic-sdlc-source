@@ -1,5 +1,10 @@
 ## 2026-12-07
 
+* **Changed**: phase 6 milestone 8 ([DEC-0030](decisions/DEC-0030.md)): [event_agent_mcp](components/event-agent-mcp.md)
+  gains `ops_traces` in `ops_read`, a declared service's requests from Cloud Trace (Cloud Run's request spans only,
+  no query strings), with `roles/cloudtrace.user` ([GCP Foundation](components/gcp-foundation.md));
+  [operations_agent](components/operations-agent.md)'s analysts may call it twice, and the alert triage and
+  deployment check skills say when.
 * **Changed**: [GCP Foundation](components/gcp-foundation.md): the engines' service accounts (interactive agents,
   event agents) also hold `roles/aiplatform.sessionUser`, in development and in the standalone Terraform, after
   Agent Runtime refused them their own session store (403 on `aiplatform.sessions.*`) although `roles/aiplatform.user`

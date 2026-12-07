@@ -37,8 +37,8 @@ from sdlc_adk.event_runs import INPUTS, WORKFLOW
 
 FENCE = re.compile(r"^```[a-zA-Z]*\n(.*)\n```\s*$", re.S)
 URL = re.compile(r"^https://\S{1,490}$")
-READS = ["ops_logs", "ops_metrics", "ops_revisions", "ops_executions"]
-BUDGET = {"ops_logs": 6, "ops_metrics": 4, "ops_revisions": 2, "ops_executions": 2}
+READS = ["ops_logs", "ops_metrics", "ops_traces", "ops_revisions", "ops_executions"]
+BUDGET = {"ops_logs": 6, "ops_metrics": 4, "ops_traces": 2, "ops_revisions": 2, "ops_executions": 2}
 SKILLS = {
     "alert_triage": "ops-alert-triage",
     "alert_closed": "ops-alert-closed",

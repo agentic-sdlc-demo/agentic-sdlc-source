@@ -112,7 +112,7 @@ project owner. Announce each apply with its plan, and apply only the reviewed pl
    5. `event_agent_mcp_image` and `code_workspace_image`, then `ci_workflow_agent_package = "../ci_workflow_agent"`,
       then `event_gateway_image`.
    6. Operations (DEC-0030): `operations_agent_package = "../operations_agent"`, which also gives event_agent_mcp
-      read access to the project's logs, metrics, Cloud Run resources and images, and names the engine in the
+      read access to the project's logs, metrics, traces, Cloud Run resources and images, and names the engine in the
       gateway's `AGENT_URLS`. Then add a random version to `webhook-google-cloud` and set `ops_alerts_enabled = true`:
       one webhook channel to the gateway's `/webhooks/google_cloud` and five alert policies (5xx ratio, p95 latency,
       revision ready, revision failed, job execution failed; the event runner left out). The gateway keeps only the

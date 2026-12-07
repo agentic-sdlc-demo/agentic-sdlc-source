@@ -66,7 +66,8 @@ identity of services and data location are decided once.
   `roles/aiplatform.sessionUser`: from 2026-12-05 Agent Runtime refused them their own session store with the first
   alone, although it includes the session permissions.
 - Operations ([DEC-0030](../decisions/DEC-0030.md), `infra/gcp/operations.tf`): event_agent_mcp holds
-  `roles/logging.viewer`, `roles/monitoring.viewer`, `roles/run.viewer` and `roles/artifactregistry.reader` (Cloud
+  `roles/logging.viewer`, `roles/monitoring.viewer`, `roles/cloudtrace.user` (`ops_traces`), `roles/run.viewer` and
+  `roles/artifactregistry.reader` (Cloud
   Run reports a revision's image by digest; its commit is the image's tag in the registry) on the development project, and writes
   `artifacts/teams/` through its own mount. One Cloud Monitoring `webhook_basicauth` channel delivers five alert
   policies to the event gateway: a Cloud Run service's 5xx ratio and p95 latency (metric alerts, opened and closed),
