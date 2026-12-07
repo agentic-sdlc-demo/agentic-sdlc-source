@@ -1,3 +1,10 @@
+## 2026-12-07
+
+* **Changed**: [GCP Foundation](components/gcp-foundation.md): the engines' service accounts (interactive agents,
+  event agents) also hold `roles/aiplatform.sessionUser`, in development and in the standalone Terraform, after
+  Agent Runtime refused them their own session store (403 on `aiplatform.sessions.*`) although `roles/aiplatform.user`
+  includes those permissions; sdlc_ui's chat list answered 502 until then.
+
 ## 2026-12-06
 
 * **Changed**: [Build Packaging](components/build-packaging.md): the standalone Terraform (`infra/standalone/`)

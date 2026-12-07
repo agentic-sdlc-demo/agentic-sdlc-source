@@ -17,6 +17,14 @@ resource "google_project_iam_member" "interactive_agents_vertex" {
   member  = "serviceAccount:${local.sa["interactive_agents"]}"
 }
 
+# Sessions on Agent Runtime: granted outright beside aiplatform.user, after the engines were refused their own
+# session store (403 on aiplatform.sessions.*, from 2026-12-05) although aiplatform.user includes those permissions.
+resource "google_project_iam_member" "interactive_agents_sessions" {
+  project = var.project_id
+  role    = "roles/aiplatform.sessionUser"
+  member  = "serviceAccount:${local.sa["interactive_agents"]}"
+}
+
 resource "google_vertex_ai_reasoning_engine" "user_agent" {
   count        = local.user_agent_on ? 1 : 0
   display_name = "sdlc-user-agent-${var.env}"

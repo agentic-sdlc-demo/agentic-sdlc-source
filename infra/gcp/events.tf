@@ -31,6 +31,14 @@ resource "google_project_iam_member" "event_agents_vertex" {
   member  = "serviceAccount:${google_service_account.component["event_agents"].email}"
 }
 
+# Sessions on Agent Runtime: granted outright beside aiplatform.user, after the engines were refused their own
+# session store (403 on aiplatform.sessions.*, from 2026-12-05) although aiplatform.user includes those permissions.
+resource "google_project_iam_member" "event_agents_sessions" {
+  project = var.project_id
+  role    = "roles/aiplatform.sessionUser"
+  member  = "serviceAccount:${google_service_account.component["event_agents"].email}"
+}
+
 # The gateway starts runs on the engine (:query, :streamQuery) and reads the configuration.
 resource "google_project_iam_member" "event_gateway_vertex" {
   project = var.project_id

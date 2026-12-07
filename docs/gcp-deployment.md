@@ -251,21 +251,25 @@ Seen on 2026-12-01 deploying user-agent-mcp `d96d9e30e611`.
   their startup probe 12 failures 10 s apart with a 3 s timeout, about 2 minutes instead of 30 s
   (`infra/gcp/user_agent_mcp.tf`, `infra/gcp/events.tf`). The workaround stays for a mount slower than that.
 
-### Agent Runtime refuses an engine its own session store now and then
+### Agent Runtime refuses an engine its own session store
 
-Seen in development from 2026-12-05, on every engine (user_agent, ci_workflow_agent, operations_agent), most often in
-the first minutes after a deployment.
+Seen in development from 2026-12-05 13:00 UTC on the engines (user_agent, operations_agent): first about a third of
+the calls, from 2026-12-07 03:00 UTC nearly all of them, so sdlc_ui's chat list answered 502.
 
 - **Symptom:** a call to the engine (`async_list_sessions`, `async_create_session`, `async_stream_query`) fails with
   `Reasoning Engine Execution failed ... 403 PERMISSION_DENIED ... Permission 'aiplatform.sessions.list'` (or
   `sessions.get`, `sessionEvents.list`) `denied on resource ... reasoningEngines/<id>`. An event run's stream ends
   without the workflow's result.
-- **Cause:** on Agent Runtime's side. The engines' service accounts hold `roles/aiplatform.user`, and the same call
-  succeeds again a few seconds to a minute later.
-- **Mitigation:** the event runner lets a new session settle (5 s), then tries a refused session or a stream that ends
+- **Cause:** not found. The engines' service accounts held `roles/aiplatform.user`, which includes every
+  `aiplatform.sessions.*` permission; no deny policy or IAM change preceded it; the same calls succeeded with a
+  person's token; redeploying the engines did not help.
+- **Fixed on 2026-12-07:** both engine service accounts (`interactive-agents`, `event-agents`) also hold
+  `roles/aiplatform.sessionUser`, which grants the session permissions directly. The 403s stopped about two minutes
+  after the grant (`infra/gcp/sdlc_ui.tf`, `infra/gcp/events.tf`; the standalone Terraform grants it too).
+- **Also in place:** the event runner lets a new session settle (5 s), then tries a refused session or a stream that ends
   without a result again on the same session, after 10, 30 and 60 s. Only then does it record the run as failed
   (`no_result`) and fail the execution, so the job retries it and the resumable workflow continues
-  ([event_gateway](../event_gateway/README.md)). sdlc_ui shows the error; trying again works.
+  ([event_gateway](../event_gateway/README.md)). sdlc_ui tries the engine three times before it answers 502.
 
 ### Cloud Run reports a revision's image by digest, and the commit tag is on its image index
 

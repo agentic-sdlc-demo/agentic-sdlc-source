@@ -22,6 +22,14 @@ resource "google_project_iam_member" "agent_runtime_users" {
   member   = "serviceAccount:${google_service_account.component[each.value].email}"
 }
 
+# Sessions on Agent Runtime: granted outright beside aiplatform.user, after the engines were refused their own
+# session store (403 on aiplatform.sessions.*, from 2026-12-05) although aiplatform.user includes those permissions.
+resource "google_project_iam_member" "interactive_agents_sessions" {
+  project = var.project_id
+  role    = "roles/aiplatform.sessionUser"
+  member  = "serviceAccount:${google_service_account.component["interactive_agents"].email}"
+}
+
 resource "google_cloud_run_v2_service" "sdlc_ui" {
   count                = local.sdlc_ui_on ? 1 : 0
   name                 = local.sdlc_ui_name
