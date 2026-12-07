@@ -480,11 +480,51 @@ changing it during a run needs the user's explicit confirmation in chat.
 
 ### Phase 7: Evaluation and hardening
 
-- An evaluation suite of real tasks per stage with acceptance checks, run in CI when skills, prompts or
-  configuration change; each incident becomes a new evaluation case.
-- Observability dashboards per stage; the leak runbook for system PATs rehearsed in development
-  ([NFR-OPS-003](../../spec/requirements/non-functional/NFR-OPS-003.md)); the review of DEC-0006.
-- Exit gate: the evaluation suite passes at the agreed rate; the runbook rehearsal is recorded.
+Proposed in [DEC-0031](../../spec/decisions/DEC-0031.md) (awaiting the user's decision).
+
+- **Evaluation in two layers**, per stage, in ADK's evaluation format:
+  - recorded cases (fixed inputs and recorded tool results, the real model, checks on the output, each case run three
+    times) on every pull request that changes `skills/`, an agent's prompts or code, `config/` or `libs/sdlc_adk`,
+    through an evaluation service account that CI reaches by Workload Identity Federation;
+  - live tasks nightly against development, on test repositories and a test Jira project, tracked but not gating.
+  - Each incident, confirmed finding or wrong diagnosis becomes a recorded case; the first come from phase 6 (the
+    failed a2a-router rollout, the test alert, the sdlc-ui 5xx and user-agent-mcp p95 alerts, the healthy deployment
+    checks, the runs that ended without a result).
+- **Hardening**, from what phases 5 and 6 showed:
+  - application tracing with OpenTelemetry from the event gateway through the engines to the tools, with event
+    metadata on the spans ([NFR-OBS-001](../../spec/requirements/non-functional/NFR-OBS-001.md),
+    [NFR-OBS-003](../../spec/requirements/non-functional/NFR-OBS-003.md));
+  - the cause of user_agent_mcp's 10 to 12 s `/api/me` found and fixed
+    ([NFR-PERF-001](../../spec/requirements/non-functional/NFR-PERF-001.md));
+  - an Agent Runtime probe per engine (create, list and read a session) with an alert, and sdlc_ui keeping the last
+    chat list when a refresh fails;
+  - a fire drill for every alert policy;
+  - images built and pushed in CI from the commit, single-platform
+    ([NFR-OPS-001](../../spec/requirements/non-functional/NFR-OPS-001.md));
+  - a scheduled `terraform plan` that alerts on drift;
+  - one written retry and backoff policy across the event runner, sdlc_ui and the MCP servers.
+- **Runbooks and reviews:** the leaked-PAT runbook rehearsed in development and recorded
+  ([NFR-OPS-003](../../spec/requirements/non-functional/NFR-OPS-003.md)); the review of DEC-0006 (key rotation,
+  Data Access logging, retention); why `roles/aiplatform.user` stopped being enough for the engines' sessions.
+- **Dashboards:** log-based metrics from the audit records for each row of the Measures table below, speed beside
+  quality; availability against 99.5%; the evaluation pass rate per stage.
+- **Milestones**, each tested before the next, then deployed to development:
+  1. The evaluation harness: ADK eval sets for operations_agent's analysts from the phase 6 cases, custom checks,
+     three runs per case; settles whether ADK runs the graph workflows whole or a harness calls each analyst step.
+  2. CI's evaluation identity (Workload Identity Federation, model access only, a budget alert) and the recorded
+     cases on relevant pull requests; results under `evaluations/` in the artifact bucket.
+  3. Recorded cases for user_agent (features and stories, design, reviewers) and ci_workflow_agent (plan,
+     implementation, the two reviews).
+  4. The live tasks nightly in development, with their test repositories, Jira project and team.
+  5. Application tracing, and the `/api/me` fix.
+  6. The Agent Runtime probe, sdlc_ui's last-list fallback, and the retry policy.
+  7. Images built in CI, and the drift check.
+  8. Alert fire drills, the leaked-PAT rehearsal, and the review of DEC-0006.
+  9. Dashboards, then the exit gate.
+- Exit gate: the recorded cases pass at the agreed rate in CI (proposed: 90% per stage, blocking a merge below it);
+  the live tasks have run nightly for a week; every alert policy has fired once in a drill; the leaked-PAT
+  rehearsal is recorded; the average response is under 5 s on development for a week; one run's trace is complete
+  from event to result.
 
 ## Measures
 
@@ -501,7 +541,11 @@ Each speed measure is paired with a rework or quality measure, as the playbook r
 
 ## Decisions needed, by phase
 
-None open. Parked and deferred items are listed in the spec.
+- **Phase 7 ([DEC-0031](../../spec/decisions/DEC-0031.md), proposed):** the evaluation approach (recorded cases on
+  relevant pull requests with CI reaching Vertex AI through Workload Identity Federation, live tasks nightly) and
+  the pass rate per stage.
+
+Parked and deferred items are listed in the spec.
 
 Decided:
 - **Access:** a team run gets the intersection of the starter's and the team's permissions, plus everyone's grants. Teams and membership are declared only in configuration.

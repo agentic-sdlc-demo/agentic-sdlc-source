@@ -1,5 +1,9 @@
 ## 2026-12-07
 
+* **Added**: [DEC-0031](decisions/DEC-0031.md), proposed: phase 7 evaluates the agents in two layers (recorded cases
+  with the real model on every pull request that can change their behaviour, through a CI identity with model access
+  only; live tasks nightly in development), turns incidents into cases, and hardens tracing, response time, Agent
+  Runtime probes, alert drills, image builds, drift and the leaked-PAT runbook; the pass rates are the user's to set.
 * **Changed**: phase 6 milestone 8 ([DEC-0030](decisions/DEC-0030.md)): [event_agent_mcp](components/event-agent-mcp.md)
   gains `ops_traces` in `ops_read`, a declared service's requests from Cloud Trace (Cloud Run's request spans only,
   no query strings), with `roles/cloudtrace.user` ([GCP Foundation](components/gcp-foundation.md));
